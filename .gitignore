@@ -37,3 +37,6 @@ Installer/payload/
 .dev/
 
 *.pkg
+
+# Dev docs
+DEV.md
