@@ -194,8 +194,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem?.button {
-            let img = NSImage(systemSymbolName: "antenna.radiowaves.left.and.right.slash", accessibilityDescription: "Apfelbindung")
+            let img = NSImage(named: "MenuBarDisconnected")
             img?.isTemplate = true
+            img?.accessibilityDescription = "Apfelbindung"
             button.image = img
             button.target = self
             button.action = #selector(togglePopover)
@@ -230,13 +231,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             return
         }
         let hasConnected = devices.values.contains { $0.connectionState == .paired }
-        let iconName = hasConnected
-            ? "antenna.radiowaves.left.and.right"
-            : "antenna.radiowaves.left.and.right.slash"
-        let img = NSImage(systemSymbolName: iconName, accessibilityDescription: "Apfelbindung")
+        let assetName = hasConnected ? "MenuBarConnected" : "MenuBarDisconnected"
+        let img = NSImage(named: assetName)
         img?.isTemplate = true
+        img?.accessibilityDescription = "Apfelbindung"
         button.image = img
-        KLog.log("[MenuBar] Icon updated: \(iconName), image=\(img != nil), buttonHidden=\(button.isHidden), frame=\(button.frame)")
+        KLog.log("[MenuBar] Icon updated: \(assetName), image=\(img != nil), buttonHidden=\(button.isHidden), frame=\(button.frame)")
     }
 
     // MARK: - Popover

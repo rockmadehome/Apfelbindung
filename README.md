@@ -115,7 +115,7 @@ APIs, permissions and effort estimates — plus the checklist to ship the app pr
 1. **Install** Apfelbindung and KDE Connect on your phone
 2. **Launch** Apfelbindung — the onboarding wizard walks you through permissions
 3. **Pair** — your phone appears automatically; click to pair and verify the security key
-4. **Done** — look for the antenna icon in the menu bar
+4. **Done** — look for the apple with waves icon in the menu bar
 
 ### OTP/SMS visibility (Android 15+)
 

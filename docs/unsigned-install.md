@@ -10,7 +10,7 @@ will warn on the first install. This is expected, not a corrupted download.
 ## 1. Verify the download
 
 ```bash
-shasum -a 256 ~/Downloads/Apfelbindung-3.0.1.pkg
+shasum -a 256 ~/Downloads/Apfelbindung-3.1.0.pkg
 ```
 
 Compare the output with the `.pkg.sha256` file attached to the same release.
@@ -33,8 +33,8 @@ Compare the output with the `.pkg.sha256` file attached to the same release.
 ### Option C — Terminal
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-3.0.1.pkg
-sudo installer -pkg ~/Downloads/Apfelbindung-3.0.1.pkg -target /
+xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-3.1.0.pkg
+sudo installer -pkg ~/Downloads/Apfelbindung-3.1.0.pkg -target /
 ```
 
 If Terminal says the quarantine attribute does not exist, the file was not quarantined;
@@ -62,7 +62,7 @@ xattr -dr com.apple.quarantine /Applications/Apfelbindung.app
 open /Applications/Apfelbindung.app
 ```
 
-### “Apfelbindung-3.0.1.pkg cannot be opened because it is from an unidentified developer”
+### “Apfelbindung-3.1.0.pkg cannot be opened because it is from an unidentified developer”
 
 Use **System Settings → Privacy & Security → Open Anyway**, or Option C above.
 
