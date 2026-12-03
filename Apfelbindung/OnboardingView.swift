@@ -13,6 +13,11 @@ struct OnboardingView: View {
     @State private var isAtBottom = false
     var onComplete: () -> Void
 
+    // Marca 1B: verde profundo #2A6E52 y su extremo claro ajustado a #3F7E5C
+    // para que el texto blanco mantenga >= 4.5:1 sobre ambos extremos.
+    private let brandGreen = Color(red: 42.0 / 255.0, green: 110.0 / 255.0, blue: 82.0 / 255.0)
+    private let brandGreenLight = Color(red: 63.0 / 255.0, green: 126.0 / 255.0, blue: 92.0 / 255.0)
+
     var body: some View {
         HStack(spacing: 0) {
             // Left — branding panel
@@ -23,8 +28,13 @@ struct OnboardingView: View {
                     Circle()
                         .fill(.white.opacity(0.1))
                         .frame(width: 88, height: 88)
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 38, weight: .light))
+                    // Marca real de la barra. El assetset solo trae 18/36 px, así que se
+                    // limita a ~1.8× (32 pt) para no ampliar en blando un icono de 18 px.
+                    Image("MenuBarConnected")
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 32, height: 32)
                         .foregroundStyle(.white)
                 }
 
@@ -55,11 +65,7 @@ struct OnboardingView: View {
             .frame(width: 200)
             .background(
                 LinearGradient(
-                    colors: [
-                        Color(red: 0.08, green: 0.16, blue: 0.42),
-                        Color(red: 0.14, green: 0.28, blue: 0.58),
-                        Color(red: 0.10, green: 0.22, blue: 0.50)
-                    ],
+                    colors: [brandGreen, brandGreenLight],
                     startPoint: .topLeading, endPoint: .bottomTrailing
                 )
             )
@@ -257,9 +263,7 @@ struct OnboardingView: View {
                         Image(systemName: "menubar.arrow.up.rectangle")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
-                        (Text("Look for ")
-                            + Text(Image(systemName: "antenna.radiowaves.left.and.right"))
-                            + Text(" in your menu bar after setup."))
+                        Text("Look for the apple with waves in your menu bar after setup.")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
@@ -335,6 +339,7 @@ struct OnboardingView: View {
             }
         }
         .frame(width: 620, height: 640)
+        .tint(brandGreen)
         .onAppear {
             checkNotifications()
             checkIdentity()

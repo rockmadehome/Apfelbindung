@@ -453,15 +453,10 @@ private struct NotificationAppsSettings: View {
 struct AboutTab: View {
     var body: some View {
         VStack(spacing: 12) {
-            if let appIcon = NSImage(named: NSImage.applicationIconName) {
-                Image(nsImage: appIcon)
-                    .resizable()
-                    .frame(width: 64, height: 64)
-            } else {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 48))
-                    .foregroundColor(.blue)
-            }
+            Image("AboutIcon")
+                .resizable()
+                .frame(width: 64, height: 64)
+                .accessibilityHidden(true)
             Text("Apfelbindung")
                 .font(.title.bold())
             Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown")")

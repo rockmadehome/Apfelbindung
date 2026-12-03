@@ -462,11 +462,9 @@ struct MainView: View {
                 // About
                 SettingsGroupBox("About") {
                     HStack(spacing: 12) {
-                        if let appIcon = NSImage(named: NSImage.applicationIconName) {
-                            Image(nsImage: appIcon)
-                                .resizable()
-                                .frame(width: 40, height: 40)
-                        }
+                        Image("AboutIcon")
+                            .resizable()
+                            .frame(width: 40, height: 40)
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Apfelbindung")
                                 .font(.system(size: 14, weight: .semibold))
