@@ -221,7 +221,7 @@ struct DevicesTab: View {
                         ForEach(Array(pairedDevices), id: \.id) { device in
                             HStack {
                                 Image(systemName: iconForDeviceType(device.type))
-                                    .foregroundColor(.blue)
+                                    .foregroundColor(.accentColor)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(device.name)
                                         .font(.system(size: 13, weight: .medium))
@@ -314,7 +314,7 @@ struct PluginListView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Image(systemName: iconForDeviceType(device.type))
-                        .foregroundColor(.blue)
+                        .foregroundColor(.accentColor)
                     Text(device.name)
                         .font(.headline)
                 }

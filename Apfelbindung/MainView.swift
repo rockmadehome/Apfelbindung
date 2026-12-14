@@ -805,7 +805,7 @@ private struct PairedDevicesList: View {
             VStack(spacing: 0) {
                 ForEach(Array(pairedDevices), id: \.id) { device in
                     HStack {
-                        Image(systemName: iconForDeviceType(device.type)).foregroundColor(.blue)
+                        Image(systemName: iconForDeviceType(device.type)).foregroundColor(.accentColor)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(device.name).font(.system(size: 13, weight: .medium))
                             Text(device.connectionState == .paired ? "Connected" : "Disconnected")

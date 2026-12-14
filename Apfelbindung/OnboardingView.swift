@@ -28,8 +28,8 @@ struct OnboardingView: View {
                     Circle()
                         .fill(.white.opacity(0.1))
                         .frame(width: 88, height: 88)
-                    // Marca real de la barra. El assetset solo trae 18/36 px, así que se
-                    // limita a ~1.8× (32 pt) para no ampliar en blando un icono de 18 px.
+                    // Real menu bar mark. The assetset only ships 18/36 px, so keep it at
+                    // ~1.8x (32 pt) instead of softly upscaling an 18 px icon.
                     Image("MenuBarConnected")
                         .renderingMode(.template)
                         .resizable()
@@ -81,7 +81,7 @@ struct OnboardingView: View {
                         .padding(.bottom, 20)
 
                     // Step 1 — Android prerequisite
-                    StepRow(number: 1, icon: "iphone.and.arrow.forward", color: .purple) {
+                    StepRow(number: 1, icon: "iphone.and.arrow.forward", color: .accentColor) {
                         Text("Install KDE Connect on Android")
                             .font(.system(size: 13, weight: .semibold))
                         Text("Available on Play Store and F-Droid.\nBoth devices must be on the same WiFi network.")
@@ -95,7 +95,7 @@ struct OnboardingView: View {
                     // Step 2 — macOS Notifications
                     StepRow(number: 2,
                             icon: notificationGranted == true ? "checkmark.circle.fill" : "bell.badge.fill",
-                            color: notificationGranted == true ? .green : .blue) {
+                            color: notificationGranted == true ? .green : .accentColor) {
                         HStack {
                             Text("Notifications").font(.system(size: 13, weight: .semibold))
                             if notificationGranted == true {
@@ -203,7 +203,7 @@ struct OnboardingView: View {
                     // Step 4 — Secure Identity
                     StepRow(number: 4,
                             icon: identityReady == true ? "checkmark.circle.fill" : "lock.shield.fill",
-                            color: identityReady == true ? .green : .blue) {
+                            color: identityReady == true ? .green : .accentColor) {
                         HStack {
                             Text("Secure Identity").font(.system(size: 13, weight: .semibold))
                             if identityReady == true {
