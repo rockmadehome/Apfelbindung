@@ -354,7 +354,7 @@ private func testPluginManifests() {
         "clipboard", "findmyphone", "share", "sms", "contacts",
         "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
-        "screensaver-inhibit"
+        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -385,6 +385,11 @@ private func testPluginManifests() {
         "kdeconnect.mpris",
         "kdeconnect.systemvolume.request",
         "kdeconnect.systemvolume",
+        "kdeconnect.mousepad.request",
+        "kdeconnect.remotekeyboard",
+        "kdeconnect.keyboardstate",
+        "kdeconnect.mousepad.keyboardstate",
+        "kdeconnect.presenter",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -464,7 +469,7 @@ private func testPluginManifests() {
         "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
         "contacts", "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
-        "screensaver-inhibit"
+        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -591,6 +596,58 @@ private func testPluginManifests() {
         "T7 reactive screensaver-inhibit declares no packet capabilities",
         screensaverManifest?.incomingCapabilities.isEmpty == true
             && screensaverManifest?.outgoingCapabilities.isEmpty == true
+    )
+
+    let mousepadManifest = manifests.first { $0.id == "mousepad" }
+    checkEqual("T7 mousepad is default enabled", mousepadManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 mousepad incoming capability is exact",
+        mousepadManifest?.incomingCapabilities,
+        ["kdeconnect.mousepad.request"]
+    )
+    checkEqual("T7 mousepad has no outgoing capabilities", mousepadManifest?.outgoingCapabilities, [])
+    checkEqual(
+        "T7 mousepad handled types match its manifest",
+        MousepadRequestParser.handledTypes,
+        mousepadManifest?.incomingCapabilities
+    )
+    let remoteKeyboardManifest = manifests.first { $0.id == "remotekeyboard" }
+    checkEqual("T7 remotekeyboard is default enabled", remoteKeyboardManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 remotekeyboard incoming capabilities are exact handlers",
+        remoteKeyboardManifest?.incomingCapabilities,
+        [
+            "kdeconnect.remotekeyboard",
+            "kdeconnect.keyboardstate",
+            "kdeconnect.mousepad.keyboardstate"
+        ]
+    )
+    checkEqual("T7 remotekeyboard has no outgoing capabilities", remoteKeyboardManifest?.outgoingCapabilities, [])
+    checkEqual(
+        "T7 remotekeyboard handled types match its manifest",
+        RemoteKeyboardProtocol.handledTypes,
+        remoteKeyboardManifest?.incomingCapabilities
+    )
+    let presenterManifest = manifests.first { $0.id == "presenter" }
+    checkEqual("T7 presenter is default enabled", presenterManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 presenter incoming capability is exact",
+        presenterManifest?.incomingCapabilities,
+        ["kdeconnect.presenter"]
+    )
+    checkEqual("T7 presenter has no outgoing capabilities", presenterManifest?.outgoingCapabilities, [])
+    checkEqual(
+        "T7 presenter handled types match its manifest",
+        PresenterProtocol.handledTypes,
+        presenterManifest?.incomingCapabilities
+    )
+    let remoteInputHandledTypes = MousepadRequestParser.handledTypes
+        + RemoteKeyboardProtocol.handledTypes
+        + PresenterProtocol.handledTypes
+    checkEqual(
+        "T7 new remote-input handlers do not overlap",
+        remoteInputHandledTypes.count,
+        Set(remoteInputHandledTypes).count
     )
 
     let nonReactiveEmpty = PluginManifest(
@@ -4104,6 +4161,806 @@ private func testTelephonyMediaPolicy() {
     )
 }
 
+// MARK: - T31 (US-12/US-13/US-30): Accessibility permission and remote-input gate policy
+
+private func testAccessibilityPermissionPolicy() {
+    print("\nT31 — accessibility permission and remote-input gate policy (US-12/US-13/US-30)")
+    checkEqual(
+        "T31 untrusted without request is notDetermined",
+        AccessibilityPermissionPolicy.status(isTrusted: false, hasRequested: false),
+        .notDetermined
+    )
+    checkEqual(
+        "T31 untrusted after request is denied",
+        AccessibilityPermissionPolicy.status(isTrusted: false, hasRequested: true),
+        .denied
+    )
+    checkEqual(
+        "T31 trusted is granted even before request",
+        AccessibilityPermissionPolicy.status(isTrusted: true, hasRequested: false),
+        .granted
+    )
+    checkEqual(
+        "T31 trusted after request stays granted",
+        AccessibilityPermissionPolicy.status(isTrusted: true, hasRequested: true),
+        .granted
+    )
+    check("T31 granted can post events", AccessibilityPermissionStatus.granted.canPostEvents)
+    check("T31 notDetermined cannot post events", !AccessibilityPermissionStatus.notDetermined.canPostEvents)
+    check("T31 denied cannot post events", !AccessibilityPermissionStatus.denied.canPostEvents)
+    check("T31 notDetermined requires action", AccessibilityPermissionStatus.notDetermined.requiresAction)
+    check("T31 denied requires action", AccessibilityPermissionStatus.denied.requiresAction)
+    check("T31 granted does not require action", !AccessibilityPermissionStatus.granted.requiresAction)
+    check(
+        "T31 denied action message points to System Settings",
+        AccessibilityPermissionStatus.denied.actionMessage.contains("System Settings")
+            && AccessibilityPermissionStatus.denied.actionMessage.contains("Accessibility")
+    )
+    check(
+        "T31 notDetermined action message is actionable",
+        AccessibilityPermissionStatus.notDetermined.actionMessage.contains("System Settings")
+    )
+
+    checkEqual(
+        "T31 gate rejects unpaired device even with permission",
+        RemoteInputPolicy.decision(isPaired: false, isEnabled: true, status: .granted),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T31 gate rejects unpaired before disabled check",
+        RemoteInputPolicy.decision(isPaired: false, isEnabled: false, status: .granted),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T31 gate rejects disabled plugin even with permission",
+        RemoteInputPolicy.decision(isPaired: true, isEnabled: false, status: .granted),
+        .ignoreDisabled
+    )
+    checkEqual(
+        "T31 gate publishes permission required when notDetermined",
+        RemoteInputPolicy.decision(isPaired: true, isEnabled: true, status: .notDetermined),
+        .permissionRequired(.notDetermined)
+    )
+    checkEqual(
+        "T31 gate publishes permission required when denied",
+        RemoteInputPolicy.decision(isPaired: true, isEnabled: true, status: .denied),
+        .permissionRequired(.denied)
+    )
+    checkEqual(
+        "T31 gate allows paired enabled granted input",
+        RemoteInputPolicy.decision(isPaired: true, isEnabled: true, status: .granted),
+        .allow
+    )
+}
+
+// MARK: - T32 (US-12): pointer delta normalization, clamping and scroll math
+
+private func testRemoteInputMath() {
+    print("\nT32 — remote pointer normalization/clamping and scroll math (US-12)")
+    checkEqual(
+        "T32 finite pointer delta is preserved",
+        RemoteInputMath.normalizePointerDelta(dx: 12.5, dy: -4.25),
+        PointerDelta(dx: 12.5, dy: -4.25)
+    )
+    checkEqual(
+        "T32 oversized positive dx is clamped",
+        RemoteInputMath.normalizePointerDelta(dx: 99_999, dy: 1)?.dx,
+        4096
+    )
+    checkEqual(
+        "T32 oversized negative dx is clamped",
+        RemoteInputMath.normalizePointerDelta(dx: -99_999, dy: 1)?.dx,
+        -4096
+    )
+    checkEqual(
+        "T32 oversized positive dy is clamped",
+        RemoteInputMath.normalizePointerDelta(dx: 1, dy: 99_999)?.dy,
+        4096
+    )
+    checkEqual(
+        "T32 oversized negative dy is clamped",
+        RemoteInputMath.normalizePointerDelta(dx: 1, dy: -99_999)?.dy,
+        -4096
+    )
+    check(
+        "T32 non-finite deltas are rejected",
+        RemoteInputMath.normalizePointerDelta(dx: .infinity, dy: 1) == nil
+            && RemoteInputMath.normalizePointerDelta(dx: 1, dy: .nan) == nil
+    )
+    check(
+        "T32 sub-epsilon movement is rejected",
+        RemoteInputMath.normalizePointerDelta(dx: 0.001, dy: -0.002) == nil
+    )
+
+    let bounds = RemotePointerBounds(x: 0, y: 0, width: 1440, height: 900)
+    checkEqual(
+        "T32 cursor clamps to bottom-right screen bounds",
+        RemoteInputMath.clampedPointer(RemotePointerPoint(x: 2000, y: 1000), to: bounds),
+        RemotePointerPoint(x: 1440, y: 900)
+    )
+    checkEqual(
+        "T32 cursor clamps to top-left screen bounds",
+        RemoteInputMath.clampedPointer(RemotePointerPoint(x: -10, y: -20), to: bounds),
+        RemotePointerPoint(x: 0, y: 0)
+    )
+    let offsetBounds = RemotePointerBounds(x: -1280, y: 25, width: 1280, height: 720)
+    checkEqual(
+        "T32 cursor clamp respects screen origin offsets",
+        RemoteInputMath.clampedPointer(RemotePointerPoint(x: 500, y: 1000), to: offsetBounds),
+        RemotePointerPoint(x: 0, y: 745)
+    )
+    checkEqual(
+        "T32 cursor move applies delta",
+        RemoteInputMath.movedPointer(
+            from: RemotePointerPoint(x: 100, y: 100),
+            by: PointerDelta(dx: 20, dy: -30),
+            in: bounds
+        ),
+        RemotePointerPoint(x: 120, y: 70)
+    )
+    checkEqual(
+        "T32 cursor move clamps at top-left edge",
+        RemoteInputMath.movedPointer(
+            from: RemotePointerPoint(x: 10, y: 10),
+            by: PointerDelta(dx: -100, dy: -100),
+            in: bounds
+        ),
+        RemotePointerPoint(x: 0, y: 0)
+    )
+    checkEqual(
+        "T32 cursor move clamps at bottom-right edge",
+        RemoteInputMath.movedPointer(
+            from: RemotePointerPoint(x: 1430, y: 890),
+            by: PointerDelta(dx: 100, dy: 100),
+            in: bounds
+        ),
+        RemotePointerPoint(x: 1440, y: 900)
+    )
+    let zeroSizeBounds = RemotePointerBounds(x: 10, y: 20, width: 0, height: 0)
+    checkEqual(
+        "T32 zero-sized bounds clamp to origin",
+        RemoteInputMath.clampedPointer(RemotePointerPoint(x: 500, y: 500), to: zeroSizeBounds),
+        RemotePointerPoint(x: 10, y: 20)
+    )
+
+    checkEqual(
+        "T32 scroll delta maps horizontal/vertical axes",
+        RemoteInputMath.scrollDelta(horizontal: 2, vertical: -3),
+        RemoteScrollDelta(horizontal: 2, vertical: -3)
+    )
+    checkEqual(
+        "T32 oversized scroll delta is clamped",
+        RemoteInputMath.scrollDelta(horizontal: 100, vertical: -100),
+        RemoteScrollDelta(horizontal: 32, vertical: -32)
+    )
+    checkEqual("T32 tiny positive scroll keeps sign", RemoteInputMath.integerWheelDelta(0.2), 1)
+    checkEqual("T32 tiny negative scroll keeps sign", RemoteInputMath.integerWheelDelta(-0.2), -1)
+    checkEqual("T32 zero scroll is zero", RemoteInputMath.integerWheelDelta(0), 0)
+    check("T32 zero scroll delta returns nil", RemoteInputMath.scrollDelta(horizontal: 0, vertical: 0) == nil)
+    check("T32 non-finite scroll returns nil", RemoteInputMath.scrollDelta(horizontal: .nan, vertical: 1) == nil)
+    checkEqual("T32 numeric strings parse tolerantly", RemoteInputMath.parseNumber("12.5"), 12.5)
+    check("T32 booleans are not numbers", RemoteInputMath.parseNumber(true) == nil)
+    checkEqual("T32 tolerant boolean string", RemoteInputMath.parseBool("true"), true)
+    checkEqual("T32 tolerant boolean number", RemoteInputMath.parseBool(0), false)
+    check("T32 invalid boolean strings are rejected", RemoteInputMath.parseBool("maybe") == nil)
+}
+
+// MARK: - T33 (US-12): mousepad request parsing
+
+private func testMousepadRequestParsing() {
+    print("\nT33 — mousepad request parsing (US-12)")
+    let move = MousepadRequestParser.parse(["dx": 12.0, "dy": -8.0])
+    checkEqual("T33 movement delta parsed", move.movement, PointerDelta(dx: 12, dy: -8))
+    checkEqual("T33 movement has no scroll", move.scroll, nil)
+    checkEqual("T33 movement has no buttons", move.buttonEvents, [])
+    check("T33 movement is not empty", !move.isEmpty)
+    check("T33 normal movement is not clamped", !move.wasClamped)
+
+    let oversizedMove = MousepadRequestParser.parse(["dx": 100_000, "dy": -100_000])
+    checkEqual("T33 oversized movement dx clamped", oversizedMove.movement?.dx, 4096)
+    checkEqual("T33 oversized movement dy clamped", oversizedMove.movement?.dy, -4096)
+    check("T33 oversized movement reports clamped", oversizedMove.wasClamped)
+
+    let invalidMove = MousepadRequestParser.parse(["dx": "abc", "dy": true])
+    check("T33 invalid movement values are rejected", invalidMove.isEmpty)
+    check("T33 zero movement is empty", MousepadRequestParser.parse(["dx": 0, "dy": 0]).isEmpty)
+    check(
+        "T33 single-axis movement defaults other axis to zero",
+        MousepadRequestParser.parse(["dx": 5.0]).movement == PointerDelta(dx: 5, dy: 0)
+    )
+
+    let scrollGesture = MousepadRequestParser.parse(["scroll": true, "dx": 1.0, "dy": -2.0])
+    checkEqual(
+        "T33 boolean scroll uses dx/dy as scroll deltas",
+        scrollGesture.scroll,
+        RemoteScrollDelta(horizontal: 1, vertical: -2)
+    )
+    checkEqual("T33 boolean scroll does not also move", scrollGesture.movement, nil)
+
+    let scrollClamped = MousepadRequestParser.parse(["scroll": true, "dx": 1.0, "dy": 100.0])
+    checkEqual(
+        "T33 oversized scroll is clamped",
+        scrollClamped.scroll,
+        RemoteScrollDelta(horizontal: 1, vertical: 32)
+    )
+    check("T33 oversized scroll reports clamped", scrollClamped.wasClamped)
+
+    let numericScroll = MousepadRequestParser.parse(["scroll": 2])
+    checkEqual(
+        "T33 numeric scroll is a vertical scroll delta",
+        numericScroll.scroll,
+        RemoteScrollDelta(horizontal: 0, vertical: 2)
+    )
+    checkEqual("T33 numeric scroll has no movement", numericScroll.movement, nil)
+
+    let invalidScroll = MousepadRequestParser.parse(["scroll": "not-a-number"])
+    check("T33 invalid scroll field is ignored", invalidScroll.isEmpty)
+
+    let moveNotScroll = MousepadRequestParser.parse(["scroll": false, "dx": 3.0, "dy": 4.0])
+    checkEqual("T33 scroll=false keeps pointer movement", moveNotScroll.movement, PointerDelta(dx: 3, dy: 4))
+    checkEqual("T33 scroll=false has no scroll", moveNotScroll.scroll, nil)
+
+    let singleClick = MousepadRequestParser.parse(["singleclick": true])
+    checkEqual("T33 singleclick maps to left click", singleClick.buttonEvents, [.click(.left, count: 1)])
+    let leftClick = MousepadRequestParser.parse(["leftclick": true])
+    checkEqual("T33 leftclick alias maps to left click", leftClick.buttonEvents, [.click(.left, count: 1)])
+    let doubleClick = MousepadRequestParser.parse(["doubleclick": true])
+    checkEqual("T33 doubleclick maps to double left click", doubleClick.buttonEvents, [.click(.left, count: 2)])
+    let bothClick = MousepadRequestParser.parse(["singleclick": true, "doubleclick": true])
+    checkEqual("T33 doubleclick takes precedence over singleclick", bothClick.buttonEvents, [.click(.left, count: 2)])
+    let rightClick = MousepadRequestParser.parse(["rightclick": true])
+    checkEqual("T33 rightclick maps to right click", rightClick.buttonEvents, [.click(.right, count: 1)])
+    let middleClick = MousepadRequestParser.parse(["middleclick": true])
+    checkEqual("T33 middleclick maps to middle click", middleClick.buttonEvents, [.click(.middle, count: 1)])
+    let stringClick = MousepadRequestParser.parse(["click": "right"])
+    checkEqual("T33 string click maps to button", stringClick.buttonEvents, [.click(.right, count: 1)])
+    let invalidClick = MousepadRequestParser.parse(["singleclick": "maybe"])
+    check("T33 invalid click flag is ignored", invalidClick.isEmpty)
+
+    let taps = MousepadRequestParser.parse(["taps": 3])
+    checkEqual("T33 taps map to repeated left clicks", taps.buttonEvents, [.click(.left, count: 3)])
+    let oversizedTaps = MousepadRequestParser.parse(["taps": 99])
+    checkEqual("T33 oversized taps clamp to maximum", oversizedTaps.buttonEvents, [.click(.left, count: 5)])
+    check("T33 oversized taps report clamped", oversizedTaps.wasClamped)
+    let tap = MousepadRequestParser.parse(["tap": true])
+    checkEqual("T33 tap maps to single left click", tap.buttonEvents, [.click(.left, count: 1)])
+
+    let singleHold = MousepadRequestParser.parse(["singlehold": true])
+    checkEqual("T33 singlehold presses left button", singleHold.buttonEvents, [.down(.left)])
+    let singleRelease = MousepadRequestParser.parse(["singlerelease": true])
+    checkEqual("T33 singlerelease releases left button", singleRelease.buttonEvents, [.up(.left)])
+    let holdTrue = MousepadRequestParser.parse(["hold": true])
+    checkEqual("T33 hold true presses left button", holdTrue.buttonEvents, [.down(.left)])
+    let holdFalse = MousepadRequestParser.parse(["hold": false])
+    checkEqual("T33 hold false releases left button", holdFalse.buttonEvents, [.up(.left)])
+    let holdRight = MousepadRequestParser.parse(["hold": "right"])
+    checkEqual("T33 hold string presses named button", holdRight.buttonEvents, [.down(.right)])
+    let holdMiddle = MousepadRequestParser.parse(["holdMiddle": true])
+    checkEqual("T33 holdMiddle presses middle button", holdMiddle.buttonEvents, [.down(.middle)])
+    let holdMiddleFalse = MousepadRequestParser.parse(["holdMiddle": false])
+    checkEqual("T33 holdMiddle false releases middle button", holdMiddleFalse.buttonEvents, [.up(.middle)])
+    let releaseAll = MousepadRequestParser.parse(["releaseall": true])
+    checkEqual(
+        "T33 releaseall releases all buttons",
+        releaseAll.buttonEvents,
+        [.up(.left), .up(.right), .up(.middle)]
+    )
+    let releaseString = MousepadRequestParser.parse(["release": "all"])
+    checkEqual(
+        "T33 release=all releases all buttons",
+        releaseString.buttonEvents,
+        [.up(.left), .up(.right), .up(.middle)]
+    )
+    let releaseLeft = MousepadRequestParser.parse(["release": true])
+    checkEqual("T33 release=true releases left button", releaseLeft.buttonEvents, [.up(.left)])
+
+    check(
+        "T33 keyboard fields are detected in mousepad payload",
+        MousepadRequestParser.hasKeyboardFields(["key": "a"])
+            && MousepadRequestParser.hasKeyboardFields(["specialKey": 1])
+            && !MousepadRequestParser.hasKeyboardFields(["dx": 1.0])
+    )
+    checkEqual(
+        "T33 mousepad keyboard payload parses through remote keyboard parser",
+        MousepadRequestParser.keyboardOutcome(["key": "a", "shift": true]),
+        .key(RemoteKeyboardKeyEvent(key: .text("a"), modifiers: .shift))
+    )
+    check(
+        "T33 non-keyboard payload has no keyboard outcome",
+        MousepadRequestParser.keyboardOutcome(["dx": 1.0]) == nil
+    )
+}
+
+// MARK: - T34 (US-12): remote keyboard parsing and key mapping
+
+private func testRemoteKeyboardParsing() {
+    print("\nT34 — remote keyboard parsing and key mapping (US-12)")
+    checkEqual(
+        "T34 plain text key string parses as text",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "hello"]),
+        .key(RemoteKeyboardKeyEvent(key: .text("hello"), modifiers: []))
+    )
+    checkEqual(
+        "T34 unicode text key string is preserved",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "hola ñ 你好"]),
+        .key(RemoteKeyboardKeyEvent(key: .text("hola ñ 你好"), modifiers: []))
+    )
+    checkEqual(
+        "T34 numeric-looking string key is text, not keycode",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "5"]),
+        .key(RemoteKeyboardKeyEvent(key: .text("5"), modifiers: []))
+    )
+    checkEqual(
+        "T34 specialKey zero falls through to text key",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "specialKey": 0]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .text("a"), modifiers: []))
+    )
+    checkEqual(
+        "T34 specialKey zero without key is empty",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["specialKey": 0]
+        ),
+        .ignored(.emptyPayload)
+    )
+    checkEqual(
+        "T34 specialKey takes precedence over key when nonzero",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "specialKey": 12]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .special(.returnKey), modifiers: []))
+    )
+
+    let namedSpecials: [(String, RemoteSpecialKey)] = [
+        ("Return", .returnKey),
+        ("enter", .returnKey),
+        ("KEYCODE_ENTER", .returnKey),
+        ("Backspace", .backspace),
+        ("Tab", .tab),
+        ("Escape", .escape),
+        ("Delete", .deleteForward),
+        ("Left", .left),
+        ("Right", .right),
+        ("Up", .up),
+        ("Down", .down),
+        ("PageUp", .pageUp),
+        ("Page_Down", .pageDown),
+        ("Home", .home),
+        ("End", .end),
+        ("F5", .f5),
+        ("f12", .f12),
+        ("space", .space)
+    ]
+    for (name, expected) in namedSpecials {
+        checkEqual(
+            "T34 named key \(name) maps to \(expected)",
+            RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": name]),
+            .key(RemoteKeyboardKeyEvent(key: .special(expected), modifiers: []))
+        )
+    }
+
+    let kdeSpecialCodes: [(Int, RemoteSpecialKey)] = [
+        (1, .backspace),
+        (2, .tab),
+        (4, .left),
+        (5, .up),
+        (6, .right),
+        (7, .down),
+        (8, .pageUp),
+        (9, .pageDown),
+        (10, .home),
+        (11, .end),
+        (12, .returnKey),
+        (13, .deleteForward),
+        (14, .escape),
+        (25, .f5),
+        (32, .f12)
+    ]
+    for (code, expected) in kdeSpecialCodes {
+        checkEqual(
+            "T34 KDE specialKey \(code) maps to \(expected)",
+            RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["specialKey": code]),
+            .key(RemoteKeyboardKeyEvent(key: .special(expected), modifiers: []))
+        )
+    }
+    checkEqual(
+        "T34 unknown KDE specialKey is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["specialKey": 99]),
+        .ignored(.unknownKey)
+    )
+    checkEqual(
+        "T34 unmapped KDE specialKey code is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["specialKey": 15]),
+        .ignored(.unknownKey)
+    )
+
+    let androidKeycodes: [(Int, RemoteSpecialKey)] = [
+        (66, .returnKey),
+        (67, .backspace),
+        (61, .tab),
+        (111, .escape),
+        (112, .deleteForward),
+        (19, .up),
+        (20, .down),
+        (21, .left),
+        (22, .right),
+        (92, .pageUp),
+        (93, .pageDown),
+        (122, .home),
+        (123, .end),
+        (131, .f1),
+        (142, .f12)
+    ]
+    for (code, expected) in androidKeycodes {
+        checkEqual(
+            "T34 Android keycode \(code) maps to \(expected)",
+            RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": code]),
+            .key(RemoteKeyboardKeyEvent(key: .special(expected), modifiers: []))
+        )
+    }
+    checkEqual(
+        "T34 unknown Android keycode is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": 9999]),
+        .ignored(.unknownKey)
+    )
+    checkEqual(
+        "T34 fractional numeric keycode is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": 66.5]),
+        .ignored(.unknownKey)
+    )
+    checkEqual(
+        "T34 unknown KEYCODE name is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "KEYCODE_UNKNOWN"]),
+        .ignored(.unknownKey)
+    )
+    checkEqual(
+        "T34 out-of-range function key name is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "f13"]),
+        .ignored(.unknownKey)
+    )
+    checkEqual(
+        "T34 modifier-only key names are ignored safely",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "Shift"]),
+        .ignored(.modifierOnly)
+    )
+
+    checkEqual(
+        "T34 modifier flags are parsed for text",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "c", "shift": true, "ctrl": true, "alt": true, "super": true]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .text("c"), modifiers: [.shift, .control, .option, .command]))
+    )
+    checkEqual(
+        "T34 malformed modifier flags are ignored safely",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "shift": "maybe", "ctrl": "yes"]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .text("a"), modifiers: .control))
+    )
+    checkEqual(
+        "T34 keyState press is applied",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "keyState": "press"]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .text("a"), modifiers: []))
+    )
+    checkEqual(
+        "T34 keyState release is ignored",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "keyState": "release"]
+        ),
+        .ignored(.keyRelease)
+    )
+    checkEqual(
+        "T34 boolean keyState false is a release",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "keyState": false]
+        ),
+        .ignored(.keyRelease)
+    )
+    checkEqual(
+        "T34 unknown keyState value is rejected",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": "a", "keyState": "sideways"]
+        ),
+        .ignored(.invalidKeyState)
+    )
+    checkEqual(
+        "T34 empty key is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "   "]),
+        .ignored(.emptyPayload)
+    )
+    checkEqual(
+        "T34 missing key is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["shift": true]),
+        .ignored(.emptyPayload)
+    )
+    checkEqual(
+        "T34 NUL in key text is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.remotekeyboard", body: ["key": "a\u{0}b"]),
+        .ignored(.malformed)
+    )
+    checkEqual(
+        "T34 oversized text is rejected",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": String(repeating: "a", count: 257)]
+        ),
+        .ignored(.oversized)
+    )
+    checkEqual(
+        "T34 256-byte text is accepted",
+        RemoteKeyboardProtocol.parse(
+            type: "kdeconnect.remotekeyboard",
+            body: ["key": String(repeating: "a", count: 256)]
+        ),
+        .key(RemoteKeyboardKeyEvent(key: .text(String(repeating: "a", count: 256)), modifiers: []))
+    )
+
+    checkEqual(
+        "T34 keyboardstate true is accepted",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.keyboardstate", body: ["state": true]),
+        .keyboardState(true)
+    )
+    checkEqual(
+        "T34 mousepad keyboardstate false is accepted",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.mousepad.keyboardstate", body: ["state": "false"]),
+        .keyboardState(false)
+    )
+    checkEqual(
+        "T34 invalid keyboardstate is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.mousepad.keyboardstate", body: ["state": "maybe"]),
+        .ignored(.invalidKeyState)
+    )
+    checkEqual(
+        "T34 unknown packet type is rejected",
+        RemoteKeyboardProtocol.parse(type: "kdeconnect.ping", body: ["key": "a"]),
+        .ignored(.malformed)
+    )
+
+    checkEqual("T34 backspace virtual key code", RemoteSpecialKey.backspace.virtualKeyCode, 0x33)
+    checkEqual("T34 return virtual key code", RemoteSpecialKey.returnKey.virtualKeyCode, 0x24)
+    checkEqual("T34 escape virtual key code", RemoteSpecialKey.escape.virtualKeyCode, 0x35)
+    checkEqual("T34 left arrow virtual key code", RemoteSpecialKey.left.virtualKeyCode, 0x7B)
+    checkEqual("T34 page down virtual key code", RemoteSpecialKey.pageDown.virtualKeyCode, 0x79)
+    checkEqual("T34 F5 virtual key code", RemoteSpecialKey.f5.virtualKeyCode, 0x60)
+    checkEqual("T34 B virtual key code", RemoteSpecialKey.keyB.virtualKeyCode, 0x0B)
+    checkEqual(
+        "T34 special key virtual key codes are unique",
+        RemoteSpecialKey.allCases.count,
+        Set(RemoteSpecialKey.allCases.map { $0.virtualKeyCode }).count
+    )
+}
+
+// MARK: - T35 (US-13): presenter action parsing and key mapping
+
+private func testPresenterProtocol() {
+    print("\nT35 — presenter action parsing and key mapping (US-13)")
+    for action in PresenterAction.allCases {
+        checkEqual(
+            "T35 presenter action \(action.rawValue) parses from action field",
+            PresenterProtocol.parse(["action": action.rawValue]).action,
+            action
+        )
+        checkEqual(
+            "T35 presenter action \(action.rawValue) parses from boolean flag",
+            PresenterProtocol.parse([action.rawValue: true]).action,
+            action
+        )
+    }
+
+    let aliases: [(String, PresenterAction)] = [
+        ("left", .goLeft),
+        ("Right", .goRight),
+        ("up", .goUp),
+        ("down", .goDown),
+        ("next", .goNext),
+        ("pagedown", .goNext),
+        ("previous", .goPrevious),
+        ("prev", .goPrevious),
+        ("page_up", .goPrevious),
+        ("first", .goBegin),
+        ("home", .goBegin),
+        ("last", .goEnd),
+        ("end", .goEnd),
+        ("fullscreen", .goFullscreen),
+        ("go_FullScreen", .goFullscreen),
+        ("f5", .goFullscreen),
+        ("blackscreen", .goBlackScreen),
+        ("blank", .goBlackScreen),
+        ("b", .goBlackScreen)
+    ]
+    for (alias, expected) in aliases {
+        checkEqual(
+            "T35 presenter alias \(alias) maps to \(expected)",
+            PresenterActionParser.action(from: alias),
+            expected
+        )
+    }
+
+    checkEqual(
+        "T35 nested action dictionary parses boolean flag",
+        PresenterProtocol.parse(["action": ["goEnd": true]]).action,
+        .goEnd
+    )
+    checkEqual(
+        "T35 false boolean action flag is ignored",
+        PresenterProtocol.parse(["goNext": false]).action,
+        nil
+    )
+    check("T35 unknown action string is empty", PresenterProtocol.parse(["action": "dance"]).isEmpty)
+
+    let stop = PresenterProtocol.parse(["stop": true])
+    check("T35 stop packet is parsed", stop.stop)
+    check("T35 stop packet is not empty", !stop.isEmpty)
+    let stopAlias = PresenterProtocol.parse(["action": "stop"])
+    check("T35 stop action alias is parsed", stopAlias.stop)
+    let endSession = PresenterProtocol.parse(["endSession": true])
+    check("T35 endSession flag is parsed as stop", endSession.stop)
+    check("T35 stop false is empty", PresenterProtocol.parse(["stop": false]).isEmpty)
+
+    let pointer = PresenterProtocol.parse(["dx": 25.5, "dy": -10.0])
+    checkEqual("T35 pointer delta parsed", pointer.pointerDelta, PointerDelta(dx: 25.5, dy: -10))
+    check("T35 pointer is not clamped", !pointer.wasClamped)
+    let oversized = PresenterProtocol.parse(["dx": 100_000, "dy": -100_000])
+    checkEqual("T35 oversized pointer dx clamped", oversized.pointerDelta?.dx, 4096)
+    checkEqual("T35 oversized pointer dy clamped", oversized.pointerDelta?.dy, -4096)
+    check("T35 oversized pointer reports clamped", oversized.wasClamped)
+    check("T35 zero pointer is empty", PresenterProtocol.parse(["dx": 0, "dy": 0]).isEmpty)
+    check(
+        "T35 action and pointer can coexist",
+        PresenterProtocol.parse(["action": "goNext", "dx": 1.0, "dy": 0.0]).action == .goNext
+            && PresenterProtocol.parse(["action": "goNext", "dx": 1.0, "dy": 0.0]).pointerDelta == PointerDelta(dx: 1, dy: 0)
+    )
+
+    checkEqual("T35 goLeft maps to left arrow", PresenterActionParser.targetKey(for: .goLeft), .left)
+    checkEqual("T35 goRight maps to right arrow", PresenterActionParser.targetKey(for: .goRight), .right)
+    checkEqual("T35 goUp maps to up arrow", PresenterActionParser.targetKey(for: .goUp), .up)
+    checkEqual("T35 goDown maps to down arrow", PresenterActionParser.targetKey(for: .goDown), .down)
+    checkEqual("T35 goNext maps to page down", PresenterActionParser.targetKey(for: .goNext), .pageDown)
+    checkEqual("T35 goPrevious maps to page up", PresenterActionParser.targetKey(for: .goPrevious), .pageUp)
+    checkEqual("T35 goBegin maps to home", PresenterActionParser.targetKey(for: .goBegin), .home)
+    checkEqual("T35 goEnd maps to end", PresenterActionParser.targetKey(for: .goEnd), .end)
+    checkEqual("T35 goFullscreen maps to F5", PresenterActionParser.targetKey(for: .goFullscreen), .f5)
+    checkEqual("T35 goBlackScreen maps to B", PresenterActionParser.targetKey(for: .goBlackScreen), .keyB)
+    checkEqual(
+        "T35 presenter key mapping uses expected virtual key codes",
+        [
+            PresenterActionParser.targetKey(for: .goNext).virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goPrevious).virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goFullscreen).virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goBlackScreen).virtualKeyCode
+        ],
+        [0x79, 0x74, 0x60, 0x0B]
+    )
+}
+
+// MARK: - T36 (US-22/US-12/US-13): remote input activity/inactivity and inhibit state
+
+private func testRemoteInputActivityState() {
+    print("\nT36 — remote input activity/inactivity and inhibit state (US-22)")
+    let start = Date(timeIntervalSince1970: 1_000_000)
+    var state = RemoteInputActivityState()
+    checkEqual("T36 default inactivity timeout is 5s", state.inactivityTimeout, 5.0)
+    check("T36 initially inactive", !state.isActive)
+    checkEqual("T36 initial remaining time is zero", state.remainingTime(at: start), 0)
+    checkEqual("T36 first activity transitions to active", state.recordActivity(at: start), true)
+    check("T36 active after first activity", state.isActive)
+    checkEqual("T36 deadline is activity plus timeout", state.expiresAt, start.addingTimeInterval(5))
+    checkEqual("T36 remaining time at activity", state.remainingTime(at: start), 5)
+    checkEqual(
+        "T36 repeated activity stays active without retransition",
+        state.recordActivity(at: start.addingTimeInterval(3)),
+        false
+    )
+    checkEqual("T36 repeated activity extends deadline", state.expiresAt, start.addingTimeInterval(8))
+    checkEqual(
+        "T36 remaining time after refresh",
+        state.remainingTime(at: start.addingTimeInterval(3)),
+        5
+    )
+    checkEqual(
+        "T36 not expired before timeout",
+        state.expireIfNeeded(at: start.addingTimeInterval(7.9)),
+        false
+    )
+    check("T36 still active before timeout", state.isActive)
+    checkEqual(
+        "T36 expires at timeout",
+        state.expireIfNeeded(at: start.addingTimeInterval(8)),
+        true
+    )
+    check("T36 inactive after timeout", !state.isActive)
+    checkEqual(
+        "T36 second expiry is a no-op",
+        state.expireIfNeeded(at: start.addingTimeInterval(9)),
+        false
+    )
+    checkEqual(
+        "T36 remaining time after expiry is zero",
+        state.remainingTime(at: start.addingTimeInterval(9)),
+        0
+    )
+
+    check("T36 reactivates after expiry", state.recordActivity(at: start.addingTimeInterval(20)))
+    checkEqual("T36 stop reports transition", state.stop(), true)
+    check("T36 inactive after stop", !state.isActive)
+    checkEqual("T36 stop on inactive is a no-op", state.stop(), false)
+
+    var custom = RemoteInputActivityState(inactivityTimeout: 1.5)
+    checkEqual("T36 custom timeout is respected", custom.inactivityTimeout, 1.5)
+    _ = custom.recordActivity(at: start)
+    checkEqual(
+        "T36 custom timeout expires at 1.5s",
+        custom.expireIfNeeded(at: start.addingTimeInterval(1.5)),
+        true
+    )
+    var zeroTimeout = RemoteInputActivityState(inactivityTimeout: 0)
+    checkEqual("T36 zero timeout falls back to default", zeroTimeout.inactivityTimeout, 5.0)
+    var negativeTimeout = RemoteInputActivityState(inactivityTimeout: -1)
+    checkEqual("T36 negative timeout falls back to default", negativeTimeout.inactivityTimeout, 5.0)
+    var infiniteTimeout = RemoteInputActivityState(inactivityTimeout: .infinity)
+    checkEqual("T36 infinite timeout falls back to default", infiniteTimeout.inactivityTimeout, 5.0)
+
+    // Activity state drives the ref-counted screensaver assertion ledger.
+    var ledger = ScreensaverAssertionLedger()
+    var activity = RemoteInputActivityState()
+    let token = "device:A"
+    let activated = activity.recordActivity(at: start)
+    checkEqual(
+        "T36 first remote activity creates assertion",
+        activated ? ledger.begin(token: token) : .none,
+        .create
+    )
+    check("T36 assertion active while activity active", ledger.isActive)
+    _ = activity.recordActivity(at: start.addingTimeInterval(4))
+    checkEqual(
+        "T36 activity refresh keeps existing assertion",
+        ledger.begin(token: token),
+        .none
+    )
+    checkEqual(
+        "T36 inactivity expires tracker",
+        activity.expireIfNeeded(at: start.addingTimeInterval(9)),
+        true
+    )
+    checkEqual(
+        "T36 inactivity releases assertion",
+        ledger.end(token: token),
+        .release
+    )
+    check("T36 assertion inactive after inactivity timeout", !ledger.isActive)
+
+    // Multiple sources on one device release the assertion only after the last.
+    var multiLedger = ScreensaverAssertionLedger()
+    let mousepadToken = "device:A|mousepad"
+    let keyboardToken = "device:A|remotekeyboard"
+    _ = multiLedger.begin(token: mousepadToken)
+    _ = multiLedger.begin(token: keyboardToken)
+    checkEqual(
+        "T36 stopping one source keeps assertion",
+        multiLedger.end(token: mousepadToken),
+        .none
+    )
+    check("T36 assertion still active for remaining source", multiLedger.isActive)
+    checkEqual(
+        "T36 stopping last source releases assertion",
+        multiLedger.end(token: keyboardToken),
+        .release
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -4136,6 +4993,12 @@ testMediaRemoteController()
 testMPRISCodecAndRemoteState()
 testCoreAudioAndSystemVolume()
 testTelephonyMediaPolicy()
+testAccessibilityPermissionPolicy()
+testRemoteInputMath()
+testMousepadRequestParsing()
+testRemoteKeyboardParsing()
+testPresenterProtocol()
+testRemoteInputActivityState()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

@@ -26,6 +26,11 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Plugins/SystemVolumePlugin.swift" \
   "$ROOT/Apfelbindung/Plugins/RemoteSystemVolumePlugin.swift" \
   "$ROOT/Apfelbindung/Plugins/TelephonyPlugin.swift" \
+  "$ROOT/Apfelbindung/Core/AccessibilityPermission.swift" \
+  "$ROOT/Apfelbindung/Core/InputEventController.swift" \
+  "$ROOT/Apfelbindung/Plugins/MousepadPlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/RemoteKeyboardPlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/PresenterPlugin.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 
 "$ROOT/.build/logic-tests"

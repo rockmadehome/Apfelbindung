@@ -234,6 +234,37 @@ enum PluginManifests {
             outgoingCapabilities: [],
             reactive: true,
             defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "mousepad",
+            displayName: "Mousepad",
+            description: "Use a paired phone as a trackpad",
+            iconName: "cursorarrow.rays",
+            incomingCapabilities: ["kdeconnect.mousepad.request"],
+            outgoingCapabilities: [],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "remotekeyboard",
+            displayName: "Remote Keyboard",
+            description: "Type on this Mac from a paired phone",
+            iconName: "keyboard.fill",
+            incomingCapabilities: [
+                "kdeconnect.remotekeyboard",
+                "kdeconnect.keyboardstate",
+                "kdeconnect.mousepad.keyboardstate"
+            ],
+            outgoingCapabilities: [],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "presenter",
+            displayName: "Presenter",
+            description: "Control presentations from a paired phone",
+            iconName: "play.rectangle.fill",
+            incomingCapabilities: ["kdeconnect.presenter"],
+            outgoingCapabilities: [],
+            defaultEnabled: true
         )
     ]
 

@@ -111,6 +111,15 @@ final class PluginRegistry {
         },
         PluginDescriptor(manifest: manifest(for: "screensaver-inhibit")) { device in
             ScreensaverInhibitPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "mousepad")) { device in
+            MousepadPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "remotekeyboard")) { device in
+            RemoteKeyboardPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "presenter")) { device in
+            PresenterPlugin(device: device)
         }
     ]
 

@@ -933,6 +933,7 @@ class DeviceManager: ObservableObject {
                 updateDeviceState(device, to: .disconnected)
             }
         }
+        InputEventController.shared.stopAllRemoteInput()
     }
 
     /// Recreate UDP and TCP sockets after sleep/wake.
@@ -1615,7 +1616,9 @@ class DeviceManager: ObservableObject {
             device.kdeConn = nil
         }
 
-        // Safety net: never leave a screensaver/sleep assertion orphaned on quit.
+        // Safety net: never leave remote input, held buttons or a
+        // screensaver/sleep assertion orphaned on quit.
+        InputEventController.shared.shutdown()
         ScreensaverInhibitController.shared.releaseAll()
 
         KLog.log("[DeviceManager] All services stopped")
