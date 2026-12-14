@@ -3,39 +3,68 @@ import UserNotifications
 
 struct MenuBarView: View {
     @ObservedObject var manager = DeviceManager.shared
+    @ObservedObject var config = Config.shared
     @State private var notificationsEnabled = true
+
+    private var paired: [Device] {
+        manager.devices.values
+            .filter { $0.connectionState == .paired || Config.shared.isPaired(deviceId: $0.id) }
+            .sorted { lhs, rhs in
+                let leftSelected = manager.selectedDevice?.id == lhs.id
+                let rightSelected = manager.selectedDevice?.id == rhs.id
+                if leftSelected != rightSelected { return leftSelected }
+                let leftOnline = lhs.connectionState == .paired
+                let rightOnline = rhs.connectionState == .paired
+                if leftOnline != rightOnline { return leftOnline }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+    }
+
+    private var discovered: [Device] {
+        manager.devices.values
+            .filter { $0.connectionState == .discovered && !Config.shared.isPaired(deviceId: $0.id) }
+            .sorted { $0.name < $1.name }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            let paired = manager.devices.values
-                .filter { $0.connectionState == .paired }
-                .sorted { $0.name < $1.name }
-            let discovered = manager.devices.values
-                .filter { $0.connectionState == .discovered }
-                .sorted { $0.name < $1.name }
+            if let selected = manager.selectedDevice {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 10))
+                        .foregroundStyle(AppTheme.green)
+                    Text("Active: \(selected.name)")
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer()
+                    Text(connectionStateLabel(for: selected))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(AppTheme.greenSoft.opacity(0.7))
+                .accessibilityElement(children: .combine)
+            }
 
-            // Connected devices
             if !paired.isEmpty {
-                ForEach(Array(paired), id: \.id) { device in
-                    DeviceCard(device: device)
-                        .onTapGesture {
-                            AppDelegate.instance?.openMainWindow()
-                        }
+                ForEach(paired, id: \.id) { device in
+                    DeviceCard(
+                        device: device,
+                        isSelected: manager.selectedDevice?.id == device.id
+                    )
                 }
             }
 
-            // Discovered (unpaired) devices
             if !discovered.isEmpty {
                 if !paired.isEmpty {
                     Divider().padding(.vertical, 6).padding(.horizontal, 12)
                 }
                 SectionLabel("Available")
-                ForEach(Array(discovered), id: \.id) { device in
+                ForEach(discovered, id: \.id) { device in
                     DiscoveredDeviceRow(device: device)
                 }
             }
 
-            // Empty state
             if paired.isEmpty && discovered.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "antenna.radiowaves.left.and.right.slash")
@@ -53,7 +82,6 @@ struct MenuBarView: View {
                 .padding(.vertical, 24)
             }
 
-            // Notification warning
             if !notificationsEnabled {
                 HStack(spacing: 4) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -76,10 +104,22 @@ struct MenuBarView: View {
 
             Divider().padding(.vertical, 6).padding(.horizontal, 12)
 
-            MenuItem("Open Apfelbindung", icon: "rectangle") {
-                AppDelegate.instance?.openMainWindow()
+            MenuItem("Open Apfelbindung", icon: "rectangle.3.group") {
+                AppDelegate.instance?.openMainWindow(tab: .overview)
             }
-            MenuItem("Preferences\u{2026}", icon: "gearshape") {
+            MenuItem("Notifications", icon: "bell") {
+                AppDelegate.instance?.openMainWindow(tab: .notifications)
+            }
+            MenuItem("Messages", icon: "message") {
+                AppDelegate.instance?.openMainWindow(tab: .messages)
+            }
+            MenuItem("Remote Commands", icon: "terminal") {
+                AppDelegate.instance?.openMainWindow(tab: .commands)
+            }
+            MenuItem("Remote Input & Presenter", icon: "keyboard") {
+                AppDelegate.instance?.openMainWindow(tab: .remoteInput)
+            }
+            MenuItem("Settings…", icon: "gearshape") {
                 AppDelegate.instance?.openMainWindow(tab: .settings)
             }
             MenuItem("Quit Apfelbindung", icon: "power") {
@@ -87,7 +127,8 @@ struct MenuBarView: View {
             }
         }
         .padding(.vertical, 8)
-        .frame(width: 280)
+        .frame(width: 300)
+        .tint(AppTheme.green)
         .onAppear { checkNotifications() }
     }
 
@@ -102,30 +143,42 @@ struct MenuBarView: View {
 
 private struct DeviceCard: View {
     @ObservedObject var device: Device
+    let isSelected: Bool
+    @ObservedObject private var manager = DeviceManager.shared
+
+    private var isOnline: Bool { device.connectionState == .paired }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Header: icon + name + status + battery
             HStack(spacing: 10) {
-                // Device icon with status dot
                 ZStack(alignment: .bottomTrailing) {
                     Image(systemName: iconForDeviceType(device.type))
                         .font(.system(size: 18))
                         .foregroundStyle(.primary)
                     Circle()
-                        .fill(.green)
+                        .fill(connectionStateColor(for: device))
                         .frame(width: 7, height: 7)
                         .offset(x: 2, y: 2)
                 }
                 .frame(width: 24)
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(device.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                    Text("Connected")
+                    HStack(spacing: 5) {
+                        Text(device.name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .lineLimit(1)
+                        if isSelected {
+                            Text("Active")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundStyle(AppTheme.green)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(AppTheme.greenSoft))
+                        }
+                    }
+                    Text(connectionStateLabel(for: device))
                         .font(.system(size: 10))
-                        .foregroundColor(.green)
+                        .foregroundColor(connectionStateColor(for: device))
                 }
 
                 Spacer()
@@ -135,26 +188,44 @@ private struct DeviceCard: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 4)
+            .padding(.top, 6)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                manager.selectDevice(device.id)
+                AppDelegate.instance?.openMainWindow(tab: .overview)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(device.name), \(connectionStateLabel(for: device))\(isSelected ? ", active device" : "")")
+            .accessibilityAddTraits(.isButton)
 
-            // Quick actions — evenly distributed
             HStack(spacing: 6) {
-                ActionChip("Ping", icon: "bell") {
+                ActionChip("Ping", icon: "bell", disabled: !isOnline) {
+                    manager.selectDevice(device.id)
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip("Find", icon: "location") {
+                ActionChip("Find", icon: "location", disabled: !isOnline) {
+                    manager.selectDevice(device.id)
                     (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip("Send File", icon: "paperplane") {
+                ActionChip("Send", icon: "paperplane", disabled: !isOnline) {
+                    manager.selectDevice(device.id)
                     AppDelegate.instance?.sendFileFor(device: device)
                 }
                 .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 4)
+            .padding(.bottom, 6)
+
+            Divider().padding(.horizontal, 14)
         }
+        .padding(.vertical, 2)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(isSelected ? AppTheme.greenSoft.opacity(0.55) : .clear)
+                .padding(.horizontal, 4)
+        )
     }
 }
 
@@ -163,12 +234,14 @@ private struct DeviceCard: View {
 private struct ActionChip: View {
     let title: String
     let icon: String
+    var disabled: Bool = false
     let action: () -> Void
     @State private var hovered = false
 
-    init(_ title: String, icon: String, action: @escaping () -> Void) {
+    init(_ title: String, icon: String, disabled: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
+        self.disabled = disabled
         self.action = action
     }
 
@@ -180,17 +253,18 @@ private struct ActionChip: View {
                 Text(title)
                     .font(.system(size: 11))
             }
-            .foregroundStyle(hovered ? .primary : .secondary)
+            .foregroundStyle(disabled ? .tertiary : (hovered ? .primary : .secondary))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(hovered ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.06))
+                    .fill(disabled ? Color.primary.opacity(0.03) : (hovered ? AppTheme.green.opacity(0.15) : Color.primary.opacity(0.06)))
             )
             .contentShape(Rectangle())
-            .onHover { hovered = $0 }
+            .onHover { hovered = $0 && !disabled }
         }
         .buttonStyle(.plain)
+        .disabled(disabled)
         .accessibilityLabel(title)
     }
 }
@@ -215,6 +289,14 @@ private struct DiscoveredDeviceRow: View {
                     .frame(width: 16)
                 Text(device.name)
                     .font(.system(size: 13))
+                if manager.selectedDevice?.id == device.id {
+                    Text("Active")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(AppTheme.green)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(AppTheme.greenSoft))
+                }
                 Spacer()
                 if isPairing {
                     ProgressView()
@@ -232,11 +314,10 @@ private struct DiscoveredDeviceRow: View {
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
             .onTapGesture {
+                manager.selectDevice(device.id)
                 if !isPairing {
                     DeviceManager.shared.requestPairing(deviceId: device.id)
                 }
-                // During pairing, tap does nothing — prevents accidental cancellation.
-                // User can cancel via the explicit Cancel button shown below the verification key.
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Pair with \(device.name)")
@@ -261,12 +342,13 @@ private struct DiscoveredDeviceRow: View {
                         Text("·")
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
-                        Text("Cancel")
-                            .font(.system(size: 10))
-                            .foregroundColor(.red.opacity(0.7))
-                            .onTapGesture {
-                                DeviceManager.shared.cancelPairing(deviceId: device.id)
-                            }
+                        Button("Cancel") {
+                            DeviceManager.shared.cancelPairing(deviceId: device.id)
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10))
+                        .foregroundColor(.red.opacity(0.7))
+                        .accessibilityLabel("Cancel pairing with \(device.name)")
                     }
                 }
                 .padding(.horizontal, 16)
@@ -284,11 +366,7 @@ private struct BatteryBadge: View {
     let charging: Bool
 
     private var icon: String {
-        if charging { return "battery.100.bolt" }
-        if level <= 25 { return "battery.25" }
-        if level <= 50 { return "battery.50" }
-        if level <= 75 { return "battery.75" }
-        return "battery.100"
+        batterySymbolName(level: level, charging: charging)
     }
 
     private var color: Color {
@@ -308,47 +386,6 @@ private struct BatteryBadge: View {
             .foregroundColor(color)
             .accessibilityLabel("Battery at \(level)%\(charging ? ", charging" : "")")
         }
-    }
-}
-
-// MARK: - Notification Menu Item
-
-private struct NotificationMenuItem: View {
-    let action: () -> Void
-    @ObservedObject var store = NotificationStore.shared
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "bell")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 16)
-                    if store.count > 0 {
-                        Text("\(store.count)")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.red))
-                            .offset(x: 6, y: -4)
-                    }
-                }
-                Text("Notifications")
-                    .font(.system(size: 13))
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 5)
-            .background(hovered ? Color.accentColor.opacity(0.12) : .clear)
-            .cornerRadius(4)
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
-        }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 4)
     }
 }
 
@@ -379,7 +416,7 @@ private struct MenuItem: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 5)
-            .background(hovered ? Color.accentColor.opacity(0.12) : .clear)
+            .background(hovered ? AppTheme.green.opacity(0.12) : .clear)
             .cornerRadius(4)
             .contentShape(Rectangle())
             .onHover { hovered = $0 }

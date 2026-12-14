@@ -1,20 +1,27 @@
 import SwiftUI
+import AppKit
 
-enum MainWindowTab {
-    case notifications, messages, settings
+enum MainWindowTab: CaseIterable {
+    case overview, notifications, messages, commands, remoteInput, settings
 
     var icon: String {
         switch self {
+        case .overview: return "rectangle.3.group"
         case .notifications: return "bell.fill"
         case .messages: return "message.fill"
+        case .commands: return "terminal.fill"
+        case .remoteInput: return "keyboard.fill"
         case .settings: return "gearshape"
         }
     }
 
     var label: String {
         switch self {
+        case .overview: return "Device"
         case .notifications: return "Notifications"
         case .messages: return "Messages"
+        case .commands: return "Commands"
+        case .remoteInput: return "Remote Input"
         case .settings: return "Settings"
         }
     }
@@ -23,7 +30,7 @@ enum MainWindowTab {
 @MainActor
 class MainWindowState: ObservableObject {
     static let shared = MainWindowState()
-    @Published var selectedTab: MainWindowTab = .notifications
+    @Published var selectedTab: MainWindowTab = .overview
 }
 
 struct MainView: View {
@@ -31,16 +38,14 @@ struct MainView: View {
     @ObservedObject var store = NotificationStore.shared
     @ObservedObject var config = Config.shared
     @ObservedObject var windowState = MainWindowState.shared
+    @ObservedObject var pendingCommands = PendingCommandCenter.shared
     @State private var hoveredTab: MainWindowTab?
 
-    private var pairedDevices: [Device] {
-        manager.devices.values
-            .filter { $0.connectionState == .paired }
-            .sorted { $0.name < $1.name }
-    }
+    private var selectedDevice: Device? { manager.selectedDevice }
 
-    private var allDevices: [Device] {
-        manager.devices.values.sorted { $0.name < $1.name }
+    private var selectedDeviceNotificationCount: Int {
+        guard let id = selectedDevice?.id else { return 0 }
+        return store.notifications.filter { $0.id.deviceId == id }.count
     }
 
     var body: some View {
@@ -49,119 +54,109 @@ struct MainView: View {
             Divider()
             contentArea
         }
-        .frame(minWidth: 700, idealWidth: 820, minHeight: 480, idealHeight: 560)
+        .frame(minWidth: 880, idealWidth: 1080, minHeight: 560, idealHeight: 680)
+        .tint(AppTheme.green)
+        .sheet(item: Binding(
+            get: { pendingCommands.pending },
+            set: { newValue in
+                // Treat any non-button dismissal as an explicit deny; never allow.
+                if newValue == nil, pendingCommands.pending != nil {
+                    pendingCommands.confirm(allow: false)
+                }
+            }
+        )) { request in
+            RunCommandConfirmationSheet(
+                pending: request.pending,
+                deviceName: request.deviceName,
+                onDeny: { pendingCommands.confirm(allow: false) },
+                onAllow: { pendingCommands.confirm(allow: true) }
+            )
+            .interactiveDismissDisabled(true)
+        }
     }
 
     // MARK: - Sidebar
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            deviceHeader
+            ScrollView {
+                DeviceSwitcherList(manager: manager, title: "Devices")
+                    .padding(.horizontal, 8)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+            }
+            .frame(maxHeight: 190)
+
+            Divider().padding(.vertical, 4)
+
+            if let device = selectedDevice {
+                SelectedDeviceQuickActions(device: device)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+            }
+
             Divider().padding(.vertical, 6)
-            quickActions
-            Divider().padding(.vertical, 6)
-            navItems
-            Spacer()
-            bottomNav
+
+            VStack(spacing: 2) {
+                SidebarNavItem(
+                    tab: .overview,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: nil
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .overview }
+                SidebarNavItem(
+                    tab: .notifications,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: selectedDeviceNotificationCount
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .notifications }
+                SidebarNavItem(
+                    tab: .messages,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: nil
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .messages }
+                SidebarNavItem(
+                    tab: .commands,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: nil
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .commands }
+                SidebarNavItem(
+                    tab: .remoteInput,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: nil
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .remoteInput }
+            }
+            .padding(.horizontal, 8)
+
+            Spacer(minLength: 8)
+
+            VStack(spacing: 2) {
+                SidebarNavItem(
+                    tab: .settings,
+                    selectedTab: windowState.selectedTab,
+                    hoveredTab: hoveredTab,
+                    badge: nil
+                ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .settings }
+            }
+            .padding(.horizontal, 8)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Apfelbindung \(bundleShortVersion())")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text("macOS 14+ · protocol v8")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
-        .frame(width: 200)
+        .frame(width: 230)
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var deviceHeader: some View {
-        Group {
-            if let device = pairedDevices.first {
-                HStack(spacing: 10) {
-                    ZStack(alignment: .bottomTrailing) {
-                        Image(systemName: iconForDeviceType(device.type))
-                            .font(.system(size: 22))
-                            .foregroundStyle(.primary)
-                        Circle()
-                            .fill(.green)
-                            .frame(width: 8, height: 8)
-                    }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(device.name)
-                            .font(.system(size: 13, weight: .semibold))
-                            .lineLimit(1)
-                        if device.batteryLevel >= 0 {
-                            HStack(spacing: 3) {
-                                Image(systemName: batteryIcon(device.batteryLevel, charging: device.batteryCharging))
-                                    .font(.system(size: 10))
-                                Text(device.batteryLevel >= 0 ? "\(device.batteryLevel)%" : "")
-                                    .font(.system(size: 10).monospacedDigit())
-                            }
-                            .foregroundColor(.secondary)
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: 16))
-                        .foregroundStyle(.secondary)
-                    Text("No device connected")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 14)
-            }
-        }
-    }
-
-    private var quickActions: some View {
-        HStack(spacing: 6) {
-            QuickActionButton(icon: "bell", label: "Ping") {
-                if let device = pairedDevices.first {
-                    (device.plugins["ping"] as? PingPlugin)?.sendPing()
-                }
-            }
-            QuickActionButton(icon: "location.fill", label: "Find") {
-                if let device = pairedDevices.first {
-                    (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
-                }
-            }
-            QuickActionButton(icon: "paperplane.fill", label: "Send") {
-                if let device = pairedDevices.first {
-                    AppDelegate.instance?.sendFileFor(device: device)
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-    }
-
-    private var navItems: some View {
-        VStack(spacing: 2) {
-            SidebarNavItem(
-                tab: .notifications,
-                selectedTab: windowState.selectedTab,
-                hoveredTab: hoveredTab,
-                badge: store.count
-            ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .notifications }
-            SidebarNavItem(
-                tab: .messages,
-                selectedTab: windowState.selectedTab,
-                hoveredTab: hoveredTab,
-                badge: nil
-            ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .messages }
-        }
-        .padding(.horizontal, 8)
-    }
-
-    private var bottomNav: some View {
-        VStack(spacing: 2) {
-            SidebarNavItem(
-                tab: .settings,
-                selectedTab: windowState.selectedTab,
-                hoveredTab: hoveredTab,
-                badge: nil
-            ) { hoveredTab = $0 } onSelect: { windowState.selectedTab = .settings }
-        }
-        .padding(.horizontal, 8)
-        .padding(.bottom, 10)
     }
 
     // MARK: - Content Area
@@ -169,38 +164,145 @@ struct MainView: View {
     @ViewBuilder
     private var contentArea: some View {
         switch windowState.selectedTab {
-        case .notifications: notificationsContent
+        case .overview:
+            if let device = selectedDevice {
+                DeviceOverviewView(device: device)
+                    .id(device.id)
+            } else {
+                noDeviceState
+            }
+        case .notifications:
+            if let device = selectedDevice {
+                DeviceNotificationsView(device: device)
+                    .id(device.id)
+            } else {
+                noDeviceState
+            }
         case .messages:
-            messagesContent
-                .onAppear { SMSStore.shared.requestConversationsIfNeeded() }
-        case .settings: settingsContent
+            if let device = selectedDevice {
+                MessagesView(device: device)
+                    .id(device.id)
+            } else {
+                noDeviceState
+            }
+        case .commands:
+            if let device = selectedDevice {
+                CommandsView(device: device)
+                    .id(device.id)
+            } else {
+                noDeviceState
+            }
+        case .remoteInput:
+            if let device = selectedDevice {
+                RemoteInputView(device: device)
+                    .id(device.id)
+            } else {
+                noDeviceState
+            }
+        case .settings:
+            PreferencesView(embedded: true)
         }
     }
 
-    // MARK: Notifications
+    private var noDeviceState: some View {
+        EmptyStatePane(
+            icon: "antenna.radiowaves.left.and.right.slash",
+            title: "No device selected",
+            message: "Open KDE Connect on your phone on the same Wi-Fi network, pair a device, or select one in the sidebar."
+        )
+    }
+}
 
-    private var notificationsContent: some View {
+// MARK: - Sidebar quick actions (selected device only)
+
+private struct SelectedDeviceQuickActions: View {
+    @ObservedObject var device: Device
+
+    private var isOnline: Bool { device.connectionState == .paired }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Quick actions · \(device.name)")
+                .font(.system(size: 9, weight: .medium))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+            HStack(spacing: 6) {
+                QuickActionButton(icon: "bell", label: "Ping") {
+                    (device.plugins["ping"] as? PingPlugin)?.sendPing()
+                }
+                .disabled(!isOnline)
+                QuickActionButton(icon: "location.fill", label: "Find") {
+                    (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
+                }
+                .disabled(!isOnline)
+                QuickActionButton(icon: "paperplane.fill", label: "Send") {
+                    AppDelegate.instance?.sendFileFor(device: device)
+                }
+                .disabled(!isOnline)
+            }
+        }
+    }
+}
+
+// MARK: - Per-device notifications tab
+
+private struct DeviceNotificationsView: View {
+    @ObservedObject var device: Device
+    @ObservedObject var store = NotificationStore.shared
+
+    private var items: [NotificationItem] {
+        store.notifications.filter { $0.id.deviceId == device.id }
+    }
+
+    var body: some View {
         VStack(spacing: 0) {
-            contentHeader(
-                title: "Notifications",
-                badge: store.count,
-                trailing: store.notifications.isEmpty ? nil : AnyView(
-                    Button("Clear All") { store.dismissAll() }
-                        .font(.system(size: 12))
-                        .foregroundColor(.red.opacity(0.7))
-                        .buttonStyle(.plain)
-                )
-            )
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        Text("Notifications")
+                            .font(.system(size: 20, weight: .bold))
+                        if !items.isEmpty {
+                            Text("\(items.count)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 2)
+                                .background(Capsule().fill(AppTheme.green))
+                        }
+                    }
+                    Text(device.name)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if !items.isEmpty {
+                    Button("Clear All") {
+                        for item in items {
+                            store.dismiss(item)
+                        }
+                    }
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.danger.opacity(0.8))
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
 
             Divider()
 
-            if store.notifications.isEmpty {
-                emptyState(icon: "bell.slash", title: "No Notifications", subtitle: "Phone notifications will appear here")
+            if items.isEmpty {
+                EmptyStatePane(
+                    icon: "bell.slash",
+                    title: "No Notifications",
+                    message: "Notifications from \(device.name) will appear here."
+                )
             } else {
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(store.notifications) { item in
-                            MainNotificationRow(item: item)
+                        ForEach(items) { item in
+                            DeviceNotificationRow(item: item)
                         }
                     }
                     .padding(.vertical, 6)
@@ -208,413 +310,9 @@ struct MainView: View {
             }
         }
     }
-
-    // MARK: Messages
-
-    private var messagesContent: some View {
-        HStack(spacing: 0) {
-            // Conversation list
-            VStack(spacing: 0) {
-                contentHeader(title: "Messages", badge: nil, trailing: nil)
-                Divider()
-
-                if store_conversations.isEmpty {
-                    if isLoadingConversations {
-                        VStack(spacing: 8) {
-                            Spacer()
-                            ProgressView().controlSize(.small)
-                            Text("Loading conversations\u{2026}")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        emptyState(icon: "message", title: "No Conversations", subtitle: pairedDevices.isEmpty ? "Connect a device to see messages" : "Pulling conversations from phone\u{2026}")
-                    }
-                } else {
-                    ScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(store_conversations) { convo in
-                                ConversationRow(conversation: convo, isSelected: selectedThreadId == convo.id)
-                                    .onTapGesture {
-                                        selectedThreadId = convo.id
-                                        if messagesForThread(convo.id).isEmpty {
-                                            requestConversation(convo.id)
-                                        }
-                                    }
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(width: 240)
-            .background(Color(nsColor: .controlBackgroundColor))
-
-            Divider()
-
-            // Message thread
-            messageThreadView
-        }
-    }
-
-    @State private var selectedThreadId: Int64?
-    @State private var messageText = ""
-    @ObservedObject var smsStore = SMSStore.shared
-
-    private var store_conversations: [SMSConversation] { smsStore.conversations }
-    private var isLoadingConversations: Bool { smsStore.isLoadingConversations }
-
-    private func messagesForThread(_ threadId: Int64) -> [SMSMessage] {
-        smsStore.messages[threadId] ?? []
-    }
-
-    private func requestConversations() {
-        if let device = pairedDevices.first,
-           let plugin = device.plugins["sms"] as? SMSPlugin {
-            plugin.requestConversations()
-        }
-    }
-
-    private func requestConversation(_ threadId: Int64) {
-        if let device = pairedDevices.first,
-           let plugin = device.plugins["sms"] as? SMSPlugin {
-            plugin.requestConversation(threadId: threadId)
-        }
-    }
-
-    private func sendSMS() {
-        guard !messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let threadId = selectedThreadId,
-              let convo = store_conversations.first(where: { $0.id == threadId }),
-              let device = pairedDevices.first,
-              let plugin = device.plugins["sms"] as? SMSPlugin else { return }
-        plugin.sendSMS(threadId: threadId, phoneNumber: convo.phoneNumber, body: messageText)
-        messageText = ""
-    }
-
-    @ViewBuilder
-    private var messageThreadView: some View {
-        if let threadId = selectedThreadId,
-           let convo = store_conversations.first(where: { $0.id == threadId }) {
-            VStack(spacing: 0) {
-                // Thread header
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(convo.name)
-                            .font(.system(size: 15, weight: .semibold))
-                        Text(convo.phoneNumber)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                Divider()
-
-                // Messages
-                let msgs = messagesForThread(threadId)
-                if smsStore.isLoadingMessages == threadId {
-                    VStack(spacing: 8) {
-                        Spacer()
-                        ProgressView().controlSize(.small)
-                        Text("Loading messages\u{2026}")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if msgs.isEmpty {
-                    VStack(spacing: 8) {
-                        Spacer()
-                        Text("No messages yet")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 4) {
-                                ForEach(msgs) { msg in
-                                    MessageBubble(message: msg)
-                                        .id(msg.id)
-                                }
-                            }
-                            .padding(12)
-                        }
-                        .onChange(of: msgs.count) { _, _ in
-                            if let last = msgs.last {
-                                withAnimation { proxy.scrollTo(last.id, anchor: .bottom) }
-                            }
-                        }
-                        .onAppear {
-                            if let last = msgs.last {
-                                proxy.scrollTo(last.id, anchor: .bottom)
-                            }
-                        }
-                    }
-                }
-
-                Divider()
-
-                // Compose bar
-                HStack(spacing: 8) {
-                    TextField("Type a message\u{2026}", text: $messageText)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { sendSMS() }
-                    Button(action: sendSMS) {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 22))
-                            .foregroundColor(messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? .secondary : .accentColor)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-        } else {
-            emptyState(icon: "message.fill", title: "SMS Messages", subtitle: "Select a conversation to start messaging")
-        }
-    }
-
-    // MARK: Settings
-
-    private var settingsContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                contentHeader(title: "Settings", badge: nil, trailing: nil)
-
-                // Identity
-                SettingsGroupBox("Identity") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("Device Name")
-                                .frame(width: 100, alignment: .trailing)
-                            TextField("", text: $config.deviceName)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit { config.save() }
-                        }
-                        HStack {
-                            Text("Device ID")
-                                .frame(width: 100, alignment: .trailing)
-                            Text(config.deviceId)
-                                .font(.system(.caption, design: .monospaced))
-                                .foregroundColor(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                }
-
-                // Startup
-                SettingsGroupBox("Startup") {
-                    Toggle("Launch Apfelbindung at login", isOn: $config.autoStart)
-                        .toggleStyle(.checkbox)
-                }
-
-                // File Transfer
-                SettingsGroupBox("File Transfer") {
-                    HStack {
-                        Text("Save files to")
-                            .frame(width: 100, alignment: .trailing)
-                        Text(config.downloadDirectory)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Spacer()
-                        Button("Choose\u{2026}") {
-                            let panel = NSOpenPanel()
-                            panel.canChooseFiles = false
-                            panel.canChooseDirectories = true
-                            panel.allowsMultipleSelection = false
-                            panel.directoryURL = URL(fileURLWithPath: config.downloadDirectory)
-                            if panel.runModal() == .OK, let url = panel.url {
-                                config.downloadDirectory = url.path
-                            }
-                        }
-                        .controlSize(.small)
-                    }
-                }
-
-                // Direct Connect
-                SettingsGroupBox("Direct Connect") {
-                    DirectConnectSection()
-                }
-
-                // Paired Devices
-                SettingsGroupBox("Paired Devices") {
-                    PairedDevicesList()
-                }
-
-                // Plugins
-                if !pairedDevices.isEmpty {
-                    SettingsGroupBox("Plugins") {
-                        ForEach(pairedDevices) { device in
-                            PluginListView(device: device)
-                        }
-                    }
-                }
-
-                // About
-                SettingsGroupBox("About") {
-                    HStack(spacing: 12) {
-                        Image("AboutIcon")
-                            .resizable()
-                            .frame(width: 40, height: 40)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Apfelbindung")
-                                .font(.system(size: 14, weight: .semibold))
-                            Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")")
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                            Text("Protocol v8 \u{2022} KDE Connect compatible")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.tertiary)
-                        }
-                        Spacer()
-                    }
-                }
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // MARK: - Helpers
-
-    private func contentHeader(title: String, badge: Int?, trailing: AnyView?) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: 20, weight: .bold))
-            if let badge, badge > 0 {
-                Text("\(badge)")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.accentColor))
-            }
-            Spacer()
-            if let trailing { trailing }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 16)
-        .padding(.bottom, 12)
-    }
-
-    private func emptyState(icon: String, title: String, subtitle: String) -> some View {
-        VStack(spacing: 10) {
-            Spacer()
-            Image(systemName: icon)
-                .font(.system(size: 40, weight: .light))
-                .foregroundStyle(.quaternary)
-            Text(title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.secondary)
-            Text(subtitle)
-                .font(.system(size: 12))
-                .foregroundStyle(.tertiary)
-                .multilineTextAlignment(.center)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func batteryIcon(_ level: Int, charging: Bool) -> String {
-        if charging { return "battery.100.bolt" }
-        if level <= 25 { return "battery.25" }
-        if level <= 50 { return "battery.50" }
-        if level <= 75 { return "battery.75" }
-        return "battery.100"
-    }
 }
 
-// MARK: - Sidebar Nav Item
-
-private struct SidebarNavItem: View {
-    let tab: MainWindowTab
-    let selectedTab: MainWindowTab
-    let hoveredTab: MainWindowTab?
-    let badge: Int?
-    let onHover: (MainWindowTab?) -> Void
-    let onSelect: () -> Void
-
-    private var isSelected: Bool { selectedTab == tab }
-    private var isHovered: Bool { hoveredTab == tab }
-
-    var body: some View {
-        Button(action: onSelect) {
-            HStack(spacing: 10) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: tab.icon)
-                        .font(.system(size: 14))
-                        .foregroundStyle(isSelected ? .white : .secondary)
-                        .frame(width: 20)
-                    if let badge, badge > 0 {
-                        Text("\(min(badge, 99))")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 3)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.red))
-                            .offset(x: 8, y: -6)
-                    }
-                }
-                Text(tab.label)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(isSelected ? .white : .primary)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isSelected ? Color.accentColor : (isHovered ? Color.primary.opacity(0.06) : .clear))
-            )
-            .contentShape(Rectangle())
-            .onHover { onHover($0 ? tab : nil) }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Quick Action Button
-
-private struct QuickActionButton: View {
-    let icon: String
-    let label: String
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: icon)
-                    .font(.system(size: 12))
-                Text(label)
-                    .font(.system(size: 9))
-            }
-            .foregroundStyle(hovered ? .primary : .secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(hovered ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04))
-            )
-            .contentShape(Rectangle())
-            .onHover { hovered = $0 }
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - Notification Row (main window variant)
-
-private struct MainNotificationRow: View {
+private struct DeviceNotificationRow: View {
     let item: NotificationItem
     @State private var hovered = false
 
@@ -663,6 +361,7 @@ private struct MainNotificationRow: View {
             }
             .buttonStyle(.plain)
             .opacity(hovered ? 1 : 0)
+            .accessibilityLabel("Dismiss notification")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -675,239 +374,84 @@ private struct MainNotificationRow: View {
     }
 }
 
-// MARK: - Settings Components
+// MARK: - Sidebar Nav Item
 
-private struct SettingsGroupBox<Content: View>: View {
-    let title: String
-    @ViewBuilder let content: () -> Content
+private struct SidebarNavItem: View {
+    let tab: MainWindowTab
+    let selectedTab: MainWindowTab
+    let hoveredTab: MainWindowTab?
+    let badge: Int?
+    let onHover: (MainWindowTab?) -> Void
+    let onSelect: () -> Void
 
-    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title
-        self.content = content
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.tertiary)
-                .tracking(0.5)
-            GroupBox { content().padding(8) }
-        }
-    }
-}
-
-private struct DirectConnectSection: View {
-    @ObservedObject var config = Config.shared
-    @ObservedObject var manager = DeviceManager.shared
-    @State private var connectIP = ""
-    @State private var rememberIP = false
-
-    private enum ConnectState: Equatable {
-        case idle, connecting, connected(String), failed
-    }
-
-    private var trimmedIP: String {
-        connectIP.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Real state published by DeviceManager (A6). No timer: Connecting ends when the
-    /// attempt connects or fails, not 10 seconds after the click.
-    private var connectState: ConnectState {
-        guard !trimmedIP.isEmpty else { return .idle }
-        switch manager.directConnectStatus {
-        case .connecting(let host) where host == trimmedIP:
-            return .connecting
-        case .connected(let host, let name) where host == trimmedIP:
-            return .connected(name)
-        case .failed(let host) where host == trimmedIP:
-            return .failed
-        default:
-            return .idle
-        }
-    }
+    private var isSelected: Bool { selectedTab == tab }
+    private var isHovered: Bool { hoveredTab == tab }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Enter your phone\u{2019}s IP for Tailscale/VPN connections.")
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            HStack(spacing: 8) {
-                TextField("IP address (e.g. 100.100.10.43)", text: $connectIP)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(connectState == .connecting)
-                    .onSubmit { connectNow() }
-
-                switch connectState {
-                case .idle, .failed:
-                    Button("Connect") { connectNow() }
-                        .controlSize(.small)
-                        .disabled(trimmedIP.isEmpty)
-                case .connecting:
-                    HStack(spacing: 4) {
-                        ProgressView().controlSize(.small).scaleEffect(0.7)
-                        Text("Connecting...")
-                            .font(.system(size: 11)).foregroundColor(.secondary)
-                    }
-                    .frame(width: 100)
-                case .connected(let name):
-                    HStack(spacing: 4) {
-                        Image(systemName: "checkmark.circle.fill").foregroundColor(.green).font(.system(size: 12))
-                        Text(name).font(.system(size: 11, weight: .medium)).foregroundColor(.green).lineLimit(1)
+        Button(action: onSelect) {
+            HStack(spacing: 10) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: tab.icon)
+                        .font(.system(size: 14))
+                        .foregroundStyle(isSelected ? .white : .secondary)
+                        .frame(width: 20)
+                    if let badge, badge > 0 {
+                        Text("\(min(badge, 99))")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 3)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Color.red))
+                            .offset(x: 8, y: -6)
                     }
                 }
-            }
-
-            if connectState == .failed {
-                Text("Could not reach \(trimmedIP). Check the IP and ensure KDE Connect is running.")
-                    .font(.system(size: 10)).foregroundColor(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Toggle("Remember and auto-connect", isOn: $rememberIP)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 11))
-                .onChange(of: rememberIP) { _, on in
-                    let trimmed = connectIP.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if on && !trimmed.isEmpty { config.tailscaleIP = trimmed }
-                    else { config.tailscaleIP = ""; rememberIP = false }
-                }
-        }
-        .onAppear {
-            if !config.tailscaleIP.isEmpty { connectIP = config.tailscaleIP; rememberIP = true }
-        }
-    }
-
-    private func connectNow() {
-        let trimmed = trimmedIP
-        guard !trimmed.isEmpty else { return }
-        manager.connectToDirectIP(trimmed)
-    }
-}
-
-private struct PairedDevicesList: View {
-    @ObservedObject var manager = DeviceManager.shared
-
-    private var pairedDevices: [Device] {
-        manager.devices.values.filter { Config.shared.isPaired(deviceId: $0.id) }.sorted { $0.name < $1.name }
-    }
-
-    var body: some View {
-        if pairedDevices.isEmpty {
-            HStack {
-                Spacer()
-                Text("No paired devices").foregroundColor(.secondary).padding(.vertical, 12)
+                Text(tab.label)
+                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? .white : .primary)
                 Spacer()
             }
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(pairedDevices), id: \.id) { device in
-                    HStack {
-                        Image(systemName: iconForDeviceType(device.type)).foregroundColor(.accentColor)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(device.name).font(.system(size: 13, weight: .medium))
-                            Text(device.connectionState == .paired ? "Connected" : "Disconnected")
-                                .font(.caption)
-                                .foregroundColor(device.connectionState == .paired ? .green : .secondary)
-                        }
-                        Spacer()
-                        Button("Unpair") { manager.unpair(deviceId: device.id) }
-                            .foregroundColor(.red).controlSize(.small)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isSelected ? AppTheme.green : (isHovered ? Color.primary.opacity(0.06) : .clear))
+            )
+            .contentShape(Rectangle())
+            .onHover { onHover($0 ? tab : nil) }
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(tab.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-// MARK: - Conversation Row
+// MARK: - Quick Action Button
 
-private struct ConversationRow: View {
-    let conversation: SMSConversation
-    let isSelected: Bool
+private struct QuickActionButton: View {
+    let icon: String
+    let label: String
+    let action: () -> Void
     @State private var hovered = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(isSelected ? Color.accentColor : Color.primary.opacity(0.08))
-                    .frame(width: 36, height: 36)
-                Text(String(conversation.name.prefix(2)).uppercased())
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(isSelected ? .white : .secondary)
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: icon)
+                    .font(.system(size: 12))
+                Text(label)
+                    .font(.system(size: 9))
             }
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(conversation.name)
-                        .font(.system(size: 13, weight: .medium))
-                        .lineLimit(1)
-                    Spacer()
-                    Text(conversation.lastMessageDate, style: .relative)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.tertiary)
-                }
-                HStack {
-                    Text(conversation.lastMessage)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer()
-                    if conversation.unreadCount > 0 {
-                        Text("\(conversation.unreadCount)")
-                            .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentColor))
-                    }
-                }
-            }
+            .foregroundStyle(hovered ? .primary : .secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(hovered ? AppTheme.green.opacity(0.12) : Color.primary.opacity(0.04))
+            )
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(isSelected ? Color.accentColor.opacity(0.1) : (hovered ? Color.primary.opacity(0.04) : .clear))
-        )
-        .contentShape(Rectangle())
-        .onHover { hovered = $0 }
-    }
-}
-
-// MARK: - Message Bubble
-
-private struct MessageBubble: View {
-    let message: SMSMessage
-
-    var body: some View {
-        HStack {
-            if message.isFromMe { Spacer(minLength: 60) }
-
-            VStack(alignment: message.isFromMe ? .trailing : .leading, spacing: 2) {
-                Text(message.body)
-                    .font(.system(size: 13))
-                    .foregroundStyle(message.isFromMe ? .white : .primary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 14)
-                            .fill(message.isFromMe ? Color.accentColor : Color.primary.opacity(0.08))
-                    )
-                    .frame(maxWidth: 400, alignment: message.isFromMe ? .trailing : .leading)
-
-                Text(message.date, style: .time)
-                    .font(.system(size: 10))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 4)
-            }
-
-            if !message.isFromMe { Spacer(minLength: 60) }
-        }
-        .padding(.horizontal, 4)
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }

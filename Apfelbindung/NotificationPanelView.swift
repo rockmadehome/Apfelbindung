@@ -3,42 +3,61 @@ import AppKit
 
 struct NotificationPanelView: View {
     @ObservedObject var store = NotificationStore.shared
+    @ObservedObject var manager = DeviceManager.shared
+
+    private var selectedDevice: Device? { manager.selectedDevice }
+
+    private var notifications: [NotificationItem] {
+        guard let id = selectedDevice?.id else { return [] }
+        return store.notifications.filter { $0.id.deviceId == id }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            if store.notifications.isEmpty {
+            if notifications.isEmpty {
                 emptyState
             } else {
                 notificationList
             }
         }
         .frame(minWidth: 380, idealWidth: 420, minHeight: 400, idealHeight: 520)
+        .tint(AppTheme.green)
     }
 
     private var header: some View {
         HStack {
             HStack(spacing: 6) {
-                Text("Notifications")
-                    .font(.system(size: 15, weight: .semibold))
-                if store.count > 0 {
-                    Text("\(store.count)")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Notifications")
+                        .font(.system(size: 15, weight: .semibold))
+                    if let selectedDevice {
+                        Text(selectedDevice.name)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if notifications.count > 0 {
+                    Text("\(notifications.count)")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.accentColor))
+                        .background(Capsule().fill(AppTheme.green))
                 }
             }
             Spacer()
-            if !store.notifications.isEmpty {
+            if !notifications.isEmpty {
                 Button("Clear All") {
-                    store.dismissAll()
+                    for item in notifications {
+                        store.dismiss(item)
+                    }
                 }
                 .font(.system(size: 12))
                 .foregroundColor(.red.opacity(0.7))
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear all notifications for \(selectedDevice?.name ?? "selected device")")
             }
         }
         .padding(.horizontal, 16)
@@ -54,9 +73,12 @@ struct NotificationPanelView: View {
             Text("No Notifications")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.secondary)
-            Text("Phone notifications will appear here")
+            Text(selectedDevice == nil
+                 ? "Select a device to see its notifications"
+                 : "Notifications from \(selectedDevice?.name ?? "this device") will appear here")
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,7 +87,7 @@ struct NotificationPanelView: View {
     private var notificationList: some View {
         ScrollView {
             LazyVStack(spacing: 2) {
-                ForEach(store.notifications) { item in
+                ForEach(notifications) { item in
                     NotificationRow(item: item)
                 }
             }
@@ -123,6 +145,7 @@ private struct NotificationRow: View {
             }
             .buttonStyle(.plain)
             .opacity(hovered ? 1 : 0)
+            .accessibilityLabel("Dismiss notification")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
@@ -184,6 +207,7 @@ struct NotificationActionsMenu: View {
             .menuStyle(.borderlessButton)
             .controlSize(.small)
             .fixedSize()
+            .accessibilityLabel("Phone actions")
         }
     }
 }

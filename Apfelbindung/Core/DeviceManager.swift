@@ -7,6 +7,19 @@ class DeviceManager: ObservableObject {
     static let shared = DeviceManager()
 
     @Published var devices: [String: Device] = [:]
+    /// Active device for multi-device UI surfaces. Selection is preserved across
+    /// device dictionary updates and falls back to the best available device.
+    @Published var selectedDeviceId: String? {
+        didSet {
+            guard selectedDeviceId != oldValue else { return }
+            if let id = selectedDeviceId {
+                UserDefaults.standard.set(id, forKey: Self.selectedDeviceDefaultsKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.selectedDeviceDefaultsKey)
+            }
+        }
+    }
+    private static let selectedDeviceDefaultsKey = "selectedDeviceId"
     var connections: [String: KDEConnection] = [:]
     private var connectingDeviceIds = Set<String>()
     private var tlsEstablishedDeviceIds = Set<String>()
@@ -36,7 +49,73 @@ class DeviceManager: ObservableObject {
     private var wakeRecoveryUntil: Date?
     private var isAsleep = false
 
-    private init() {}
+    private init() {
+        self.selectedDeviceId = UserDefaults.standard.string(forKey: Self.selectedDeviceDefaultsKey)
+    }
+
+    // MARK: - Selected device (multi-device UI)
+
+    private func selectionRank(_ device: Device) -> Int {
+        switch device.connectionState {
+        case .paired:
+            return device.kdeConn?.running == true ? 0 : 1
+        case .discovered:
+            return 2
+        case .disconnected:
+            return Config.shared.isPaired(deviceId: device.id) ? 3 : 4
+        }
+    }
+
+    /// All discovered/paired devices ordered for the device switcher: connected
+    /// paired devices first, then paired offline, then discovered devices.
+    var selectableDevices: [Device] {
+        devices.values.sorted { lhs, rhs in
+            let leftRank = selectionRank(lhs)
+            let rightRank = selectionRank(rhs)
+            if leftRank != rightRank { return leftRank < rightRank }
+            let comparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            if comparison != .orderedSame { return comparison == .orderedAscending }
+            return lhs.id < rhs.id
+        }
+    }
+
+    /// The active device, falling back safely to the best available device when
+    /// the stored selection is missing or no longer present.
+    var selectedDevice: Device? {
+        if let id = selectedDeviceId, let device = devices[id] { return device }
+        return selectableDevices.first
+    }
+
+    /// A paired device usable for active actions. Uses the selection when it is
+    /// paired, otherwise the best paired device (e.g. for drag-and-drop onto the
+    /// menu bar icon). Returns nil when no paired device is available.
+    var preferredActiveDevice: Device? {
+        if let selected = selectedDevice, selected.connectionState == .paired {
+            return selected
+        }
+        return selectableDevices.first { $0.connectionState == .paired }
+    }
+
+    func selectDevice(_ deviceId: String?) {
+        guard let deviceId else { return }
+        if devices[deviceId] != nil {
+            selectedDeviceId = deviceId
+        } else {
+            reconcileSelectedDevice()
+        }
+    }
+
+    /// Keeps the existing selection when the device still exists; otherwise
+    /// picks the best available device (connected paired first).
+    @discardableResult
+    func reconcileSelectedDevice() -> String? {
+        if let id = selectedDeviceId, devices[id] != nil { return id }
+        let fallback = selectableDevices.first?.id
+        if selectedDeviceId != fallback {
+            selectedDeviceId = fallback
+        }
+        return selectedDeviceId
+    }
 
     private func syncPendingPairRequests() {
         pendingPairRequests = pairingState.pendingOutgoingDeviceIds
@@ -67,6 +146,7 @@ class DeviceManager: ObservableObject {
 
         // Load paired devices BEFORE broadcasting, so Tailscale pre-assign can find them
         loadPairedDevices()
+        reconcileSelectedDevice()
 
         // Cache contacts when access already exists; never prompts at startup.
         ContactsService.shared.start()
@@ -1050,6 +1130,7 @@ class DeviceManager: ObservableObject {
                         if !self.hasLiveConnection(for: id, excluding: conn) {
                             self.updateDeviceState(device, to: .disconnected)
                         }
+                        PresenterWindowManager.shared.closeIfDevice(id)
                         self.devices[id] = device
                         // Periodic broadcast is suppressed while a session is healthy, so
                         // re-announce now that it dropped; this is what nudges the peer
@@ -1265,8 +1346,10 @@ class DeviceManager: ObservableObject {
         syncPendingPairRequests()
         self.updateDeviceState(device, to: .discovered)
         TransferManager.shared.cancelTransfers(forDevice: deviceId)
+        PresenterWindowManager.shared.closeIfDevice(deviceId)
         stopAllPlugins(for: device)
         device.plugins.removeAll()
+        reconcileSelectedDevice()
         KLog.log("[Pairing] Unpaired from \(device.name)")
     }
 
@@ -1553,6 +1636,12 @@ class DeviceManager: ObservableObject {
         let savedName = Config.shared.savedDeviceName(for: id) ?? name
         let device = Device(id: id, name: savedName, type: type)
         devices[id] = device
+        // During startup paired devices load one by one; keep a stored selection
+        // that may refer to a device loaded later. Only auto-select when no
+        // selection exists yet.
+        if selectedDeviceId == nil {
+            reconcileSelectedDevice()
+        }
         return device
     }
 
@@ -1577,6 +1666,7 @@ class DeviceManager: ObservableObject {
             self.updateDeviceState(device, to: .disconnected)
             KLog.log("[DeviceManager] Loaded paired device: \(name) (\(type))")
         }
+        reconcileSelectedDevice()
     }
 
     /// Gracefully stop all services, timers, and connections. Called on app termination.
@@ -1619,6 +1709,9 @@ class DeviceManager: ObservableObject {
             device.plugins.removeAll()
             device.kdeConn = nil
         }
+
+        // Close any presenter window and release its input before quitting.
+        PresenterWindowManager.shared.close(releasingInput: true)
 
         // Safety net: never leave remote input, held buttons, input capture or
         // a screensaver/sleep assertion orphaned on quit.

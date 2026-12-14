@@ -2,6 +2,7 @@ import SwiftUI
 import UserNotifications
 
 struct OnboardingView: View {
+    @ObservedObject private var permissions = PermissionCenter.shared
     @State private var notificationGranted: Bool? = nil
     @State private var identityReady: Bool? = nil
     @State private var launchAtLogin = false
@@ -200,8 +201,133 @@ struct OnboardingView: View {
 
                     StepDivider()
 
-                    // Step 4 — Secure Identity
+                    // Step 4 — Accessibility (remote input, presenter, digitizer, input sharing)
                     StepRow(number: 4,
+                            icon: permissions.accessibility.canPostEvents ? "checkmark.circle.fill" : "cursorarrow.rays",
+                            color: permissions.accessibility.canPostEvents ? .green : .accentColor) {
+                        HStack {
+                            Text("Accessibility").font(.system(size: 13, weight: .semibold))
+                            StatusBadge(
+                                text: accessibilityDisplayText(permissions.accessibility),
+                                color: accessibilityDisplayColor(permissions.accessibility)
+                            )
+                        }
+                        Text("Needed for remote mousepad and keyboard input, presenter slide keys, digitizer input, and input sharing. Without it those features stay disabled and never simulate success. You can skip this and grant it later.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            if !permissions.accessibility.canPostEvents {
+                                Button("Request Access") { permissions.requestAccessibility() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                            Button("Open System Settings") { permissions.openAccessibilitySettings() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("Re-check") { permissions.refreshAll() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    StepDivider()
+
+                    // Step 5 — Input Monitoring (optional: input sharing only)
+                    StepRow(number: 5,
+                            icon: permissions.inputMonitoringGranted ? "checkmark.circle.fill" : "keyboard.fill",
+                            color: permissions.inputMonitoringGranted ? .green : .accentColor) {
+                        HStack(spacing: 6) {
+                            Text("Input Monitoring").font(.system(size: 13, weight: .semibold))
+                            StatusBadge(
+                                text: permissions.inputMonitoringGranted ? "Granted" : "Optional · not granted",
+                                color: permissions.inputMonitoringGranted ? .green : AppTheme.amber
+                            )
+                        }
+                        Text("Only needed for Input Sharing (sharing this Mac's keyboard and mouse with a paired device). Remote mousepad, keyboard, presenter, and digitizer do not require it.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            if !permissions.inputMonitoringGranted {
+                                Button("Request Input Monitoring") { permissions.requestInputMonitoring() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                            Button("Open System Settings") { permissions.openInputMonitoringSettings() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("Re-check") { permissions.refreshAll() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    StepDivider()
+
+                    // Step 6 — Contacts (optional: sharing and name enrichment)
+                    StepRow(number: 6,
+                            icon: permissions.contacts == .authorized ? "checkmark.circle.fill" : "person.crop.circle.fill",
+                            color: permissions.contacts == .authorized ? .green : .accentColor) {
+                        HStack(spacing: 6) {
+                            Text("Contacts").font(.system(size: 13, weight: .semibold))
+                            StatusBadge(
+                                text: contactsDisplayText(permissions.contacts),
+                                color: contactsDisplayColor(permissions.contacts)
+                            )
+                        }
+                        Text("Optional. Lets paired devices request your Mac contacts via KDE Connect and resolves contact names in SMS and notifications. Without permission the app keeps working and shows phone numbers.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            if permissions.contacts == .notDetermined {
+                                Button("Allow Contacts") { permissions.requestContacts() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            }
+                            Button("Open System Settings") { permissions.openContactsSettings() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("Re-check") { permissions.refreshAll() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    StepDivider()
+
+                    // Step 7 — Screen Recording (optional note)
+                    StepRow(number: 7, icon: "display", color: .secondary) {
+                        HStack(spacing: 6) {
+                            Text("Screen Recording").font(.system(size: 13, weight: .semibold))
+                            StatusBadge(
+                                text: permissions.screenRecordingGranted ? "Granted" : "Optional",
+                                color: permissions.screenRecordingGranted ? .green : .secondary
+                            )
+                        }
+                        Text("Optional. Only needed if presenter screen preview is enabled. Core presenter control sends slide/navigation key events to the focused app and works without Screen Recording.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Button("Open System Settings") { permissions.openScreenRecordingSettings() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            Button("Re-check") { permissions.refreshAll() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                        .padding(.top, 2)
+                    }
+
+                    StepDivider()
+
+                    // Step 8 — Secure Identity
+                    StepRow(number: 8,
                             icon: identityReady == true ? "checkmark.circle.fill" : "lock.shield.fill",
                             color: identityReady == true ? .green : .accentColor) {
                         HStack {
@@ -223,8 +349,8 @@ struct OnboardingView: View {
 
                     StepDivider()
 
-                    // Step 5 — Launch at Login
-                    StepRow(number: 5, icon: "sunrise.fill", color: .orange) {
+                    // Step 9 — Launch at Login
+                    StepRow(number: 9, icon: "sunrise.fill", color: .orange) {
                         Toggle("Launch at Login", isOn: $launchAtLogin)
                             .toggleStyle(.checkbox)
                             .font(.system(size: 13, weight: .semibold))
@@ -233,10 +359,10 @@ struct OnboardingView: View {
                             }
                     }
 
-                    // Step 6 — Tailscale (optional, conditional)
+                    // Step 10 — Tailscale (optional, conditional)
                     if tailscaleDetected {
                         StepDivider()
-                        StepRow(number: 6, icon: "network", color: .cyan) {
+                        StepRow(number: 10, icon: "network", color: .cyan) {
                             HStack(spacing: 6) {
                                 Text("Tailscale").font(.system(size: 13, weight: .semibold))
                                 Text("Optional")
@@ -344,10 +470,12 @@ struct OnboardingView: View {
             checkNotifications()
             checkIdentity()
             checkTailscale()
+            permissions.refreshAll()
             launchAtLogin = Config.shared.autoStart
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             checkNotifications()
+            permissions.refreshAll()
         }
     }
 

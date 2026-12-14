@@ -67,6 +67,18 @@
 		A10000000000000000000070 /* SFTPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000070 /* SFTPPlugin.swift */; };
 		A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000071 /* SendNotificationsPlugin.swift */; };
 		A10000000000000000000072 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000072 /* UpdateChecker.swift */; };
+		A10000000000000000000080 /* DesignSystem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000080 /* DesignSystem.swift */; };
+		A10000000000000000000081 /* DeviceSwitcherView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000081 /* DeviceSwitcherView.swift */; };
+		A10000000000000000000082 /* SystemMediaControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000082 /* SystemMediaControl.swift */; };
+		A10000000000000000000083 /* PluginSettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000083 /* PluginSettingsViews.swift */; };
+		A10000000000000000000084 /* PermissionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000084 /* PermissionsView.swift */; };
+		A10000000000000000000085 /* UpdatesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000085 /* UpdatesView.swift */; };
+		A10000000000000000000086 /* PrivacyView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000086 /* PrivacyView.swift */; };
+		A10000000000000000000087 /* PresenterWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000087 /* PresenterWindow.swift */; };
+		A10000000000000000000088 /* DeviceOverviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000088 /* DeviceOverviewView.swift */; };
+		A10000000000000000000089 /* MessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000089 /* MessagesView.swift */; };
+		A1000000000000000000008A /* RemoteInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000008A /* RemoteInputView.swift */; };
+		A1000000000000000000008B /* CommandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000008B /* CommandsView.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -143,6 +155,18 @@
 		B10000000000000000000070 /* SFTPPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000071 /* SendNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendNotificationsPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000072 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
+		B10000000000000000000080 /* DesignSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignSystem.swift; sourceTree = "<group>"; };
+		B10000000000000000000081 /* DeviceSwitcherView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceSwitcherView.swift; sourceTree = "<group>"; };
+		B10000000000000000000082 /* SystemMediaControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemMediaControl.swift; sourceTree = "<group>"; };
+		B10000000000000000000083 /* PluginSettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginSettingsViews.swift; sourceTree = "<group>"; };
+		B10000000000000000000084 /* PermissionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsView.swift; sourceTree = "<group>"; };
+		B10000000000000000000085 /* UpdatesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdatesView.swift; sourceTree = "<group>"; };
+		B10000000000000000000086 /* PrivacyView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivacyView.swift; sourceTree = "<group>"; };
+		B10000000000000000000087 /* PresenterWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresenterWindow.swift; sourceTree = "<group>"; };
+		B10000000000000000000088 /* DeviceOverviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceOverviewView.swift; sourceTree = "<group>"; };
+		B10000000000000000000089 /* MessagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesView.swift; sourceTree = "<group>"; };
+		B1000000000000000000008A /* RemoteInputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteInputView.swift; sourceTree = "<group>"; };
+		B1000000000000000000008B /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -185,6 +209,7 @@
 				B10000000000000000000003 /* OnboardingView.swift */,
 				B10000000000000000000004 /* PreferencesView.swift */,
 				B10000000000000000000005 /* NotificationPanelView.swift */,
+				E10000000000000000000007 /* Views */,
 				E10000000000000000000003 /* Core */,
 				E10000000000000000000004 /* Network */,
 				E10000000000000000000005 /* Pairing */,
@@ -195,6 +220,25 @@
 				B10000000000000000000052 /* Apfelbindung.entitlements */,
 			);
 			path = Apfelbindung;
+			sourceTree = "<group>";
+		};
+		E10000000000000000000007 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000080 /* DesignSystem.swift */,
+				B10000000000000000000081 /* DeviceSwitcherView.swift */,
+				B10000000000000000000082 /* SystemMediaControl.swift */,
+				B10000000000000000000083 /* PluginSettingsViews.swift */,
+				B10000000000000000000084 /* PermissionsView.swift */,
+				B10000000000000000000085 /* UpdatesView.swift */,
+				B10000000000000000000086 /* PrivacyView.swift */,
+				B10000000000000000000087 /* PresenterWindow.swift */,
+				B10000000000000000000088 /* DeviceOverviewView.swift */,
+				B10000000000000000000089 /* MessagesView.swift */,
+				B1000000000000000000008A /* RemoteInputView.swift */,
+				B1000000000000000000008B /* CommandsView.swift */,
+			);
+			path = Views;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000003 /* Core */ = {
@@ -419,6 +463,18 @@
 				A10000000000000000000070 /* SFTPPlugin.swift in Sources */,
 				A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */,
 				A10000000000000000000072 /* UpdateChecker.swift in Sources */,
+				A10000000000000000000080 /* DesignSystem.swift in Sources */,
+				A10000000000000000000081 /* DeviceSwitcherView.swift in Sources */,
+				A10000000000000000000082 /* SystemMediaControl.swift in Sources */,
+				A10000000000000000000083 /* PluginSettingsViews.swift in Sources */,
+				A10000000000000000000084 /* PermissionsView.swift in Sources */,
+				A10000000000000000000085 /* UpdatesView.swift in Sources */,
+				A10000000000000000000086 /* PrivacyView.swift in Sources */,
+				A10000000000000000000087 /* PresenterWindow.swift in Sources */,
+				A10000000000000000000088 /* DeviceOverviewView.swift in Sources */,
+				A10000000000000000000089 /* MessagesView.swift in Sources */,
+				A1000000000000000000008A /* RemoteInputView.swift in Sources */,
+				A1000000000000000000008B /* CommandsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -72,6 +72,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Close presenter window and release input before stopping services
+        PresenterWindowManager.shared.close(releasingInput: true)
+
         // Stop broadcast timer
         DeviceManager.shared.stopServices()
 
@@ -211,7 +214,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
 
         popover = NSPopover()
-        popover?.contentSize = NSSize(width: 280, height: 300)
+        popover?.contentSize = NSSize(width: 300, height: 520)
         popover?.behavior = .transient
         popover?.animates = true
         popover?.contentViewController = NSHostingController(rootView: MenuBarView())
@@ -301,7 +304,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         openMainWindow(tab: .notifications)
     }
 
-    func openMainWindow(tab: MainWindowTab = .notifications) {
+    func openMainWindow(tab: MainWindowTab = .overview) {
         dismissPopover()
         MainWindowState.shared.selectedTab = tab
 
@@ -312,7 +315,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 820, height: 560),
+            contentRect: NSRect(x: 0, y: 0, width: 1080, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -321,7 +324,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         window.contentView = NSHostingView(rootView: MainView())
         window.center()
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 650, height: 400)
+        window.minSize = NSSize(width: 880, height: 520)
         mainWindow = window
 
         NSApp.setActivationPolicy(.regular)
@@ -369,11 +372,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         UNUserNotificationCenter.current().getNotificationSettings { settings in
             let granted = settings.authorizationStatus == .authorized
             KLog.log("[App] Notifications: status=\(settings.authorizationStatus.rawValue) alert=\(settings.alertSetting.rawValue) sound=\(settings.soundSetting.rawValue) banner=\(settings.alertStyle.rawValue)")
-            // If not yet determined, request authorization
+            // Never prompt automatically at launch. Onboarding and Preferences
+            // request authorization only from an explicit user action.
             if settings.authorizationStatus == .notDetermined {
-                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, error in
-                    KLog.log("[App] Notification auth result: granted=\(granted) error=\(error?.localizedDescription ?? "none")")
-                }
+                KLog.log("[App] Notifications not requested yet; user can allow it from onboarding or Settings")
             } else if !granted {
                 KLog.log("[App] WARNING: Notifications not authorized. Users should enable in System Settings > Notifications > Apfelbindung")
             }
@@ -441,17 +443,18 @@ extension AppDelegate {
             return
         }
 
-        let pairedDevices = DeviceManager.shared.devices.values
+        let pairedCandidates = DeviceManager.shared.devices.values
             .filter { $0.connectionState == .paired }
             .sorted { ($0.kdeConn != nil ? 0 : 1) < ($1.kdeConn != nil ? 0 : 1) }
 
-        guard !pairedDevices.isEmpty else {
+        guard !pairedCandidates.isEmpty else {
             error.pointee = "No paired devices. Open Apfelbindung to pair a device." as NSString
             return
         }
 
-        if pairedDevices.count == 1 {
-            let device = pairedDevices[0]
+        if pairedCandidates.count == 1 {
+            let device = pairedCandidates[pairedCandidates.startIndex]
+            DeviceManager.shared.selectDevice(device.id)
             for url in fileURLs {
                 (device.plugins["share"] as? SharePlugin)?.sendFile(url: url)
             }
@@ -464,7 +467,11 @@ extension AppDelegate {
             alert.alertStyle = .informational
 
             let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
-            popup.addItems(withTitles: pairedDevices.map { $0.name })
+            popup.addItems(withTitles: pairedCandidates.map { $0.name })
+            if let selectedId = DeviceManager.shared.selectedDevice?.id,
+               let selectedIndex = pairedCandidates.firstIndex(where: { $0.id == selectedId }) {
+                popup.selectItem(at: selectedIndex)
+            }
             alert.accessoryView = popup
             alert.addButton(withTitle: "Send")
             alert.addButton(withTitle: "Cancel")
@@ -472,8 +479,9 @@ extension AppDelegate {
             NSApp.activate()
             if alert.runModal() == .alertFirstButtonReturn {
                 let idx = popup.indexOfSelectedItem
-                guard idx >= 0, idx < pairedDevices.count else { return }
-                let device = pairedDevices[idx]
+                guard idx >= 0, idx < pairedCandidates.count else { return }
+                let device = pairedCandidates[idx]
+                DeviceManager.shared.selectDevice(device.id)
                 for url in fileURLs {
                     (device.plugins["share"] as? SharePlugin)?.sendFile(url: url)
                 }
@@ -504,11 +512,9 @@ class StatusBarDropView: NSView {
         guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self]) as? [URL] else { return false }
 
         Task { @MainActor in
-            // Prefer the paired device with an active connection
-            let pairedDevices = DeviceManager.shared.devices.values
-                .filter { $0.connectionState == .paired }
-                .sorted { ($0.kdeConn != nil ? 0 : 1) < ($1.kdeConn != nil ? 0 : 1) }
-            guard let device = pairedDevices.first else { return }
+            // Prefer the selected device when connected, otherwise the best
+            // paired device with an active connection.
+            guard let device = DeviceManager.shared.preferredActiveDevice else { return }
 
             for url in urls {
                 (device.plugins["share"] as? SharePlugin)?.sendFile(url: url)
