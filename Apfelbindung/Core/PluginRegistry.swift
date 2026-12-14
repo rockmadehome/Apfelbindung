@@ -72,7 +72,10 @@ final class PluginRegistry {
             ClipboardPlugin(device: device)
         },
         PluginDescriptor(manifest: manifest(for: "findmyphone")) { device in
-            FindMyPhonePlugin(device: device)
+            // Single handler for kdeconnect.findmyphone.request: the subclass
+            // replaces the basic plugin while preserving the FindMyPhonePlugin
+            // cast and ringPhone() API used by the UI/registry.
+            FindThisDevicePlugin(device: device)
         },
         PluginDescriptor(manifest: manifest(for: "share")) { device in
             SharePlugin(device: device)
@@ -82,6 +85,15 @@ final class PluginRegistry {
         },
         PluginDescriptor(manifest: manifest(for: "contacts")) { device in
             ContactsPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "lockdevice")) { device in
+            LockDevicePlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "connectivity-report")) { device in
+            ConnectivityReportPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "screensaver-inhibit")) { device in
+            ScreensaverInhibitPlugin(device: device)
         }
     ]
 

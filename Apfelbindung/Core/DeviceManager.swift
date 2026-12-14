@@ -1454,9 +1454,15 @@ class DeviceManager: ObservableObject {
         let descriptor = PluginRegistry.shared.descriptor(for: id)
         descriptor?.lifecycleHooks?.stop(device: device, plugin: plugin)
         plugin.stop()
+        if let findPlugin = plugin as? FindThisDevicePlugin {
+            findPlugin.cancelAlert()
+        }
         if disconnecting {
             descriptor?.lifecycleHooks?.disconnect(device: device, plugin: plugin)
             plugin.onDisconnect()
+            if let findPlugin = plugin as? FindThisDevicePlugin {
+                findPlugin.cancelAlert()
+            }
         }
     }
 
@@ -1608,6 +1614,9 @@ class DeviceManager: ObservableObject {
             device.plugins.removeAll()
             device.kdeConn = nil
         }
+
+        // Safety net: never leave a screensaver/sleep assertion orphaned on quit.
+        ScreensaverInhibitController.shared.releaseAll()
 
         KLog.log("[DeviceManager] All services stopped")
     }

@@ -165,8 +165,11 @@ class Config: ObservableObject {
         UserDefaults.standard.set(Array(timestamps), forKey: "consumedPairTimestamps_\(id)")
     }
 
-    private static let currentPluginDefaultsVersion = 1
-    private static let defaultPluginIdsIntroducedInVersion1: Set<String> = ["contacts"]
+    private static let currentPluginDefaultsVersion = 2
+    private static let defaultPluginIdsIntroduced: [(version: Int, ids: Set<String>)] = [
+        (1, ["contacts"]),
+        (2, ["lockdevice", "connectivity-report", "screensaver-inhibit"])
+    ]
 
     func enabledPlugins(for deviceId: String) -> Set<String> {
         let key = "enabledPlugins_\(deviceId)"
@@ -175,10 +178,14 @@ class Config: ObservableObject {
             var enabled = Set(arr)
             let storedVersion = UserDefaults.standard.integer(forKey: versionKey)
             if storedVersion < Config.currentPluginDefaultsVersion {
+                var introduced = Set<String>()
+                for entry in Config.defaultPluginIdsIntroduced
+                where entry.version > storedVersion && entry.version <= Config.currentPluginDefaultsVersion {
+                    introduced.formUnion(entry.ids)
+                }
                 let introducedDefaults = PluginRegistry.shared.manifests
                     .filter {
-                        $0.defaultEnabled
-                            && Config.defaultPluginIdsIntroducedInVersion1.contains($0.id)
+                        $0.defaultEnabled && introduced.contains($0.id)
                     }
                     .map { $0.id }
                 let missing = introducedDefaults.filter { !enabled.contains($0) }

@@ -351,7 +351,8 @@ private func testPluginManifests() {
     let manifests = PluginManifests.all
     let expectedIds: Set<String> = [
         "ping", "battery", "notification", "telephony",
-        "clipboard", "findmyphone", "share", "sms", "contacts"
+        "clipboard", "findmyphone", "share", "sms", "contacts",
+        "lockdevice", "connectivity-report", "screensaver-inhibit"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -375,6 +376,8 @@ private func testPluginManifests() {
         "kdeconnect.sms.attachment_file",
         "kdeconnect.contacts.request_all_uids_timestamps",
         "kdeconnect.contacts.request_vcards_by_uid",
+        "kdeconnect.lock",
+        "kdeconnect.connectivity_report",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -395,6 +398,8 @@ private func testPluginManifests() {
         "kdeconnect.sms.request_attachment",
         "kdeconnect.contacts.response_uids_timestamps",
         "kdeconnect.contacts.response_vcards",
+        "kdeconnect.lock.request",
+        "kdeconnect.connectivity_report.request",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -444,7 +449,7 @@ private func testPluginManifests() {
 
     let expectedDefaults: Set<String> = [
         "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
-        "contacts"
+        "contacts", "lockdevice", "connectivity-report", "screensaver-inhibit"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -467,15 +472,88 @@ private func testPluginManifests() {
         ]
     )
 
+    let findManifest = manifests.first { $0.id == "findmyphone" }
+    checkEqual(
+        "T7 findmyphone keeps a single combined request capability pair",
+        findManifest?.incomingCapabilities,
+        ["kdeconnect.findmyphone.request"]
+    )
+    checkEqual(
+        "T7 findmyphone outgoing request capability preserved",
+        findManifest?.outgoingCapabilities,
+        ["kdeconnect.findmyphone.request"]
+    )
+    checkEqual("T7 findmyphone stays default enabled", findManifest?.defaultEnabled, true)
+
+    let lockManifest = manifests.first { $0.id == "lockdevice" }
+    checkEqual("T7 lockdevice is default enabled", lockManifest?.defaultEnabled, true)
+    checkEqual("T7 lockdevice incoming capability is exact", lockManifest?.incomingCapabilities, ["kdeconnect.lock"])
+    checkEqual(
+        "T7 lockdevice outgoing capability is exact",
+        lockManifest?.outgoingCapabilities,
+        ["kdeconnect.lock.request"]
+    )
+    let connectivityManifest = manifests.first { $0.id == "connectivity-report" }
+    checkEqual("T7 connectivity-report is default enabled", connectivityManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 connectivity-report incoming capability is exact",
+        connectivityManifest?.incomingCapabilities,
+        ["kdeconnect.connectivity_report"]
+    )
+    checkEqual(
+        "T7 connectivity-report outgoing request capability is exact",
+        connectivityManifest?.outgoingCapabilities,
+        ["kdeconnect.connectivity_report.request"]
+    )
+
+    let screensaverManifest = manifests.first { $0.id == "screensaver-inhibit" }
+    checkEqual("T7 screensaver-inhibit is default enabled", screensaverManifest?.defaultEnabled, true)
+    checkEqual("T7 screensaver-inhibit is reactive", screensaverManifest?.reactive, true)
+    check(
+        "T7 reactive screensaver-inhibit declares no packet capabilities",
+        screensaverManifest?.incomingCapabilities.isEmpty == true
+            && screensaverManifest?.outgoingCapabilities.isEmpty == true
+    )
+
+    let nonReactiveEmpty = PluginManifest(
+        id: "capability-less",
+        displayName: "Capability-less",
+        description: "Should fail validation",
+        iconName: "xmark"
+    )
+    check(
+        "T7 non-reactive capability-less manifest fails validation",
+        !PluginManifests.validate([nonReactiveEmpty]).isEmpty
+    )
+    let reactiveEmpty = PluginManifest(
+        id: "reactive-only",
+        displayName: "Reactive",
+        description: "Reactive plugin without packets",
+        iconName: "display",
+        reactive: true
+    )
+    check(
+        "T7 reactive capability-less manifest passes validation",
+        PluginManifests.validate([reactiveEmpty]).isEmpty,
+        "issues: \(PluginManifests.validate([reactiveEmpty]))"
+    )
+
     for manifest in manifests {
         check(
             "T7 \(manifest.id) has display metadata",
             !manifest.displayName.isEmpty && !manifest.description.isEmpty && !manifest.iconName.isEmpty
         )
-        check(
-            "T7 \(manifest.id) declares at least one capability",
-            !manifest.incomingCapabilities.isEmpty || !manifest.outgoingCapabilities.isEmpty
-        )
+        if manifest.reactive {
+            check(
+                "T7 \(manifest.id) reactive plugin declares no packet capabilities",
+                manifest.incomingCapabilities.isEmpty && manifest.outgoingCapabilities.isEmpty
+            )
+        } else {
+            check(
+                "T7 \(manifest.id) declares at least one capability",
+                !manifest.incomingCapabilities.isEmpty || !manifest.outgoingCapabilities.isEmpty
+            )
+        }
         check(
             "T7 \(manifest.id) capabilities use the kdeconnect prefix",
             (manifest.incomingCapabilities + manifest.outgoingCapabilities).allSatisfy { $0.hasPrefix("kdeconnect.") }
@@ -2334,6 +2412,241 @@ private func testContactsPolicyAndEnrichment() {
     checkEqual("T19 incoming SMS conversation uses Mac contact name", incomingStore.conversations(for: "A").first?.name, "Mac Contact")
 }
 
+// MARK: - T20 (US-09): connectivity report parsing and per-device state
+
+private func testConnectivityReport() {
+    print("\nT20 — connectivity report parsing and per-device state (US-09)")
+    let flat = ConnectivityReportParser.parse(["networkType": "5G", "signalStrength": 4])
+    checkEqual("T20 flat network type parsed", flat.networkType, "5G")
+    checkEqual("T20 flat signal strength parsed", flat.signalStrength, 4)
+    check("T20 flat report is not empty", !flat.isEmpty)
+
+    let nestedPayload: [String: Any] = ["networkType": "LTE", "signalStrength": 3]
+    let nested = ConnectivityReportParser.parse(["signalStrength": nestedPayload])
+    checkEqual("T20 nested network type parsed", nested.networkType, "LTE")
+    checkEqual("T20 nested signal strength parsed", nested.signalStrength, 3)
+
+    let nestedStrings: [String: Any] = ["networkType": "  WiFi  ", "signalStrength": " 2 "]
+    let parsedStrings = ConnectivityReportParser.parse(["signalStrength": nestedStrings])
+    checkEqual("T20 nested network type is trimmed", parsedStrings.networkType, "WiFi")
+    checkEqual("T20 nested string signal strength parsed", parsedStrings.signalStrength, 2)
+
+    let nestedStrengthFallback: [String: Any] = ["networkType": "HSPA", "strength": 1]
+    let fallbackKey = ConnectivityReportParser.parse(["signal_strength": nestedStrengthFallback])
+    checkEqual("T20 nested strength alias parsed", fallbackKey.signalStrength, 1)
+    checkEqual("T20 nested network type alias container parsed", fallbackKey.networkType, "HSPA")
+
+    let flatNetworkNestedStrength: [String: Any] = ["signalStrength": 2]
+    let mixed = ConnectivityReportParser.parse([
+        "networkType": "Edge",
+        "signalStrength": flatNetworkNestedStrength
+    ])
+    checkEqual("T20 flat network type combined with nested strength", mixed.networkType, "Edge")
+    checkEqual("T20 nested signal strength under nested dict", mixed.signalStrength, 2)
+
+    let zeroStrength = ConnectivityReportParser.parse(["signalStrength": 0])
+    checkEqual("T20 zero signal strength is a valid value", zeroStrength.signalStrength, 0)
+    check("T20 report with only valid strength is not empty", !zeroStrength.isEmpty)
+
+    let typeOnly = ConnectivityReportParser.parse(["networkType": "Ethernet"])
+    checkEqual("T20 type-only report keeps network type", typeOnly.networkType, "Ethernet")
+    checkEqual("T20 type-only report does not invent strength", typeOnly.signalStrength, nil)
+    let strengthOnly = ConnectivityReportParser.parse(["signalStrength": 5])
+    checkEqual("T20 strength-only report does not invent network type", strengthOnly.networkType, nil)
+    checkEqual("T20 strength-only report keeps strength", strengthOnly.signalStrength, 5)
+
+    let empty = ConnectivityReportParser.parse([:])
+    check("T20 empty body produces empty report", empty.isEmpty)
+    checkEqual("T20 empty body has nil network type", empty.networkType, nil)
+    checkEqual("T20 empty body has nil strength", empty.signalStrength, nil)
+
+    let malformed: [[String: Any]] = [
+        ["signalStrength": true],
+        ["signalStrength": -1],
+        ["signalStrength": 6],
+        ["signalStrength": 2.5],
+        ["signalStrength": "abc"],
+        ["signalStrength": ""],
+        ["networkType": 5],
+        ["networkType": "   "],
+        ["networkType": true],
+        ["networkType": NSNull()],
+        ["signalStrength": NSNull()],
+        ["signalStrength": ["networkType": 12, "signalStrength": "nope"]],
+        ["signalStrength": ["nested": "garbage"]]
+    ]
+    for (index, body) in malformed.enumerated() {
+        let parsed = ConnectivityReportParser.parse(body)
+        check(
+            "T20 malformed body \(index) produces empty report",
+            parsed.isEmpty,
+            "got \(parsed)"
+        )
+    }
+    let longType = String(repeating: "x", count: ConnectivityReportParser.maxNetworkTypeLength + 1)
+    check("T20 overly long network type is ignored", ConnectivityReportParser.parse(["networkType": longType]).isEmpty)
+
+    let t1 = Date(timeIntervalSince1970: 1_800_002_000)
+    let t2 = t1.addingTimeInterval(10)
+    var state = ConnectivityDeviceState()
+    checkEqual("T20 state starts with unknown network", state.networkType, nil)
+    checkEqual("T20 state starts with unknown strength", state.signalStrength, nil)
+    checkEqual("T20 state starts without timestamp", state.lastUpdated, nil)
+    check("T20 valid report applies to state", state.apply(flat, at: t1))
+    checkEqual("T20 state stores network type", state.networkType, "5G")
+    checkEqual("T20 state stores strength", state.signalStrength, 4)
+    checkEqual("T20 state stores lastUpdated", state.lastUpdated, t1)
+    check("T20 empty report is ignored", !state.apply(ConnectivityReport(networkType: nil, signalStrength: nil), at: t2))
+    checkEqual("T20 empty report keeps network type", state.networkType, "5G")
+    checkEqual("T20 empty report keeps strength", state.signalStrength, 4)
+    checkEqual("T20 empty report keeps timestamp", state.lastUpdated, t1)
+    check("T20 partial report applies", state.apply(ConnectivityReport(networkType: "WiFi", signalStrength: nil), at: t2))
+    checkEqual("T20 partial report updates network type", state.networkType, "WiFi")
+    checkEqual("T20 partial report preserves previous strength", state.signalStrength, 4)
+    checkEqual("T20 partial report updates timestamp", state.lastUpdated, t2)
+
+    var stateA = ConnectivityDeviceState()
+    var stateB = ConnectivityDeviceState()
+    stateA.apply(ConnectivityReport(networkType: "5G", signalStrength: 4), at: t1)
+    stateB.apply(ConnectivityReport(networkType: "2G", signalStrength: 1), at: t1)
+    checkEqual("T20 device A state isolated", stateA.networkType, "5G")
+    checkEqual("T20 device B state isolated", stateB.networkType, "2G")
+    checkEqual("T20 device A strength isolated", stateA.signalStrength, 4)
+    checkEqual("T20 device B strength isolated", stateB.signalStrength, 1)
+}
+
+// MARK: - T21 (US-08): lock strategy decision, fallback and paired-only policy
+
+private func testLockDevicePolicy() {
+    print("\nT21 — lock strategy decision/fallback and paired-only policy (US-08)")
+    checkEqual(
+        "T21 preferred mechanism uses SecurityAgent when available",
+        LockStrategyPolicy.preferred(securityAgentAvailable: true, accessibilityGranted: false),
+        .securityAgent
+    )
+    checkEqual(
+        "T21 SecurityAgent stays preferred with Accessibility",
+        LockStrategyPolicy.preferred(securityAgentAvailable: true, accessibilityGranted: true),
+        .securityAgent
+    )
+    checkEqual(
+        "T21 fallback uses synthetic shortcut with Accessibility",
+        LockStrategyPolicy.preferred(securityAgentAvailable: false, accessibilityGranted: true),
+        .syntheticShortcut
+    )
+    checkEqual(
+        "T21 no mechanism reports accessibility failure",
+        LockStrategyPolicy.preferred(securityAgentAvailable: false, accessibilityGranted: false),
+        .unavailable(.accessibilityPermissionRequired)
+    )
+    checkEqual(
+        "T21 runtime fallback uses synthetic shortcut with Accessibility",
+        LockStrategyPolicy.fallback(accessibilityGranted: true),
+        .syntheticShortcut
+    )
+    checkEqual(
+        "T21 runtime fallback without Accessibility fails clearly",
+        LockStrategyPolicy.fallback(accessibilityGranted: false),
+        .unavailable(.accessibilityPermissionRequired)
+    )
+
+    checkEqual("T21 incoming lock from paired device locks Mac", LockRequestPolicy.incoming(isPaired: true), .lockLocal)
+    checkEqual("T21 incoming lock from unpaired device is ignored", LockRequestPolicy.incoming(isPaired: false), .ignoreUnpaired)
+    checkEqual(
+        "T21 outgoing phone lock requires paired and connected",
+        LockRequestPolicy.outgoing(isPaired: true, isConnected: true),
+        .sendRemoteLockRequest
+    )
+    checkEqual(
+        "T21 outgoing phone lock ignored for unpaired device",
+        LockRequestPolicy.outgoing(isPaired: false, isConnected: true),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T21 outgoing phone lock rejected without connection",
+        LockRequestPolicy.outgoing(isPaired: true, isConnected: false),
+        .rejectNotConnected
+    )
+
+    checkEqual("T21 synthetic shortcut identified as lock method", LockAttemptResult.locked(.syntheticShortcut), .locked(.syntheticShortcut))
+    checkEqual("T21 unpaired lock result is explicit", LockAttemptResult.ignoredUnpaired, .ignoredUnpaired)
+    check(
+        "T21 failure exposes a clear user message",
+        !LockFailureReason.accessibilityPermissionRequired.userMessage.isEmpty
+            && !LockFailureReason.eventSynthesisFailed.userMessage.isEmpty
+            && !LockFailureReason.notConnected.userMessage.isEmpty
+    )
+}
+
+// MARK: - T22 (US-07): find-device ring, cancel and volume restore state
+
+private func testFindDeviceRingState() {
+    print("\nT22 — find-device ring/cancel/volume-restore state (US-07)")
+    let snapshot = OutputVolumeSnapshot(deviceID: 1, volume: 0.2, muted: false)
+    var state = FindDeviceRingState()
+    check("T22 starts not ringing", !state.isRinging)
+    checkEqual("T22 stopping when idle is unchanged", state.stop(), .unchanged)
+    check("T22 first request starts ring", state.start(restoreVolume: snapshot))
+    check("T22 is ringing after start", state.isRinging)
+    checkEqual("T22 start records volume snapshot", state.savedVolume, snapshot)
+    check("T22 duplicate start is ignored", !state.start(restoreVolume: nil))
+    checkEqual("T22 duplicate start keeps original snapshot", state.savedVolume, snapshot)
+    checkEqual(
+        "T22 second request stops and returns volume snapshot",
+        state.stop(),
+        .stopped(restoreVolume: snapshot)
+    )
+    check("T22 stop clears ringing", !state.isRinging)
+    checkEqual("T22 stop clears saved snapshot", state.savedVolume, nil)
+    checkEqual("T22 repeated stop is unchanged", state.stop(), .unchanged)
+
+    var toggleState = FindDeviceRingState()
+    checkEqual("T22 toggle off to on starts", toggleState.toggle(restoreVolume: snapshot), .started)
+    checkEqual(
+        "T22 toggle on to off stops with snapshot",
+        toggleState.toggle(restoreVolume: nil),
+        .stopped(restoreVolume: snapshot)
+    )
+
+    var noVolume = FindDeviceRingState()
+    check("T22 start without volume change", noVolume.start(restoreVolume: nil))
+    checkEqual("T22 stop without volume change returns nil snapshot", noVolume.stop(), .stopped(restoreVolume: nil))
+
+    let muted = OutputVolumeSnapshot(deviceID: 2, volume: 0.1, muted: true)
+    var mutedState = FindDeviceRingState()
+    check("T22 muted start", mutedState.start(restoreVolume: muted))
+    checkEqual("T22 muted snapshot restored on stop", mutedState.stop(), .stopped(restoreVolume: muted))
+}
+
+// MARK: - T23 (US-22): screensaver assertion ref-count and release
+
+private func testScreensaverAssertionState() {
+    print("\nT23 — screensaver assertion ref-count/release (US-22)")
+    var ledger = ScreensaverAssertionLedger()
+    check("T23 no assertion initially", !ledger.isActive)
+    checkEqual("T23 initial count zero", ledger.activeCount, 0)
+    checkEqual("T23 first begin creates assertion", ledger.begin(token: "deviceA"), .create)
+    check("T23 active after first begin", ledger.isActive)
+    checkEqual("T23 second begin ref-counts without recreating", ledger.begin(token: "deviceB"), .none)
+    checkEqual("T23 active count tracks both tokens", ledger.activeCount, 2)
+    checkEqual("T23 duplicate token does not double count", ledger.begin(token: "deviceA"), .none)
+    checkEqual("T23 duplicate token keeps count", ledger.activeCount, 2)
+    checkEqual("T23 ending one token keeps assertion", ledger.end(token: "deviceA"), .none)
+    check("T23 still active with one token", ledger.isActive)
+    checkEqual("T23 ending unknown token is ignored", ledger.end(token: "unknown"), .none)
+    checkEqual("T23 ending last token releases assertion", ledger.end(token: "deviceB"), .release)
+    check("T23 inactive after last end", !ledger.isActive)
+    checkEqual("T23 end when empty is no-op", ledger.end(token: "deviceB"), .none)
+    checkEqual("T23 empty token is ignored on begin", ledger.begin(token: ""), .none)
+    checkEqual("T23 empty token does not activate", ledger.activeCount, 0)
+
+    _ = ledger.begin(token: "deviceA")
+    _ = ledger.begin(token: "deviceB")
+    checkEqual("T23 releaseAll releases active assertion", ledger.endAll(), .release)
+    check("T23 releaseAll clears active state", !ledger.isActive)
+    checkEqual("T23 releaseAll on empty is no-op", ledger.endAll(), .none)
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -2355,6 +2668,10 @@ testSMSIsolationPersistenceAndLegacyCache()
 testContactsPhoneMatching()
 testContactsSnapshotAndCodec()
 testContactsPolicyAndEnrichment()
+testConnectivityReport()
+testLockDevicePolicy()
+testFindDeviceRingState()
+testScreensaverAssertionState()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

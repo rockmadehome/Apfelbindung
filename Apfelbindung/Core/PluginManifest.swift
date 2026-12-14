@@ -10,6 +10,9 @@ struct PluginManifest: Equatable {
     let iconName: String
     let incomingCapabilities: [String]
     let outgoingCapabilities: [String]
+    /// Reactive plugins respond to local system state instead of packet types
+    /// and are allowed to declare no capabilities.
+    let reactive: Bool
     let defaultEnabled: Bool
 
     init(
@@ -19,6 +22,7 @@ struct PluginManifest: Equatable {
         iconName: String,
         incomingCapabilities: [String] = [],
         outgoingCapabilities: [String] = [],
+        reactive: Bool = false,
         defaultEnabled: Bool = true
     ) {
         self.id = id
@@ -27,6 +31,7 @@ struct PluginManifest: Equatable {
         self.iconName = iconName
         self.incomingCapabilities = incomingCapabilities
         self.outgoingCapabilities = outgoingCapabilities
+        self.reactive = reactive
         self.defaultEnabled = defaultEnabled
     }
 }
@@ -99,7 +104,7 @@ enum PluginManifests {
         PluginManifest(
             id: "findmyphone",
             displayName: "Find My Phone",
-            description: "Ring your phone remotely",
+            description: "Ring your phone or find this Mac",
             iconName: "location.fill",
             incomingCapabilities: ["kdeconnect.findmyphone.request"],
             outgoingCapabilities: ["kdeconnect.findmyphone.request"],
@@ -146,6 +151,34 @@ enum PluginManifests {
                 "kdeconnect.contacts.response_vcards"
             ],
             defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "lockdevice",
+            displayName: "Lock Device",
+            description: "Lock this Mac and your phone",
+            iconName: "lock.fill",
+            incomingCapabilities: ["kdeconnect.lock"],
+            outgoingCapabilities: ["kdeconnect.lock.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "connectivity-report",
+            displayName: "Connectivity Report",
+            description: "Show phone network type and signal strength",
+            iconName: "wifi",
+            incomingCapabilities: ["kdeconnect.connectivity_report"],
+            outgoingCapabilities: ["kdeconnect.connectivity_report.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "screensaver-inhibit",
+            displayName: "Screensaver Inhibit",
+            description: "Keep the display awake during remote input",
+            iconName: "display",
+            incomingCapabilities: [],
+            outgoingCapabilities: [],
+            reactive: true,
+            defaultEnabled: true
         )
     ]
 
@@ -184,7 +217,7 @@ enum PluginManifests {
             if manifest.iconName.isEmpty {
                 issues.append("\(manifest.id): empty iconName")
             }
-            if manifest.incomingCapabilities.isEmpty && manifest.outgoingCapabilities.isEmpty {
+            if !manifest.reactive && manifest.incomingCapabilities.isEmpty && manifest.outgoingCapabilities.isEmpty {
                 issues.append("\(manifest.id): no declared capabilities")
             }
             for capability in manifest.incomingCapabilities {
