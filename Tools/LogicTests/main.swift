@@ -355,7 +355,7 @@ private func testPluginManifests() {
         "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
         "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter",
-        "digitizer", "inputsharing"
+        "digitizer", "inputsharing", "sftp", "sendnotifications"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -395,6 +395,8 @@ private func testPluginManifests() {
         "kdeconnect.digitizer.session",
         "kdeconnect.shareinputdevices",
         "kdeconnect.shareinputdevices.request",
+        "kdeconnect.sftp.request",
+        "kdeconnect.sftp",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -425,6 +427,8 @@ private func testPluginManifests() {
         "kdeconnect.systemvolume.request",
         "kdeconnect.mousepad.request",
         "kdeconnect.shareinputdevices.request",
+        "kdeconnect.sftp.request",
+        "kdeconnect.notification",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -477,7 +481,7 @@ private func testPluginManifests() {
         "contacts", "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
         "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter",
-        "digitizer", "inputsharing"
+        "digitizer", "inputsharing", "sftp"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -683,6 +687,45 @@ private func testPluginManifests() {
         "T7 inputsharing outgoing types match its manifest",
         InputSharingProtocol.outgoingTypes,
         inputSharingManifest?.outgoingCapabilities
+    )
+    let sftpManifest = manifests.first { $0.id == "sftp" }
+    checkEqual("T7 sftp is default enabled", sftpManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 sftp incoming capabilities are exact handlers",
+        sftpManifest?.incomingCapabilities,
+        SFTPProtocol.handledTypes
+    )
+    checkEqual(
+        "T7 sftp outgoing capabilities are exact senders",
+        sftpManifest?.outgoingCapabilities,
+        SFTPProtocol.outgoingTypes
+    )
+    checkEqual(
+        "T7 sftp handled types match its manifest",
+        SFTPProtocol.handledTypes,
+        sftpManifest?.incomingCapabilities
+    )
+    checkEqual(
+        "T7 sftp outgoing types match its manifest",
+        SFTPProtocol.outgoingTypes,
+        sftpManifest?.outgoingCapabilities
+    )
+    let sendNotificationsManifest = manifests.first { $0.id == "sendnotifications" }
+    checkEqual("T7 sendnotifications is opt-in by default", sendNotificationsManifest?.defaultEnabled, false)
+    checkEqual(
+        "T7 sendnotifications declares no incoming capabilities",
+        sendNotificationsManifest?.incomingCapabilities,
+        []
+    )
+    checkEqual(
+        "T7 sendnotifications outgoing capability is exact",
+        sendNotificationsManifest?.outgoingCapabilities,
+        ["kdeconnect.notification"]
+    )
+    checkEqual(
+        "T7 sendnotifications outgoing types match its manifest",
+        SendNotificationsProtocol.outgoingTypes,
+        sendNotificationsManifest?.outgoingCapabilities
     )
     let outgoingTypesAcrossManifests = Set(manifests.flatMap { $0.outgoingCapabilities })
     check(
@@ -5731,6 +5774,821 @@ private func testInputSharingProtocolAndPolicy() {
     )
 }
 
+// MARK: - T40/T41 (US-19): SFTP packet parsing, confinement and paired-only policy
+
+private func testSFTPProtocolAndPolicy() {
+    print("\nT40 — SFTP packet parsing, validation, confinement and policy (US-19)")
+
+    check("T40 sftp request type is handled", SFTPProtocol.handledTypes.contains("kdeconnect.sftp.request"))
+    check("T40 sftp response type is handled", SFTPProtocol.handledTypes.contains("kdeconnect.sftp"))
+    checkEqual("T40 sftp outgoing types are exact", SFTPProtocol.outgoingTypes, ["kdeconnect.sftp.request"])
+    let browseBody = SFTPProtocol.browseRequestBody()
+    checkEqual("T40 browse request asks startBrowsing", browseBody["startBrowsing"] as? Bool, true)
+
+    checkEqual(
+        "T40 startBrowsing request parsed",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp.request", body: ["startBrowsing": true]),
+        .startBrowsingRequest
+    )
+    checkEqual(
+        "T40 missing startBrowsing tolerated as request",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp.request", body: [:]),
+        .startBrowsingRequest
+    )
+    checkEqual(
+        "T40 request extra fields tolerated",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp.request", body: ["startBrowsing": "true", "extra": 42]),
+        .startBrowsingRequest
+    )
+    checkEqual(
+        "T40 connection details tolerated in request packet shape",
+        SFTPPacketParser.parse(
+            type: "kdeconnect.sftp.request",
+            body: ["host": "192.168.1.9", "port": 2222, "user": "u", "password": "p", "path": "/sdcard"]
+        ),
+        .session(SFTPConnectionInfo(
+            host: "192.168.1.9",
+            port: 2222,
+            user: "u",
+            password: "p",
+            remotePath: "/sdcard"
+        ))
+    )
+    checkEqual(
+        "T40 startBrowsing flag tolerated in response packet shape",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["startBrowsing": true]),
+        .startBrowsingRequest
+    )
+
+    let validSession = SFTPPacketParser.parse(
+        type: "kdeconnect.sftp",
+        body: [
+            "ip": " 192.168.1.8 ",
+            "port": "2222",
+            "user": "kde",
+            "password": "secret",
+            "path": "/storage/emulated/0",
+            "unexpected": ["nested": true]
+        ]
+    )
+    guard case .session(let validInfo) = validSession else {
+        check("T40 valid response session parses", false, "got \(validSession)")
+        return
+    }
+    check("T40 valid response session parses", true)
+    checkEqual("T40 host ip alias trimmed", validInfo.host, "192.168.1.8")
+    checkEqual("T40 numeric string port parsed", validInfo.port, 2222)
+    checkEqual("T40 user parsed", validInfo.user, "kde")
+    checkEqual("T40 password kept in memory", validInfo.password, "secret")
+    checkEqual("T40 remote path parsed", validInfo.remotePath, "/storage/emulated/0")
+
+    checkEqual(
+        "T40 host alias and missing optional fields tolerated",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "tablet.local"]),
+        .session(SFTPConnectionInfo(host: "tablet.local"))
+    )
+    checkEqual(
+        "T40 username alias tolerated",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["ip": "10.0.0.4", "username": "alice"]),
+        .session(SFTPConnectionInfo(host: "10.0.0.4", user: "alice"))
+    )
+    guard case .session(let aliasInfo) = SFTPPacketParser.parse(
+        type: "kdeconnect.sftp",
+        body: ["ip": "10.0.0.5", "host": "ignored.local"]
+    ) else {
+        check("T40 ip takes precedence over host", false)
+        return
+    }
+    checkEqual("T40 ip takes precedence over host", aliasInfo.host, "10.0.0.5")
+
+    checkEqual(
+        "T40 missing host rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["port": 22]),
+        .malformed(.missingHost)
+    )
+    checkEqual(
+        "T40 empty response rejected as missing host",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: [:]),
+        .malformed(.missingHost)
+    )
+    checkEqual(
+        "T40 non-string host rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": 42]),
+        .malformed(.invalidHost)
+    )
+    checkEqual(
+        "T40 shell-like host rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2; rm -rf /"]),
+        .malformed(.invalidHost)
+    )
+    checkEqual(
+        "T40 option-like host rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "-oProxyCommand=evil"]),
+        .malformed(.invalidHost)
+    )
+    checkEqual(
+        "T40 traversal host rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "host..evil"]),
+        .malformed(.invalidHost)
+    )
+    checkEqual(
+        "T40 port zero rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "port": 0]),
+        .malformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 port above 65535 rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "port": 65536]),
+        .malformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 fractional port rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "port": 22.5]),
+        .malformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 boolean port rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "port": true]),
+        .malformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 malformed port string rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "port": "abc"]),
+        .malformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 user with whitespace rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "user": "bad user"]),
+        .malformed(.invalidUser)
+    )
+    checkEqual(
+        "T40 option-like user rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "user": "-root"]),
+        .malformed(.invalidUser)
+    )
+    checkEqual(
+        "T40 non-string user rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "user": 7]),
+        .malformed(.invalidUser)
+    )
+    checkEqual(
+        "T40 newline in password rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "password": "bad\npw"]),
+        .malformed(.invalidPassword)
+    )
+    checkEqual(
+        "T40 non-string password rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "password": 123]),
+        .malformed(.invalidPassword)
+    )
+    checkEqual(
+        "T40 relative remote path rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "path": "sdcard"]),
+        .malformed(.invalidPath)
+    )
+    checkEqual(
+        "T40 remote traversal path rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "path": "/../etc"]),
+        .malformed(.invalidPath)
+    )
+    checkEqual(
+        "T40 NUL in remote path rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "path": "/ok\0bad"]),
+        .malformed(.invalidPath)
+    )
+    checkEqual(
+        "T40 non-string path rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp", body: ["host": "10.0.0.2", "path": 5]),
+        .malformed(.invalidPath)
+    )
+    checkEqual(
+        "T40 malformed startBrowsing value rejected",
+        SFTPPacketParser.parse(type: "kdeconnect.sftp.request", body: ["startBrowsing": ["bad": true]]),
+        .malformed(.malformed)
+    )
+    checkEqual(
+        "T40 unsupported packet type ignored",
+        SFTPPacketParser.parse(type: "kdeconnect.ping", body: ["host": "10.0.0.2"]),
+        .unsupportedType
+    )
+
+    let secret = "sup3r-secret-pw"
+    let secretInfo = SFTPConnectionInfo(
+        host: "192.168.1.8",
+        port: 2222,
+        user: "kde",
+        password: secret,
+        remotePath: "/sdcard"
+    )
+    let described = String(describing: secretInfo)
+    let reflected = String(reflecting: secretInfo)
+    check("T40 description redacts password", !described.contains(secret) && described.contains("<redacted>"))
+    check("T40 debug description redacts password", !reflected.contains(secret) && reflected.contains("<redacted>"))
+    let noPasswordInfo = SFTPConnectionInfo(host: "192.168.1.8")
+    check(
+        "T40 description marks missing password",
+        !String(describing: noPasswordInfo).contains(secret) && String(describing: noPasswordInfo).contains("<none>")
+    )
+    let redacted = SFTPRedactor.redact("failed connecting using \(secret) on host", secrets: [secret, ""])
+    check("T40 redactor removes secret", !redacted.contains(secret) && redacted.contains(SFTPRedactor.placeholder))
+    let longRedacted = SFTPRedactor.redact(
+        String(repeating: "a", count: 50) + secret + String(repeating: "b", count: 2000),
+        secrets: [secret],
+        maxLength: 128
+    )
+    check("T40 redactor bounds output and removes secret", longRedacted.utf8.count <= 128 && !longRedacted.contains(secret))
+    checkEqual("T40 redactor ignores empty secrets", SFTPRedactor.redact("abc", secrets: [""]), "abc")
+
+    let root = URL(fileURLWithPath: "/tmp/apfel-test-support", isDirectory: true)
+    let sanitized = SFTPPathPolicy.sanitizedDeviceId("../../etc/passwd")
+    check("T40 sanitized device id has no separators", !sanitized.contains("/") && !sanitized.contains("\\") && !sanitized.contains(":"))
+    check("T40 sanitized device id has no dots", !sanitized.contains(".") && !sanitized.contains(".."))
+    checkEqual("T40 empty device id falls back", SFTPPathPolicy.sanitizedDeviceId(""), SFTPPathPolicy.invalidDeviceId)
+    let uuid = "12345678-ABCD-4321-9876-abcdefabcdef"
+    checkEqual("T40 uuid device id preserved", SFTPPathPolicy.sanitizedDeviceId(uuid), uuid)
+    check(
+        "T40 long device id truncated",
+        SFTPPathPolicy.sanitizedDeviceId(String(repeating: "x", count: 500)).utf8.count <= SFTPPathPolicy.maxDeviceIdBytes
+    )
+    check(
+        "T40 unicode/control device id sanitized to ASCII",
+        SFTPPathPolicy.sanitizedDeviceId("telefono/\0\n😀").unicodeScalars.allSatisfy { $0.isASCII }
+    )
+    let mountDirectory = SFTPPathPolicy.mountDirectory(for: "../../etc/passwd", appSupportRoot: root)
+    let base = SFTPPathPolicy.sftpBaseDirectory(appSupportRoot: root)
+    check("T40 mount directory is confined under SFTP base", SFTPPathPolicy.isConfined(mountDirectory, under: base))
+    checkEqual(
+        "T40 mount directory parent is SFTP base",
+        mountDirectory.deletingLastPathComponent().standardizedFileURL.path,
+        base.standardizedFileURL.path
+    )
+    check("T40 mount directory path uses Apfelbindung/SFTP", mountDirectory.path.contains("/Apfelbindung/SFTP/"))
+    check("T40 base itself is not confined", !SFTPPathPolicy.isConfined(base, under: base))
+    check(
+        "T40 sibling prefix does not escape confinement check",
+        !SFTPPathPolicy.isConfined(URL(fileURLWithPath: base.path + "evil/x"), under: base)
+    )
+    check(
+        "T40 parent traversal URL fails confinement",
+        !SFTPPathPolicy.isConfined(base.appendingPathComponent("../evil"), under: base)
+    )
+    check(
+        "T40 dot component fails confinement",
+        !SFTPPathPolicy.isConfined(base.appendingPathComponent("."), under: base)
+    )
+
+    checkEqual(
+        "T40 sshfs standard paths are exact",
+        SSHFSLocator.standardPaths,
+        ["/opt/homebrew/bin/sshfs", "/usr/local/bin/sshfs", "/usr/bin/sshfs"]
+    )
+    check("T40 missing sshfs returns nil", SSHFSLocator.locate(isExecutable: { _ in false }) == nil)
+    checkEqual(
+        "T40 sshfs found in /usr/local/bin",
+        SSHFSLocator.locate(isExecutable: { $0 == "/usr/local/bin/sshfs" }),
+        "/usr/local/bin/sshfs"
+    )
+    checkEqual(
+        "T40 sshfs prefers /opt/homebrew/bin",
+        SSHFSLocator.locate(isExecutable: { $0.hasSuffix("/sshfs") }),
+        "/opt/homebrew/bin/sshfs"
+    )
+
+    var missingLifecycle = SFTPLifecycle(sshfsPath: nil)
+    checkEqual(
+        "T40 missing sshfs lifecycle is unavailable",
+        missingLifecycle.state,
+        .unavailable(reason: SFTPMessages.sshfsMissing)
+    )
+    missingLifecycle.acceptSession(secretInfo)
+    checkEqual(
+        "T40 missing sshfs remains unavailable after session",
+        missingLifecycle.state,
+        .unavailable(reason: SFTPMessages.sshfsMissing)
+    )
+    check("T40 missing sshfs beginMount fails", !missingLifecycle.beginMount(at: mountDirectory))
+    missingLifecycle.refreshAvailability(sshfsPath: "/usr/local/bin/sshfs")
+    checkEqual("T40 lifecycle becomes ready when sshfs appears", missingLifecycle.state, .ready)
+
+    let validIncoming = SFTPIncoming.session(secretInfo)
+    checkEqual(
+        "T40 unpaired session ignored",
+        SFTPPolicy.incomingDecision(for: validIncoming, isPaired: false, isPluginEnabled: true),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T40 disabled session ignored",
+        SFTPPolicy.incomingDecision(for: validIncoming, isPaired: true, isPluginEnabled: false),
+        .ignoreDisabled
+    )
+    checkEqual(
+        "T40 paired enabled session accepted",
+        SFTPPolicy.incomingDecision(for: validIncoming, isPaired: true, isPluginEnabled: true),
+        .acceptSession
+    )
+    checkEqual(
+        "T40 paired incoming server request is unsupported",
+        SFTPPolicy.incomingDecision(for: .startBrowsingRequest, isPaired: true, isPluginEnabled: true),
+        .unsupportedServerRequest
+    )
+    checkEqual(
+        "T40 unpaired incoming request ignored",
+        SFTPPolicy.incomingDecision(for: .startBrowsingRequest, isPaired: false, isPluginEnabled: true),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T40 malformed decision preserves reason",
+        SFTPPolicy.incomingDecision(for: .malformed(.invalidPort), isPaired: true, isPluginEnabled: true),
+        .rejectMalformed(.invalidPort)
+    )
+    checkEqual(
+        "T40 unsupported type ignored by policy",
+        SFTPPolicy.incomingDecision(for: .unsupportedType, isPaired: true, isPluginEnabled: true),
+        .ignoreUnsupportedType
+    )
+    checkEqual(
+        "T40 unpaired browse request ignored",
+        SFTPPolicy.requestBrowsingDecision(isPaired: false, isPluginEnabled: true, sshfsPath: "/usr/local/bin/sshfs"),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T40 disabled browse request ignored",
+        SFTPPolicy.requestBrowsingDecision(isPaired: true, isPluginEnabled: false, sshfsPath: "/usr/local/bin/sshfs"),
+        .ignoreDisabled
+    )
+    checkEqual(
+        "T40 missing sshfs browse request unavailable",
+        SFTPPolicy.requestBrowsingDecision(isPaired: true, isPluginEnabled: true, sshfsPath: nil),
+        .unavailable(reason: SFTPMessages.sshfsMissing)
+    )
+    checkEqual(
+        "T40 browse request allowed when paired and ready",
+        SFTPPolicy.requestBrowsingDecision(isPaired: true, isPluginEnabled: true, sshfsPath: "/usr/local/bin/sshfs"),
+        .sendBrowseRequest
+    )
+    checkEqual(
+        "T40 unpaired mount ignored",
+        SFTPPolicy.mountDecision(
+            isPaired: false,
+            isPluginEnabled: true,
+            sshfsPath: "/usr/local/bin/sshfs",
+            hasSession: true
+        ),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T40 disabled mount ignored",
+        SFTPPolicy.mountDecision(
+            isPaired: true,
+            isPluginEnabled: false,
+            sshfsPath: "/usr/local/bin/sshfs",
+            hasSession: true
+        ),
+        .ignoreDisabled
+    )
+    checkEqual(
+        "T40 missing sshfs mount unavailable",
+        SFTPPolicy.mountDecision(isPaired: true, isPluginEnabled: true, sshfsPath: nil, hasSession: true),
+        .unavailable(reason: SFTPMessages.sshfsMissing)
+    )
+    checkEqual(
+        "T40 missing session mount unavailable",
+        SFTPPolicy.mountDecision(
+            isPaired: true,
+            isPluginEnabled: true,
+            sshfsPath: "/usr/local/bin/sshfs",
+            hasSession: false
+        ),
+        .unavailable(reason: SFTPMessages.noSession)
+    )
+    checkEqual(
+        "T40 valid mount allowed",
+        SFTPPolicy.mountDecision(
+            isPaired: true,
+            isPluginEnabled: true,
+            sshfsPath: "/usr/local/bin/sshfs",
+            hasSession: true
+        ),
+        .mount
+    )
+}
+
+// MARK: - T41 (US-19): SFTP mount arguments, password handling and cleanup state
+
+private func testSFTPMountCommandAndCleanupState() {
+    print("\nT41 — SFTP mount arguments, password handling and cleanup state (US-19)")
+
+    let secret = "p@ss word!secret"
+    let info = SFTPConnectionInfo(
+        host: "192.168.1.8",
+        port: 2222,
+        user: "kde",
+        password: secret,
+        remotePath: "/storage/emulated/0"
+    )
+    let mountPoint = URL(fileURLWithPath: "/tmp/support/Apfelbindung/SFTP/device-1", isDirectory: true)
+    guard let command = SSHFSCommandBuilder.build(
+        info: info,
+        mountPoint: mountPoint,
+        sshfsPath: "/opt/homebrew/bin/sshfs"
+    ) else {
+        check("T41 valid mount command builds", false)
+        return
+    }
+    checkEqual("T41 mount executable is sshfs path", command.executablePath, "/opt/homebrew/bin/sshfs")
+    checkEqual(
+        "T41 mount source argument uses user@host:path",
+        command.arguments.first,
+        "kde@192.168.1.8:/storage/emulated/0"
+    )
+    checkEqual("T41 mount target argument is confined path", command.arguments.dropFirst().first, mountPoint.path)
+    check("T41 mount arguments include password_stdin option", command.arguments.contains("password_stdin"))
+    check("T41 password never appears in arguments", !command.arguments.contains { $0.contains(secret) })
+    check(
+        "T41 no shell invocation is constructed",
+        !command.arguments.contains("/bin/sh")
+            && !command.arguments.contains("/bin/bash")
+            && !command.arguments.contains("-c")
+    )
+    check("T41 usesPasswordStdin flag set", command.usesPasswordStdin)
+    checkEqual(
+        "T41 password stdin data is newline terminated",
+        SSHFSCommandBuilder.passwordStdinData(for: info),
+        Data((secret + "\n").utf8)
+    )
+
+    let noPassword = SFTPConnectionInfo(
+        host: "2001:db8::1",
+        port: 22,
+        user: "",
+        password: nil,
+        remotePath: "/"
+    )
+    let noPasswordCommand = SSHFSCommandBuilder.build(
+        info: noPassword,
+        mountPoint: mountPoint,
+        sshfsPath: "/usr/local/bin/sshfs"
+    )
+    check("T41 no-password command builds", noPasswordCommand != nil)
+    if let noPasswordCommand {
+        checkEqual("T41 IPv6 host bracketed without user", noPasswordCommand.arguments.first, "[2001:db8::1]:/")
+        check("T41 no-password command omits password_stdin", !noPasswordCommand.arguments.contains("password_stdin"))
+        check("T41 no-password does not use stdin", !noPasswordCommand.usesPasswordStdin)
+        check("T41 no-password stdin data is nil", SSHFSCommandBuilder.passwordStdinData(for: noPassword) == nil)
+    }
+
+    check(
+        "T41 builder rejects option-like host",
+        SSHFSCommandBuilder.build(
+            info: SFTPConnectionInfo(host: "-oProxyCommand=evil", password: "x"),
+            mountPoint: mountPoint,
+            sshfsPath: "/usr/local/bin/sshfs"
+        ) == nil
+    )
+    check(
+        "T41 builder rejects relative remote path",
+        SSHFSCommandBuilder.build(
+            info: SFTPConnectionInfo(host: "10.0.0.2", remotePath: "relative"),
+            mountPoint: mountPoint,
+            sshfsPath: "/usr/local/bin/sshfs"
+        ) == nil
+    )
+    check(
+        "T41 builder rejects relative sshfs path",
+        SSHFSCommandBuilder.build(info: info, mountPoint: mountPoint, sshfsPath: "sshfs") == nil
+    )
+    check(
+        "T41 builder rejects relative mount point",
+        SSHFSCommandBuilder.build(
+            info: info,
+            mountPoint: URL(string: "relative/mount")!,
+            sshfsPath: "/usr/local/bin/sshfs"
+        ) == nil
+    )
+    check(
+        "T41 builder rejects control character in password",
+        SSHFSCommandBuilder.build(
+            info: SFTPConnectionInfo(host: "10.0.0.2", password: "bad\npw"),
+            mountPoint: mountPoint,
+            sshfsPath: "/usr/local/bin/sshfs"
+        ) == nil
+    )
+
+    guard let unmount = SFTPUnmountCommandBuilder.build(mountPoint: mountPoint) else {
+        check("T41 unmount command builds", false)
+        return
+    }
+    checkEqual("T41 unmount executable is /sbin/umount", unmount.executablePath, "/sbin/umount")
+    checkEqual("T41 unmount arguments contain only mount path", unmount.arguments, [mountPoint.path])
+    check(
+        "T41 unmount rejects relative path",
+        SFTPUnmountCommandBuilder.build(mountPoint: URL(string: "relative/mount")!) == nil
+    )
+
+    var lifecycle = SFTPLifecycle(sshfsPath: "/opt/homebrew/bin/sshfs")
+    checkEqual("T41 lifecycle starts ready with sshfs", lifecycle.state, .ready)
+    lifecycle.acceptSession(info)
+    check("T41 lifecycle stores session in memory", lifecycle.hasSession && lifecycle.session?.password == secret)
+    check("T41 lifecycle beginMount succeeds", lifecycle.beginMount(at: mountPoint))
+    checkEqual("T41 lifecycle mounting state", lifecycle.state, .mounting)
+    lifecycle.markMounted(path: mountPoint.path)
+    checkEqual("T41 lifecycle mounted state carries path", lifecycle.state, .mounted(path: mountPoint.path))
+    check("T41 mounted state reports mounted", lifecycle.state.isMounted)
+    _ = lifecycle.cleanup()
+    checkEqual("T41 cleanup resets state to ready", lifecycle.state, .ready)
+    check("T41 cleanup clears credentials from memory", lifecycle.session == nil && !lifecycle.hasSession)
+    check("T41 cleanup clears mount path", lifecycle.mountPath == nil)
+
+    var failedLifecycle = SFTPLifecycle(sshfsPath: "/usr/local/bin/sshfs")
+    failedLifecycle.acceptSession(info)
+    _ = failedLifecycle.beginMount(at: mountPoint)
+    failedLifecycle.markMountFailed(reason: "boom")
+    checkEqual("T41 mount failure state", failedLifecycle.state, .failed(reason: "boom"))
+    check("T41 failure clears mount path", failedLifecycle.mountPath == nil)
+    _ = failedLifecycle.cleanup()
+    check("T41 cleanup after failure clears session", failedLifecycle.session == nil)
+
+    var noSessionLifecycle = SFTPLifecycle(sshfsPath: "/usr/local/bin/sshfs")
+    check("T41 beginMount without session fails", !noSessionLifecycle.beginMount(at: mountPoint))
+    checkEqual(
+        "T41 beginMount without session reports failure",
+        noSessionLifecycle.state,
+        .failed(reason: SFTPMessages.noSession)
+    )
+
+    var unsupportedLifecycle = SFTPLifecycle(sshfsPath: "/usr/local/bin/sshfs")
+    let unsupportedState = unsupportedLifecycle.markUnsupportedServerRequest()
+    checkEqual(
+        "T41 unsupported server request surfaces unavailable state",
+        unsupportedState,
+        .unavailable(reason: SFTPMessages.incomingServerUnsupported)
+    )
+    check(
+        "T41 unsupported message is explicit",
+        SFTPMessages.incomingServerUnsupported.contains("cannot act as an SFTP server")
+    )
+}
+
+// MARK: - T42 (US-21): outgoing notification codec, opt-in policy and loop guard
+
+private func testOutgoingNotificationsCodecAndPolicy() {
+    print("\nT42 — outgoing notification codec, opt-in policy and loop guard (US-21)")
+
+    checkEqual("T42 notification type is kdeconnect.notification", SendNotificationsProtocol.notificationType, "kdeconnect.notification")
+    checkEqual("T42 outgoing types exact", SendNotificationsProtocol.outgoingTypes, ["kdeconnect.notification"])
+    checkEqual("T42 notifications are disabled by default", SendNotificationsDefaults.defaultEnabled, false)
+    checkEqual("T42 notifications are marked experimental", SendNotificationsDefaults.experimental, true)
+    checkEqual("T42 experimental label is explicit", OutgoingNotificationCodec.experimentalLabel, "Experimental")
+    check(
+        "T42 supported sources explanation names supported and excluded sources",
+        OutgoingNotificationCodec.supportedSourcesExplanation.contains("explicitly generated")
+            && OutgoingNotificationCodec.supportedSourcesExplanation.contains("does not read")
+    )
+    check(
+        "T42 disabled explanation names experimental and disabled",
+        OutgoingNotificationCodec.disabledExplanation.lowercased().contains("experimental")
+            && OutgoingNotificationCodec.disabledExplanation.lowercased().contains("disabled")
+    )
+
+    checkEqual(
+        "T42 default off rejects test send",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: false,
+            isExperimentalEnabled: false,
+            source: .testNotification
+        ),
+        .rejectDisabled
+    )
+    checkEqual(
+        "T42 plugin enabled without experimental opt-in is disabled",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: false,
+            source: .testNotification
+        ),
+        .rejectDisabled
+    )
+    checkEqual(
+        "T42 experimental opt-in without plugin is disabled",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: false,
+            isExperimentalEnabled: true,
+            source: .testNotification
+        ),
+        .rejectDisabled
+    )
+    checkEqual(
+        "T42 unpaired rejects send",
+        SendNotificationsPolicy.decision(
+            isPaired: false,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            source: .testNotification
+        ),
+        .rejectUnpaired
+    )
+    checkEqual(
+        "T42 paired enabled allows test notification",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            source: .testNotification
+        ),
+        .allow
+    )
+    checkEqual(
+        "T42 paired enabled allows local API notification",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            source: .localAPI
+        ),
+        .allow
+    )
+    checkEqual(
+        "T42 incoming echo source is always rejected",
+        SendNotificationsPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            source: .incomingRemoteEcho
+        ),
+        .rejectIncomingEcho
+    )
+    check(
+        "T42 shouldSend false when disabled",
+        !SendNotificationsPolicy.shouldSend(
+            isPaired: true,
+            isPluginEnabled: false,
+            isExperimentalEnabled: false,
+            source: .localAPI
+        )
+    )
+    check(
+        "T42 shouldSend true when paired and enabled",
+        SendNotificationsPolicy.shouldSend(
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            source: .localAPI
+        )
+    )
+
+    let makeResult = OutgoingNotificationCodec.make(
+        id: "sample-1",
+        appName: "Apfelbindung",
+        title: "Title",
+        text: "Body"
+    )
+    guard case .success(let packet) = makeResult else {
+        check("T42 valid notification encodes", false)
+        return
+    }
+    checkEqual("T42 outgoing id is namespaced", packet.id, "apfelbindung:sample-1")
+    checkEqual(
+        "T42 outgoing body keys are exact",
+        Set(packet.body().keys),
+        ["id", "appName", "title", "text", "ticker", "isClearable", "silent"]
+    )
+    checkEqual("T42 outgoing body appName", packet.body()["appName"] as? String, "Apfelbindung")
+    checkEqual("T42 outgoing body title", packet.body()["title"] as? String, "Title")
+    checkEqual("T42 outgoing body text", packet.body()["text"] as? String, "Body")
+    checkEqual("T42 outgoing ticker defaults to text", packet.ticker, "Body")
+    checkEqual("T42 outgoing body isClearable", packet.body()["isClearable"] as? Bool, true)
+    checkEqual("T42 outgoing body silent", packet.body()["silent"] as? Bool, false)
+    checkEqual(
+        "T42 already namespaced id is preserved",
+        OutgoingNotificationCodec.outgoingID(forRawID: "apfelbindung:x"),
+        "apfelbindung:x"
+    )
+    check(
+        "T42 packet description does not leak content",
+        !String(describing: packet).contains("Body") && !String(describing: packet).contains("Title")
+    )
+
+    if case .failure(let reason) = OutgoingNotificationCodec.make(id: "  ", appName: "A", title: "T", text: "X") {
+        checkEqual("T42 empty id rejected", reason, .emptyID)
+    } else {
+        check("T42 empty id rejected", false)
+    }
+    if case .failure(let reason) = OutgoingNotificationCodec.make(id: "bad\nid", appName: "A", title: "T", text: "X") {
+        checkEqual("T42 control character id rejected", reason, .invalidID)
+    } else {
+        check("T42 control character id rejected", false)
+    }
+    if case .failure(let reason) = OutgoingNotificationCodec.make(
+        id: String(repeating: "i", count: 300),
+        appName: "A",
+        title: "T",
+        text: "X"
+    ) {
+        checkEqual("T42 oversized id rejected", reason, .tooLong(field: "id"))
+    } else {
+        check("T42 oversized id rejected", false)
+    }
+    if case .failure(let reason) = OutgoingNotificationCodec.make(id: "id", appName: " ", title: "T", text: "X") {
+        checkEqual("T42 empty app name rejected", reason, .emptyAppName)
+    } else {
+        check("T42 empty app name rejected", false)
+    }
+    if case .failure(let reason) = OutgoingNotificationCodec.make(id: "id", appName: "A", title: " ", text: "  ") {
+        checkEqual("T42 empty content rejected", reason, .emptyContent)
+    } else {
+        check("T42 empty content rejected", false)
+    }
+
+    let hugeTitle = String(repeating: "t", count: 2000)
+    let hugeText = String(repeating: "x", count: 6000) + "\0" + String(repeating: "y", count: 500)
+    let hugeAppName = String(repeating: "n", count: 300)
+    let boundedResult = OutgoingNotificationCodec.make(
+        id: "bounded-1",
+        appName: hugeAppName,
+        title: hugeTitle,
+        text: hugeText
+    )
+    if case .success(let bounded) = boundedResult {
+        check("T42 app name is bounded", bounded.appName.utf8.count <= OutgoingNotificationCodec.maxAppNameBytes)
+        check("T42 title is bounded", bounded.title.utf8.count <= OutgoingNotificationCodec.maxTitleBytes)
+        check("T42 text is bounded", bounded.text.utf8.count <= OutgoingNotificationCodec.maxTextBytes)
+        check("T42 ticker is bounded", bounded.ticker.utf8.count <= OutgoingNotificationCodec.maxTickerBytes)
+        check("T42 bounded text removes NUL", !bounded.text.contains("\0"))
+    } else {
+        check("T42 oversized content is truncated and accepted", false)
+    }
+
+    guard let testNotification = OutgoingNotificationCodec.makeTestNotification(uniqueID: "unit-1") else {
+        check("T42 test notification builds", false)
+        return
+    }
+    checkEqual("T42 test notification app name", testNotification.appName, "Apfelbindung")
+    checkEqual(
+        "T42 test notification id is deterministic and namespaced",
+        testNotification.id,
+        "apfelbindung:test-unit-1"
+    )
+    checkEqual("T42 test notification title is fixed", testNotification.title, OutgoingNotificationCodec.testTitle)
+    checkEqual("T42 test notification text is fixed", testNotification.text, OutgoingNotificationCodec.testText)
+    check(
+        "T42 test notification content is bounded",
+        testNotification.title.utf8.count <= OutgoingNotificationCodec.maxTitleBytes
+            && testNotification.text.utf8.count <= OutgoingNotificationCodec.maxTextBytes
+            && testNotification.ticker.utf8.count <= OutgoingNotificationCodec.maxTickerBytes
+    )
+    check(
+        "T42 test notification has no secrets or local paths",
+        !testNotification.text.contains("password")
+            && !testNotification.title.contains("password")
+            && !testNotification.text.contains("/Users/")
+            && !testNotification.text.contains("token")
+    )
+    if let sanitizedTest = OutgoingNotificationCodec.makeTestNotification(uniqueID: "bad\nid") {
+        check(
+            "T42 test unique id sanitizes control characters",
+            !sanitizedTest.id.contains("\n") && sanitizedTest.id.hasPrefix("apfelbindung:test-")
+        )
+    } else {
+        check("T42 test unique id sanitizes control characters", false)
+    }
+
+    var loopGuard = NotificationLoopGuard()
+    check("T42 fresh outgoing id allowed", loopGuard.allowsOutgoingNotification(id: "apfelbindung:test-1"))
+    loopGuard.recordIncomingRemoteNotification(id: "phone-notification-1")
+    check(
+        "T42 incoming raw id blocked from outgoing",
+        !loopGuard.allowsOutgoingNotification(id: "phone-notification-1")
+    )
+    check(
+        "T42 incoming namespaced id blocked from outgoing",
+        !loopGuard.allowsOutgoingNotification(id: "apfelbindung:phone-notification-1")
+    )
+    check(
+        "T42 unrelated outgoing id still allowed",
+        loopGuard.allowsOutgoingNotification(id: "apfelbindung:local-1")
+    )
+    loopGuard.recordDeliveredNotification(id: "apfelbindung:local-1")
+    check(
+        "T42 delivered outgoing id is deduplicated",
+        !loopGuard.allowsOutgoingNotification(id: "apfelbindung:local-1")
+    )
+    var boundedGuard = NotificationLoopGuard(capacity: 3)
+    for index in 0..<5 {
+        boundedGuard.recordDeliveredNotification(id: "id-\(index)")
+    }
+    check("T42 loop guard history is bounded", boundedGuard.seenIDs.count <= 3)
+    check("T42 loop guard drops oldest id", boundedGuard.allowsOutgoingNotification(id: "id-0"))
+    loopGuard.reset()
+    check(
+        "T42 loop guard reset clears history",
+        loopGuard.allowsOutgoingNotification(id: "phone-notification-1")
+    )
+    check("T42 empty id is never allowed", !NotificationLoopGuard().allowsOutgoingNotification(id: "  "))
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -5772,6 +6630,9 @@ testRemoteInputActivityState()
 testDigitizerProtocol()
 testInputCapturePolicyAndEncoding()
 testInputSharingProtocolAndPolicy()
+testSFTPProtocolAndPolicy()
+testSFTPMountCommandAndCleanupState()
+testOutgoingNotificationsCodecAndPolicy()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

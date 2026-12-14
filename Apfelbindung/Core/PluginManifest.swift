@@ -292,6 +292,31 @@ enum PluginManifests {
                 "kdeconnect.shareinputdevices.request"
             ],
             defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "sftp",
+            displayName: "SFTP",
+            description: "Browse files over SFTP with optional sshfs",
+            iconName: "folder.fill",
+            incomingCapabilities: [
+                "kdeconnect.sftp.request",
+                "kdeconnect.sftp"
+            ],
+            outgoingCapabilities: [
+                "kdeconnect.sftp.request"
+            ],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "sendnotifications",
+            displayName: "Send Notifications",
+            description: "Experimental: send Apfelbindung notifications to a paired device",
+            iconName: "paperplane.fill",
+            incomingCapabilities: [],
+            outgoingCapabilities: [
+                "kdeconnect.notification"
+            ],
+            defaultEnabled: false
         )
     ]
 

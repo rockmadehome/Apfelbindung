@@ -62,6 +62,10 @@
 		A1000000000000000000006B /* InputCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006B /* InputCaptureController.swift */; };
 		A1000000000000000000006C /* DigitizerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006C /* DigitizerPlugin.swift */; };
 		A1000000000000000000006D /* InputSharingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006D /* InputSharingPlugin.swift */; };
+		A1000000000000000000006E /* SFTPService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006E /* SFTPService.swift */; };
+		A1000000000000000000006F /* OutgoingNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006F /* OutgoingNotificationService.swift */; };
+		A10000000000000000000070 /* SFTPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000070 /* SFTPPlugin.swift */; };
+		A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000071 /* SendNotificationsPlugin.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -133,6 +137,10 @@
 		B1000000000000000000006B /* InputCaptureController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputCaptureController.swift; sourceTree = "<group>"; };
 		B1000000000000000000006C /* DigitizerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigitizerPlugin.swift; sourceTree = "<group>"; };
 		B1000000000000000000006D /* InputSharingPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSharingPlugin.swift; sourceTree = "<group>"; };
+		B1000000000000000000006E /* SFTPService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPService.swift; sourceTree = "<group>"; };
+		B1000000000000000000006F /* OutgoingNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingNotificationService.swift; sourceTree = "<group>"; };
+		B10000000000000000000070 /* SFTPPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPPlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000071 /* SendNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendNotificationsPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -215,6 +223,8 @@
 				B10000000000000000000066 /* InputEventController.swift */,
 				B10000000000000000000067 /* AccessibilityPermission.swift */,
 				B1000000000000000000006B /* InputCaptureController.swift */,
+				B1000000000000000000006E /* SFTPService.swift */,
+				B1000000000000000000006F /* OutgoingNotificationService.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -265,6 +275,8 @@
 				B1000000000000000000006A /* PresenterPlugin.swift */,
 				B1000000000000000000006C /* DigitizerPlugin.swift */,
 				B1000000000000000000006D /* InputSharingPlugin.swift */,
+				B10000000000000000000070 /* SFTPPlugin.swift */,
+				B10000000000000000000071 /* SendNotificationsPlugin.swift */,
 			);
 			path = Plugins;
 			sourceTree = "<group>";
@@ -399,6 +411,10 @@
 				A1000000000000000000006B /* InputCaptureController.swift in Sources */,
 				A1000000000000000000006C /* DigitizerPlugin.swift in Sources */,
 				A1000000000000000000006D /* InputSharingPlugin.swift in Sources */,
+				A1000000000000000000006E /* SFTPService.swift in Sources */,
+				A1000000000000000000006F /* OutgoingNotificationService.swift in Sources */,
+				A10000000000000000000070 /* SFTPPlugin.swift in Sources */,
+				A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

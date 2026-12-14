@@ -113,6 +113,7 @@ class Config: ObservableObject {
         UserDefaults.standard.set(names, forKey: "pairedDeviceNames")
         UserDefaults.standard.removeObject(forKey: "notificationApps_\(id)")
         UserDefaults.standard.removeObject(forKey: "notificationAppRules_\(id)")
+        UserDefaults.standard.removeObject(forKey: "sendNotificationsEnabled_\(id)")
     }
 
     func savedDeviceName(for id: String) -> String? {
@@ -165,14 +166,16 @@ class Config: ObservableObject {
         UserDefaults.standard.set(Array(timestamps), forKey: "consumedPairTimestamps_\(id)")
     }
 
-    private static let currentPluginDefaultsVersion = 6
+    private static let currentPluginDefaultsVersion = 7
     private static let defaultPluginIdsIntroduced: [(version: Int, ids: Set<String>)] = [
         (1, ["contacts"]),
         (2, ["lockdevice", "connectivity-report", "screensaver-inhibit"]),
         (3, ["runcommand"]),
         (4, ["mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume"]),
         (5, ["mousepad", "remotekeyboard", "presenter"]),
-        (6, ["digitizer", "inputsharing"])
+        (6, ["digitizer", "inputsharing"]),
+        // SFTP is default enabled; sendnotifications stays opt-in and is not listed.
+        (7, ["sftp"])
     ]
 
     func enabledPlugins(for deviceId: String) -> Set<String> {
@@ -253,6 +256,16 @@ class Config: ObservableObject {
     func setClipboardEnabled(_ enabled: Bool, _ direction: ClipboardDirection, for deviceId: String) {
         objectWillChange.send()
         UserDefaults.standard.set(enabled, forKey: "clipboard_\(direction.rawValue)_\(deviceId)")
+    }
+
+    /// Experimental Mac -> phone notifications are disabled by default per device.
+    func sendNotificationsEnabled(for deviceId: String) -> Bool {
+        UserDefaults.standard.object(forKey: "sendNotificationsEnabled_\(deviceId)") as? Bool ?? false
+    }
+
+    func setSendNotificationsEnabled(_ enabled: Bool, for deviceId: String) {
+        objectWillChange.send()
+        UserDefaults.standard.set(enabled, forKey: "sendNotificationsEnabled_\(deviceId)")
     }
 
     private func pairingDirectory() -> String {

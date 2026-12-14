@@ -126,6 +126,12 @@ final class PluginRegistry {
         },
         PluginDescriptor(manifest: manifest(for: "inputsharing")) { device in
             InputSharingPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "sftp")) { device in
+            SFTPPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "sendnotifications")) { device in
+            SendNotificationsPlugin(device: device)
         }
     ]
 
