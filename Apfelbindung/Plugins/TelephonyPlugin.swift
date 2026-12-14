@@ -1,4 +1,53 @@
 import Foundation
+
+// MARK: - Pure telephony media policy shared with Tools/LogicTests
+
+enum TelephonyMediaPausePlan: Equatable {
+    case ignore
+    case pausePlayback
+    case mediaRemoteUnavailable(audioActive: Bool)
+}
+
+enum TelephonyMediaResumePlan: Equatable {
+    case ignore
+    case resumePlayback
+}
+
+/// Preserves the call-alert media behaviour while reusing the shared
+/// MediaRemoteController: when MediaRemote reports a registered player its
+/// playback state decides; otherwise CoreAudio output activity is the fallback.
+/// When MediaRemote is unavailable the old fallback tracking still records the
+/// state without pretending playback was paused.
+enum TelephonyMediaPolicy {
+    static func pausePlan(
+        mediaRemoteAvailable: Bool,
+        nowPlayingInfo: MediaNowPlayingInfo?,
+        audioOutputActive: Bool
+    ) -> TelephonyMediaPausePlan {
+        guard mediaRemoteAvailable else {
+            return .mediaRemoteUnavailable(audioActive: audioOutputActive)
+        }
+        if let info = nowPlayingInfo {
+            return info.isPlaying ? .pausePlayback : .ignore
+        }
+        return audioOutputActive ? .pausePlayback : .ignore
+    }
+
+    static func resumePlan(
+        mediaPausedByUs: Bool,
+        wasPlayingMedia: Bool,
+        mediaRemoteAvailable: Bool,
+        audioOutputActive: Bool
+    ) -> TelephonyMediaResumePlan {
+        guard mediaPausedByUs, wasPlayingMedia, mediaRemoteAvailable, !audioOutputActive else {
+            return .ignore
+        }
+        return .resumePlayback
+    }
+}
+
+#if !APFELBINDUNG_LOGIC_TESTS
+
 import UserNotifications
 import AppKit
 import CoreAudio
@@ -14,13 +63,13 @@ class TelephonyPlugin: PluginProtocol {
     private var callTimeoutTask: Task<Void, Never>?
     private var callEndedTime: Date?
 
-    // MediaRemote — pause/play commands + now playing info
-    private var mrSendCommand: (@convention(c) (UInt32, AnyObject?) -> Bool)?
-    private var mrGetNowPlayingInfo: (@convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void)?
+    // Shared MediaRemote controller — commands and now-playing info without a
+    // duplicate dlopen of the private framework.
+    private let mediaRemote: MediaRemoteController
 
-    init(device: Device) {
+    init(device: Device, mediaRemote: MediaRemoteController? = nil) {
         self.device = device
-        loadMediaRemote()
+        self.mediaRemote = mediaRemote ?? MediaRemoteController.live()
     }
 
     var hasActiveCall: Bool { activeCallCount > 0 }
@@ -281,19 +330,11 @@ class TelephonyPlugin: PluginProtocol {
     // - MediaRemote GetNowPlayingInfo is media-player-specific (playbackRate > 0)
     //   BUT is async (callback) → can't use synchronously on MainActor
     //
-    // Solution:
+    // Solution (shared with MediaControlPlugin through MediaRemoteController):
     // PAUSE: Async MediaRemote check → only pause if a real media player is playing
     // RESUME: Sync CoreAudio check → only resume if audio is NOT playing (our pause held)
     //
     // Race condition guard: capture callId before async → verify same call in callback
-
-    private func loadMediaRemote() {
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote", RTLD_LAZY) else { return }
-        mrSendCommand = unsafeBitCast(dlsym(handle, "MRMediaRemoteSendCommand"), to: (@convention(c) (UInt32, AnyObject?) -> Bool).self)
-        if let sym = dlsym(handle, "MRMediaRemoteGetNowPlayingInfo") {
-            mrGetNowPlayingInfo = unsafeBitCast(sym, to: (@convention(c) (DispatchQueue, @escaping ([String: Any]) -> Void) -> Void).self)
-        }
-    }
 
     /// Synchronous CoreAudio check: is any audio output device active?
     /// Used for resume safety check only (not pause decision).
@@ -331,17 +372,17 @@ class TelephonyPlugin: PluginProtocol {
         }
 
         let callId = currentCallId
+        let fallbackAudioActive = isAudioOutputActive()
+        let mediaRemoteAvailable = mediaRemote.availability.isAvailable
 
-        guard let getInfo = mrGetNowPlayingInfo else {
-            // MediaRemote unavailable — fall back to CoreAudio (less precise but works)
-            let audioPlaying = isAudioOutputActive()
-            KLog.log("[Telephony] MediaRemote unavailable, CoreAudio fallback: \(audioPlaying)")
-            mediaPausedByUs = true
-            wasPlayingMedia = audioPlaying
-            if audioPlaying, let send = mrSendCommand {
-                let _ = send(1, nil)
-                KLog.log("[Telephony] Paused via CoreAudio fallback")
-            }
+        guard mediaRemoteAvailable else {
+            let plan = TelephonyMediaPolicy.pausePlan(
+                mediaRemoteAvailable: false,
+                nowPlayingInfo: nil,
+                audioOutputActive: fallbackAudioActive
+            )
+            KLog.log("[Telephony] MediaRemote unavailable, CoreAudio fallback: \(fallbackAudioActive)")
+            applyPausePlan(plan, hasNowPlayingApp: false)
             return
         }
 
@@ -349,87 +390,65 @@ class TelephonyPlugin: PluginProtocol {
         // Three outcomes:
         //   1. MediaRemote has info + playbackRate > 0 → media app playing → pause
         //   2. MediaRemote has info + playbackRate = 0 → media app paused → don't pause
-        //   3. MediaRemote has NO info (empty dict) → no registered Now Playing app
+        //   3. MediaRemote has NO info (nil) → no registered Now Playing app
         //      (e.g. YouTube in browser) → fall back to CoreAudio
-        getInfo(DispatchQueue.global()) { [weak self] info in
-            let isPlaying: Bool
-            let hasNowPlayingApp = !info.isEmpty
-
-            if hasNowPlayingApp {
-                // A media app IS registered — trust MediaRemote's playback state
-                let rate = info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? Double ?? 0
-                isPlaying = rate > 0
-            } else {
-                // No registered Now Playing app — browser audio, web player, etc.
-                // Fall back to CoreAudio (synchronous, catches all audio output)
-                // This is safe to call from background queue
-                var defaultDevice = AudioDeviceID(0)
-                var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-                var address = AudioObjectPropertyAddress(
-                    mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-                    mScope: kAudioObjectPropertyScopeGlobal,
-                    mElement: kAudioObjectPropertyElementMain
-                )
-                let st = AudioObjectGetPropertyData(
-                    AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &defaultDevice
-                )
-                if st == noErr, defaultDevice != 0 {
-                    var isRunning: UInt32 = 0
-                    var runningSize = UInt32(MemoryLayout<UInt32>.size)
-                    var runningAddress = AudioObjectPropertyAddress(
-                        mSelector: kAudioDevicePropertyDeviceIsRunningSomewhere,
-                        mScope: kAudioObjectPropertyScopeGlobal,
-                        mElement: kAudioObjectPropertyElementMain
-                    )
-                    AudioObjectGetPropertyData(defaultDevice, &runningAddress, 0, nil, &runningSize, &isRunning)
-                    isPlaying = isRunning > 0
-                } else {
-                    isPlaying = false
-                }
-            }
-
-            Task { @MainActor in
+        mediaRemote.fetchNowPlaying { [weak self] info in
+            let plan = TelephonyMediaPolicy.pausePlan(
+                mediaRemoteAvailable: true,
+                nowPlayingInfo: info,
+                audioOutputActive: fallbackAudioActive
+            )
+            Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 // Race guard: only proceed if same call is still active and we haven't paused yet
                 guard self.currentCallId == callId, !self.mediaPausedByUs else {
                     KLog.log("[Telephony] Pause callback: call ended or already paused, skipping")
                     return
                 }
-
-                self.mediaPausedByUs = true
-                self.wasPlayingMedia = isPlaying
-
-                if isPlaying, let send = self.mrSendCommand {
-                    let _ = send(1, nil) // MRMediaRemoteCommandPause = 1
-                    if hasNowPlayingApp {
-                        KLog.log("[Telephony] Paused media (MediaRemote: playbackRate > 0)")
-                    } else {
-                        KLog.log("[Telephony] Paused media (CoreAudio fallback: browser/web audio)")
-                    }
-                } else {
-                    KLog.log("[Telephony] No media active (MediaRemote=\(hasNowPlayingApp ? "paused" : "empty"), CoreAudio=\(!hasNowPlayingApp ? "silent" : "n/a"))")
-                }
+                self.applyPausePlan(plan, hasNowPlayingApp: info != nil)
             }
+        }
+    }
+
+    private func applyPausePlan(_ plan: TelephonyMediaPausePlan, hasNowPlayingApp: Bool) {
+        switch plan {
+        case .ignore:
+            KLog.log("[Telephony] No media active (MediaRemote=\(hasNowPlayingApp ? "paused" : "empty"))")
+        case .pausePlayback:
+            mediaPausedByUs = true
+            wasPlayingMedia = true
+            if mediaRemote.send(.pause) {
+                if hasNowPlayingApp {
+                    KLog.log("[Telephony] Paused media (MediaRemote: playbackRate > 0)")
+                } else {
+                    KLog.log("[Telephony] Paused media (CoreAudio fallback: browser/web audio)")
+                }
+            } else {
+                KLog.log("[Telephony] Pause command could not be sent", level: .warn)
+            }
+        case .mediaRemoteUnavailable(let audioActive):
+            mediaPausedByUs = true
+            wasPlayingMedia = audioActive
         }
     }
 
     private func resumeMediaIfNeeded() {
         KLog.log("[Telephony] Resume check: pausedByUs=\(mediaPausedByUs) wasPlaying=\(wasPlayingMedia)")
-        guard mediaPausedByUs, wasPlayingMedia else {
-            KLog.log("[Telephony] We didn't pause playing media, not resuming")
-            mediaPausedByUs = false
-            wasPlayingMedia = false
-            return
-        }
-
-        // Sync CoreAudio check before resuming:
-        // Audio IS playing → someone/something else resumed → don't interfere
-        // Audio NOT playing → our pause is still in effect → safe to resume
-        if isAudioOutputActive() {
-            KLog.log("[Telephony] Audio already active (user or app resumed), skipping resume")
-        } else if let send = mrSendCommand {
-            let _ = send(0, nil) // MRMediaRemoteCommandPlay = 0
-            KLog.log("[Telephony] Resumed media player")
+        let plan = TelephonyMediaPolicy.resumePlan(
+            mediaPausedByUs: mediaPausedByUs,
+            wasPlayingMedia: wasPlayingMedia,
+            mediaRemoteAvailable: mediaRemote.availability.isAvailable,
+            audioOutputActive: isAudioOutputActive()
+        )
+        switch plan {
+        case .ignore:
+            KLog.log("[Telephony] Media resume skipped")
+        case .resumePlayback:
+            if mediaRemote.send(.play) {
+                KLog.log("[Telephony] Resumed media player")
+            } else {
+                KLog.log("[Telephony] Resume command could not be sent", level: .warn)
+            }
         }
         mediaPausedByUs = false
         wasPlayingMedia = false
@@ -474,3 +493,5 @@ class TelephonyPlugin: PluginProtocol {
         return tempPath
     }
 }
+
+#endif

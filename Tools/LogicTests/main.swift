@@ -352,7 +352,9 @@ private func testPluginManifests() {
     let expectedIds: Set<String> = [
         "ping", "battery", "notification", "telephony",
         "clipboard", "findmyphone", "share", "sms", "contacts",
-        "lockdevice", "connectivity-report", "runcommand", "screensaver-inhibit"
+        "lockdevice", "connectivity-report", "runcommand",
+        "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
+        "screensaver-inhibit"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -379,6 +381,10 @@ private func testPluginManifests() {
         "kdeconnect.lock",
         "kdeconnect.connectivity_report",
         "kdeconnect.runcommand.request",
+        "kdeconnect.mpris.request",
+        "kdeconnect.mpris",
+        "kdeconnect.systemvolume.request",
+        "kdeconnect.systemvolume",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -403,6 +409,10 @@ private func testPluginManifests() {
         "kdeconnect.connectivity_report.request",
         "kdeconnect.runcommand",
         "kdeconnect.runcommand.output",
+        "kdeconnect.mpris",
+        "kdeconnect.mpris.request",
+        "kdeconnect.systemvolume",
+        "kdeconnect.systemvolume.request",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -452,7 +462,9 @@ private func testPluginManifests() {
 
     let expectedDefaults: Set<String> = [
         "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
-        "contacts", "lockdevice", "connectivity-report", "runcommand", "screensaver-inhibit"
+        "contacts", "lockdevice", "connectivity-report", "runcommand",
+        "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
+        "screensaver-inhibit"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -525,6 +537,51 @@ private func testPluginManifests() {
         "T7 runcommand manifest declares no extra capabilities",
         (runCommandManifest?.incomingCapabilities.count ?? 0) == 1
             && (runCommandManifest?.outgoingCapabilities.count ?? 0) == 2
+    )
+
+    let mprisControlManifest = manifests.first { $0.id == "mpriscontrol" }
+    checkEqual("T7 mpriscontrol is default enabled", mprisControlManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 mpriscontrol incoming capability is exact request",
+        mprisControlManifest?.incomingCapabilities,
+        ["kdeconnect.mpris.request"]
+    )
+    checkEqual(
+        "T7 mpriscontrol outgoing capability is exact state",
+        mprisControlManifest?.outgoingCapabilities,
+        ["kdeconnect.mpris"]
+    )
+    let mprisRemoteManifest = manifests.first { $0.id == "mprisremote" }
+    checkEqual("T7 mprisremote is default enabled", mprisRemoteManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 mprisremote incoming capability is exact state",
+        mprisRemoteManifest?.incomingCapabilities,
+        ["kdeconnect.mpris"]
+    )
+    checkEqual(
+        "T7 mprisremote outgoing capability is exact request",
+        mprisRemoteManifest?.outgoingCapabilities,
+        ["kdeconnect.mpris.request"]
+    )
+    let systemVolumeManifest = manifests.first { $0.id == "systemvolume" }
+    checkEqual("T7 systemvolume is default enabled", systemVolumeManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 systemvolume incoming capabilities are exact handlers",
+        systemVolumeManifest?.incomingCapabilities,
+        ["kdeconnect.systemvolume.request", "kdeconnect.systemvolume"]
+    )
+    checkEqual(
+        "T7 systemvolume outgoing capabilities are exact senders",
+        systemVolumeManifest?.outgoingCapabilities,
+        ["kdeconnect.systemvolume", "kdeconnect.systemvolume.request"]
+    )
+    let remoteSystemVolumeManifest = manifests.first { $0.id == "remotesystemvolume" }
+    checkEqual("T7 remotesystemvolume is default enabled", remoteSystemVolumeManifest?.defaultEnabled, true)
+    checkEqual("T7 remotesystemvolume is reactive", remoteSystemVolumeManifest?.reactive, true)
+    check(
+        "T7 reactive remotesystemvolume declares no packet capabilities",
+        remoteSystemVolumeManifest?.incomingCapabilities.isEmpty == true
+            && remoteSystemVolumeManifest?.outgoingCapabilities.isEmpty == true
     )
 
     let screensaverManifest = manifests.first { $0.id == "screensaver-inhibit" }
@@ -3366,6 +3423,687 @@ private enum RunCommandProcessCodecHelper {
     }
 }
 
+// MARK: - T27 (US-14): MediaRemote command mapping, now-playing parsing and unavailable state
+
+private func testMediaRemoteController() {
+    print("\nT27 — MediaRemote command mapping, now-playing parsing and unavailable state (US-14)")
+    checkEqual("T27 play raw value is 0", MediaRemoteCommand.play.rawValue, 0)
+    checkEqual("T27 pause raw value is 1", MediaRemoteCommand.pause.rawValue, 1)
+    checkEqual("T27 togglePlayPause raw value is 2", MediaRemoteCommand.togglePlayPause.rawValue, 2)
+    checkEqual("T27 stop raw value is 3", MediaRemoteCommand.stop.rawValue, 3)
+    checkEqual("T27 nextTrack raw value is 4", MediaRemoteCommand.nextTrack.rawValue, 4)
+    checkEqual("T27 previousTrack raw value is 5", MediaRemoteCommand.previousTrack.rawValue, 5)
+    checkEqual("T27 MediaRemoteCommand exposes six commands", MediaRemoteCommand.allCases.count, 6)
+
+    checkEqual("T27 MPRIS Play maps to play", MediaRemoteCommand(mprisAction: "Play"), .play)
+    checkEqual("T27 lowercase pause maps to pause", MediaRemoteCommand(mprisAction: "pause"), .pause)
+    checkEqual("T27 MPRIS PlayPause maps to toggle", MediaRemoteCommand(mprisAction: "PlayPause"), .togglePlayPause)
+    checkEqual("T27 toggle alias maps to toggle", MediaRemoteCommand(mprisAction: "toggle"), .togglePlayPause)
+    checkEqual("T27 MPRIS Stop maps to stop", MediaRemoteCommand(mprisAction: "Stop"), .stop)
+    checkEqual("T27 MPRIS Next maps to next", MediaRemoteCommand(mprisAction: "Next"), .nextTrack)
+    checkEqual("T27 nexttrack alias maps to next", MediaRemoteCommand(mprisAction: "nextTrack"), .nextTrack)
+    checkEqual("T27 MPRIS Previous maps to previous", MediaRemoteCommand(mprisAction: "Previous"), .previousTrack)
+    checkEqual("T27 previousalias maps to previous", MediaRemoteCommand(mprisAction: " previous "), .previousTrack)
+    check("T27 unknown MPRIS action maps to nil", MediaRemoteCommand(mprisAction: "Frobnicate") == nil)
+    check("T27 empty MPRIS action maps to nil", MediaRemoteCommand(mprisAction: "   ") == nil)
+    checkEqual("T27 play canonical MPRIS action", MediaRemoteCommand.play.mprisAction, "Play")
+    checkEqual("T27 pause canonical MPRIS action", MediaRemoteCommand.pause.mprisAction, "Pause")
+    checkEqual("T27 toggle canonical MPRIS action", MediaRemoteCommand.togglePlayPause.mprisAction, "PlayPause")
+    checkEqual("T27 stop canonical MPRIS action", MediaRemoteCommand.stop.mprisAction, "Stop")
+    checkEqual("T27 next canonical MPRIS action", MediaRemoteCommand.nextTrack.mprisAction, "Next")
+    checkEqual("T27 previous canonical MPRIS action", MediaRemoteCommand.previousTrack.mprisAction, "Previous")
+
+    let fullRaw: [String: Any] = [
+        "kMRMediaRemoteNowPlayingInfoTitle": "Song",
+        "kMRMediaRemoteNowPlayingInfoArtist": "Artist",
+        "kMRMediaRemoteNowPlayingInfoAlbum": "Album",
+        "kMRMediaRemoteNowPlayingInfoDuration": 240.5,
+        "kMRMediaRemoteNowPlayingInfoElapsedTime": 61.25,
+        "kMRMediaRemoteNowPlayingInfoPlaybackRate": 1.0
+    ]
+    let full = MediaRemoteNowPlayingParser.parse(fullRaw)
+    checkEqual("T27 parsed title", full?.title, "Song")
+    checkEqual("T27 parsed artist", full?.artist, "Artist")
+    checkEqual("T27 parsed album", full?.album, "Album")
+    checkEqual("T27 parsed duration seconds", full?.durationSeconds, 240.5)
+    checkEqual("T27 parsed position seconds", full?.positionSeconds, 61.25)
+    checkEqual("T27 playback rate 1 is playing", full?.isPlaying, true)
+    checkEqual("T27 parsed info has metadata", full?.hasMetadata, true)
+    checkEqual("T27 parsed info is not empty", full?.isEmpty, false)
+
+    let pausedRaw: [String: Any] = [
+        "kMRMediaRemoteNowPlayingInfoTitle": "  Paused Song  ",
+        "kMRMediaRemoteNowPlayingInfoPlaybackRate": 0.0
+    ]
+    let paused = MediaRemoteNowPlayingParser.parse(pausedRaw)
+    checkEqual("T27 trimmed title", paused?.title, "Paused Song")
+    checkEqual("T27 playback rate 0 is paused", paused?.isPlaying, false)
+
+    let alternate = MediaRemoteNowPlayingParser.parse([
+        "title": "Alt",
+        "artist": "Singer",
+        "position": 12,
+        "duration": 60,
+        "playbackRate": 2
+    ])
+    checkEqual("T27 alternate title key", alternate?.title, "Alt")
+    checkEqual("T27 alternate artist key", alternate?.artist, "Singer")
+    checkEqual("T27 alternate position key", alternate?.positionSeconds, 12)
+    checkEqual("T27 alternate duration key", alternate?.durationSeconds, 60)
+    checkEqual("T27 positive playback rate 2 is playing", alternate?.isPlaying, true)
+
+    check(
+        "T27 empty now-playing dictionary is nil",
+        MediaRemoteNowPlayingParser.parse([:]) == nil
+    )
+    check(
+        "T27 unrecognized now-playing dictionary is nil",
+        MediaRemoteNowPlayingParser.parse(["artwork": "data"]) == nil
+    )
+    let rateOnly = MediaRemoteNowPlayingParser.parse([
+        "kMRMediaRemoteNowPlayingInfoPlaybackRate": 1.0
+    ])
+    check("T27 rate-only info still describes a player", rateOnly != nil)
+    checkEqual("T27 rate-only info has no metadata", rateOnly?.hasMetadata, false)
+    checkEqual("T27 rate-only info is playing", rateOnly?.isPlaying, true)
+
+    let malformed = MediaRemoteNowPlayingParser.parse([
+        "kMRMediaRemoteNowPlayingInfoTitle": 123,
+        "kMRMediaRemoteNowPlayingInfoArtist": true,
+        "kMRMediaRemoteNowPlayingInfoAlbum": NSNull(),
+        "kMRMediaRemoteNowPlayingInfoDuration": "not-a-number",
+        "kMRMediaRemoteNowPlayingInfoElapsedTime": -5,
+        "kMRMediaRemoteNowPlayingInfoPlaybackRate": 1.0
+    ])
+    check("T27 malformed metadata still returns info for playing state", malformed != nil)
+    check("T27 malformed title ignored", malformed?.title == nil)
+    check("T27 malformed artist ignored", malformed?.artist == nil)
+    check("T27 null album ignored", malformed?.album == nil)
+    check("T27 malformed duration ignored", malformed?.durationSeconds == nil)
+    check("T27 negative elapsed time ignored", malformed?.positionSeconds == nil)
+    checkEqual("T27 malformed metadata keeps playing state", malformed?.isPlaying, true)
+
+    let unavailable = MediaRemoteController(availability: .unavailable(reason: "missing framework"))
+    check("T27 unavailable controller reports unavailable", !unavailable.availability.isAvailable)
+    checkEqual("T27 unavailable controller reason", unavailable.availability.reason, "missing framework")
+    check("T27 unavailable controller send returns false", !unavailable.send(.play))
+    var fetchCalled = false
+    var fetchedInfo: MediaNowPlayingInfo?
+    unavailable.fetchNowPlaying { info in
+        fetchCalled = true
+        fetchedInfo = info
+    }
+    check("T27 unavailable fetch completes safely", fetchCalled)
+    check("T27 unavailable fetch returns nil", fetchedInfo == nil)
+    var unavailableRefreshCalls = 0
+    var unavailableRefreshInfo: MediaNowPlayingInfo?
+    unavailable.startPeriodicRefresh(interval: 0.1) { info in
+        unavailableRefreshCalls += 1
+        unavailableRefreshInfo = info
+    }
+    checkEqual("T27 unavailable periodic refresh reports nil once", unavailableRefreshCalls, 1)
+    check("T27 unavailable periodic refresh never invents a player", unavailableRefreshInfo == nil)
+    unavailable.stopPeriodicRefresh()
+    let defaultUnavailable = MediaRemoteController()
+    check("T27 default controller is explicitly unavailable", !defaultUnavailable.availability.isAvailable)
+
+    var sentCommands: [MediaRemoteCommand] = []
+    let backendInfo = MediaNowPlayingInfo(
+        title: "Backend Song",
+        artist: "Backend Artist",
+        album: "Backend Album",
+        positionSeconds: 5,
+        durationSeconds: 20,
+        isPlaying: true
+    )
+    let available = MediaRemoteController(
+        availability: .available,
+        send: { command in
+            sentCommands.append(command)
+            return true
+        },
+        fetch: { completion in
+            completion(backendInfo)
+        }
+    )
+    check("T27 available controller reports available", available.availability.isAvailable)
+    for command in MediaRemoteCommand.allCases {
+        check("T27 available send accepts \(command.mprisAction)", available.send(command))
+    }
+    checkEqual("T27 available send forwards every command in order", sentCommands, MediaRemoteCommand.allCases)
+    var availableFetched: MediaNowPlayingInfo?
+    available.fetchNowPlaying { info in availableFetched = info }
+    checkEqual("T27 available fetch returns backend info", availableFetched, backendInfo)
+    let failing = MediaRemoteController(
+        availability: .available,
+        send: { _ in false },
+        fetch: nil
+    )
+    check("T27 available send failure propagates false", !failing.send(.play))
+    var nilFetchCalled = false
+    failing.fetchNowPlaying { info in
+        nilFetchCalled = true
+        check("T27 fetch without handler reports nil", info == nil)
+    }
+    check("T27 fetch without handler still completes", nilFetchCalled)
+}
+
+// MARK: - T28 (US-14/US-15): MPRIS request/action/player state codec and remote state
+
+private func testMPRISCodecAndRemoteState() {
+    print("\nT28 — MPRIS request/action/player state codec and remote media state (US-14/US-15)")
+
+    let nowRequest = MPRISRequestParser.parse(["requestNowPlaying": true])
+    checkEqual("T28 requestNowPlaying parsed", nowRequest.requestNowPlaying, true)
+    checkEqual("T28 requestNowPlaying does not set player list", nowRequest.requestPlayerList, false)
+    checkEqual("T28 requestNowPlaying has no action", nowRequest.actionResult, .none)
+    check("T28 requestNowPlaying has no player", nowRequest.player == nil)
+
+    let listRequest = MPRISRequestParser.parse(["requestPlayerList": true])
+    checkEqual("T28 requestPlayerList parsed", listRequest.requestPlayerList, true)
+    checkEqual("T28 requestPlayerList does not set now playing", listRequest.requestNowPlaying, false)
+
+    let combined = MPRISRequestParser.parse([
+        "requestNowPlaying": 1,
+        "requestPlayerList": "true",
+        "player": "  spotify  ",
+        "action": "playpause"
+    ])
+    checkEqual("T28 numeric requestNowPlaying tolerated", combined.requestNowPlaying, true)
+    checkEqual("T28 string requestPlayerList tolerated", combined.requestPlayerList, true)
+    checkEqual("T28 player trimmed", combined.player, "spotify")
+    checkEqual("T28 PlayPause action parsed", combined.actionResult, .action(.togglePlayPause))
+    checkEqual("T28 action accessor returns command", combined.action, .togglePlayPause)
+    checkEqual("T28 action field presence reported", combined.hasActionField, true)
+
+    let allActions: [(String, MediaRemoteCommand)] = [
+        ("Play", .play),
+        ("Pause", .pause),
+        ("PlayPause", .togglePlayPause),
+        ("Stop", .stop),
+        ("Next", .nextTrack),
+        ("Previous", .previousTrack)
+    ]
+    for (raw, expected) in allActions {
+        checkEqual(
+            "T28 action \(raw) parsed",
+            MPRISRequestParser.parse(["action": raw]).actionResult,
+            .action(expected)
+        )
+    }
+
+    let unknownAction = MPRISRequestParser.parse(["action": "Frobnicate", "requestNowPlaying": true])
+    checkEqual("T28 unknown action reported", unknownAction.actionResult, .unknown("Frobnicate"))
+    check("T28 unknown action has no command", unknownAction.action == nil)
+    checkEqual("T28 unknown action does not hide request flag", unknownAction.requestNowPlaying, true)
+    check("T28 unknown action marks action field present", unknownAction.hasActionField)
+
+    let malformedAction = MPRISRequestParser.parse(["action": 42])
+    checkEqual("T28 non-string action is malformed", malformedAction.actionResult, .malformed)
+    check("T28 malformed action has no command", malformedAction.action == nil)
+    check("T28 malformed action marks action field present", malformedAction.hasActionField)
+    checkEqual("T28 null action is none", MPRISRequestParser.parse(["action": NSNull()]).actionResult, .none)
+    checkEqual("T28 empty action is none", MPRISRequestParser.parse(["action": "   "]).actionResult, .none)
+    let longUnknown = String(repeating: "x", count: 200)
+    if case .unknown(let stored) = MPRISRequestParser.parse(["action": longUnknown]).actionResult {
+        check("T28 unknown action is bounded", stored.count <= 64)
+    } else {
+        check("T28 long unknown action is reported as unknown", false)
+    }
+    checkEqual(
+        "T28 malformed request flag is ignored",
+        MPRISRequestParser.parse(["requestNowPlaying": "nope", "requestPlayerList": ["x"]]).requestNowPlaying,
+        false
+    )
+    checkEqual(
+        "T28 malformed player list flag is ignored",
+        MPRISRequestParser.parse(["requestPlayerList": ["x"]]).requestPlayerList,
+        false
+    )
+    check("T28 control characters in player are rejected", MPRISRequestParser.parse(["player": "bad\nname", "requestNowPlaying": true]).player == nil)
+    check("T28 numeric player is rejected", MPRISRequestParser.parse(["player": 5, "requestNowPlaying": true]).player == nil)
+    check("T28 oversized player is rejected", MPRISRequestParser.parse([
+        "player": String(repeating: "p", count: MPRISProtocol.maxPlayerNameLength + 1)
+    ]).player == nil)
+
+    let info = MediaNowPlayingInfo(
+        title: "Title",
+        artist: "Artist",
+        album: "Album",
+        positionSeconds: 12.345,
+        durationSeconds: 180.0,
+        isPlaying: true
+    )
+    let fullBody = MPRISStateCodec.encodeStateBody(
+        info: info,
+        players: [MPRISProtocol.macPlayerName],
+        includeNowPlaying: true,
+        includePlayerList: true
+    )
+    checkEqual("T28 state body carries active player", fullBody["player"] as? String, "apfelbindung")
+    checkEqual("T28 state body carries player list", fullBody["players"] as? [String], ["apfelbindung"])
+    checkEqual("T28 state body carries title", fullBody["title"] as? String, "Title")
+    checkEqual("T28 state body carries artist", fullBody["artist"] as? String, "Artist")
+    checkEqual("T28 state body carries album", fullBody["album"] as? String, "Album")
+    checkEqual("T28 state body carries isPlaying", fullBody["isPlaying"] as? Bool, true)
+    checkEqual("T28 state body encodes position in milliseconds", (fullBody["position"] as? Int64), 12345)
+    checkEqual("T28 state body encodes length in milliseconds", (fullBody["length"] as? Int64), 180000)
+    checkEqual("T28 state body advertises next capability", fullBody["canGoNext"] as? Bool, true)
+    checkEqual("T28 state body advertises previous capability", fullBody["canGoPrevious"] as? Bool, true)
+    checkEqual("T28 state body advertises pause capability", fullBody["canPause"] as? Bool, true)
+    checkEqual("T28 state body advertises play capability", fullBody["canPlay"] as? Bool, true)
+    checkEqual("T28 state body advertises stop capability", fullBody["canStop"] as? Bool, true)
+    checkEqual("T28 state body advertises seek capability", fullBody["canSeek"] as? Bool, true)
+
+    let emptyBody = MPRISStateCodec.encodeStateBody(
+        info: nil,
+        players: [],
+        includeNowPlaying: true,
+        includePlayerList: true
+    )
+    checkEqual("T28 empty state player is empty string", emptyBody["player"] as? String, "")
+    checkEqual("T28 empty state title is empty string", emptyBody["title"] as? String, "")
+    checkEqual("T28 empty state artist is empty string", emptyBody["artist"] as? String, "")
+    checkEqual("T28 empty state album is empty string", emptyBody["album"] as? String, "")
+    checkEqual("T28 empty state is not playing", emptyBody["isPlaying"] as? Bool, false)
+    checkEqual("T28 empty state position is zero", (emptyBody["position"] as? Int64), 0)
+    checkEqual("T28 empty state length is zero", (emptyBody["length"] as? Int64), 0)
+    checkEqual("T28 empty state player list is empty", emptyBody["players"] as? [String], [])
+    checkEqual("T28 empty state excludes next capability", emptyBody["canGoNext"] as? Bool, false)
+    checkEqual("T28 empty state excludes pause capability", emptyBody["canPause"] as? Bool, false)
+
+    let listOnly = MPRISStateCodec.encodeStateBody(
+        info: info,
+        players: ["apfelbindung"],
+        includeNowPlaying: false,
+        includePlayerList: true
+    )
+    check("T28 list-only response omits now-playing fields", listOnly["title"] == nil && listOnly["isPlaying"] == nil)
+    checkEqual("T28 list-only response carries players", listOnly["players"] as? [String], ["apfelbindung"])
+    let nowOnly = MPRISStateCodec.encodeStateBody(
+        info: nil,
+        players: [],
+        includeNowPlaying: true,
+        includePlayerList: false
+    )
+    check("T28 now-playing-only response omits players", nowOnly["players"] == nil)
+    checkEqual("T28 now-playing-only response is controlled", nowOnly["title"] as? String, "")
+
+    let parsedState = MPRISStateCodec.parsePlayerState([
+        "player": "spotify",
+        "title": "Song",
+        "artist": "Singer",
+        "album": "Disc",
+        "isPlaying": true,
+        "position": 1500,
+        "length": 240000
+    ])
+    checkEqual(
+        "T28 phone player state parsed",
+        parsedState,
+        MPRISPlayerState(
+            player: "spotify",
+            title: "Song",
+            artist: "Singer",
+            album: "Disc",
+            isPlaying: true,
+            positionMilliseconds: 1500,
+            lengthMilliseconds: 240000
+        )
+    )
+    let durationAlias = MPRISStateCodec.parsePlayerState(["title": "T", "duration": 9000])
+    checkEqual("T28 duration alias parsed as length", durationAlias?.lengthMilliseconds, 9000)
+    let partialState = MPRISStateCodec.parsePlayerState([
+        "player": 5,
+        "title": "Only Title",
+        "position": -10,
+        "length": "nope",
+        "isPlaying": "maybe"
+    ])
+    check("T28 malformed phone player state still parses valid field", partialState != nil)
+    check("T28 malformed phone player ignored", partialState?.player == nil)
+    checkEqual("T28 malformed phone title preserved", partialState?.title, "Only Title")
+    check("T28 negative phone position ignored", partialState?.positionMilliseconds == nil)
+    check("T28 string phone length ignored", partialState?.lengthMilliseconds == nil)
+    checkEqual("T28 unrecognized isPlaying defaults false", partialState?.isPlaying, false)
+    check("T28 empty body has no player state", MPRISStateCodec.parsePlayerState([:]) == nil)
+    check("T28 player list alone is not now-playing state", MPRISStateCodec.parsePlayerState(["players": ["spotify"]]) == nil)
+    check("T28 arbitrary keys are not now-playing state", MPRISStateCodec.parsePlayerState(["foo": "bar"]) == nil)
+
+    checkEqual(
+        "T28 player list parsed, deduplicated and sanitized",
+        MPRISStateCodec.parsePlayers(["players": ["spotify", "spotify", 5, "  vlc  ", "bad\nname"]]),
+        ["spotify", "vlc"]
+    )
+    checkEqual("T28 alternate playerList key parsed", MPRISStateCodec.parsePlayers(["playerList": ["a"]]), ["a"])
+    checkEqual("T28 empty player list is valid", MPRISStateCodec.parsePlayers(["players": []]), [])
+    check("T28 non-array player list is nil", MPRISStateCodec.parsePlayers(["players": "spotify"]) == nil)
+    check("T28 missing player list is nil", MPRISStateCodec.parsePlayers([:]) == nil)
+
+    let stateRequest = MPRISRequestCodec.encodeStateRequestBody()
+    checkEqual("T28 state request asks now playing", stateRequest["requestNowPlaying"] as? Bool, true)
+    checkEqual("T28 state request asks player list", stateRequest["requestPlayerList"] as? Bool, true)
+    check("T28 state request omits empty player", stateRequest["player"] == nil)
+    let stateRequestWithPlayer = MPRISRequestCodec.encodeStateRequestBody(player: "spotify")
+    checkEqual("T28 state request includes player", stateRequestWithPlayer["player"] as? String, "spotify")
+    let actionRequest = MPRISRequestCodec.encodeActionBody(action: .nextTrack, player: "spotify")
+    checkEqual("T28 action request carries action", actionRequest["action"] as? String, "Next")
+    checkEqual("T28 action request carries player", actionRequest["player"] as? String, "spotify")
+    checkEqual("T28 action request refreshes now playing", actionRequest["requestNowPlaying"] as? Bool, true)
+    let actionOnly = MPRISRequestCodec.encodeActionBody(action: .pause, player: nil, requestState: false)
+    checkEqual("T28 action-only request carries action", actionOnly["action"] as? String, "Pause")
+    check("T28 action-only request omits player", actionOnly["player"] == nil)
+    check("T28 action-only request omits refresh flag", actionOnly["requestNowPlaying"] == nil)
+
+    let t0 = Date(timeIntervalSince1970: 1_800_003_000)
+    var stateA = MPRISRemoteState()
+    check("T28 remote media state starts empty", stateA.isEmpty)
+    checkEqual("T28 remote media state starts unknown", stateA.availability, .unknown)
+    checkEqual("T28 remote media state starts without timestamp", stateA.lastUpdated, nil)
+    stateA.applyPlayerList(["spotify", "vlc"], at: t0)
+    checkEqual("T28 remote media player list stored", stateA.players, ["spotify", "vlc"])
+    checkEqual("T28 remote media list marks available", stateA.availability, .available)
+    checkEqual("T28 remote media list timestamp stored", stateA.lastUpdated, t0)
+    check("T28 remote media list is not empty", !stateA.isEmpty)
+    let playerState = MPRISPlayerState(
+        player: "spotify",
+        title: "Song",
+        artist: "Singer",
+        album: "Disc",
+        isPlaying: true,
+        positionMilliseconds: 1000,
+        lengthMilliseconds: 5000
+    )
+    stateA.applyNowPlaying(playerState, at: t0.addingTimeInterval(1))
+    checkEqual("T28 remote now playing stored", stateA.nowPlaying, playerState)
+    checkEqual("T28 remote now playing timestamp updated", stateA.lastUpdated, t0.addingTimeInterval(1))
+    stateA.applyPlayerList(["vlc"], at: t0.addingTimeInterval(2))
+    check("T28 removing active player clears stale now playing", stateA.nowPlaying == nil)
+    checkEqual("T28 remaining player list preserved", stateA.players, ["vlc"])
+    let newPlayerState = MPRISPlayerState(
+        player: "newplayer",
+        title: "New",
+        artist: nil,
+        album: nil,
+        isPlaying: false,
+        positionMilliseconds: nil,
+        lengthMilliseconds: nil
+    )
+    stateA.applyNowPlaying(newPlayerState, at: t0.addingTimeInterval(3))
+    checkEqual("T28 unknown active player added to list", stateA.players, ["vlc", "newplayer"])
+    stateA.applyPlayerList([], at: t0.addingTimeInterval(4))
+    check("T28 empty player list clears now playing", stateA.nowPlaying == nil)
+    checkEqual("T28 empty player list is available empty state", stateA.availability, .available)
+    stateA.markUnavailable("Device is not connected", at: t0.addingTimeInterval(5))
+    check("T28 unavailable media state clears players", stateA.players.isEmpty)
+    check("T28 unavailable media state clears now playing", stateA.nowPlaying == nil)
+    checkEqual("T28 unavailable media state is marked unavailable", stateA.availability, .unavailable("Device is not connected"))
+    checkEqual("T28 unavailable media state exposes error", stateA.errorDescription, "Device is not connected")
+    check("T28 unavailable media state reports unavailable", stateA.isUnavailable)
+    stateA.markRequested(at: t0.addingTimeInterval(6))
+    checkEqual("T28 new request clears stale unavailable state", stateA.availability, .unknown)
+    stateA.clear()
+    check("T28 cleared media state is empty", stateA.isEmpty)
+    checkEqual("T28 cleared media state returns unknown", stateA.availability, .unknown)
+    checkEqual("T28 cleared media state removes timestamp", stateA.lastUpdated, nil)
+
+    var stateB = MPRISRemoteState()
+    stateB.applyPlayerList(["phone-B"], at: t0)
+    stateB.applyNowPlaying(MPRISPlayerState(
+        player: "phone-B",
+        title: "B Song",
+        artist: nil,
+        album: nil,
+        isPlaying: true,
+        positionMilliseconds: nil,
+        lengthMilliseconds: nil
+    ), at: t0)
+    stateA.applyPlayerList(["phone-A"], at: t0)
+    checkEqual("T28 device A media players isolated", stateA.players, ["phone-A"])
+    checkEqual("T28 device B media players isolated", stateB.players, ["phone-B"])
+    checkEqual("T28 device B now playing isolated", stateB.nowPlaying?.title, "B Song")
+}
+
+// MARK: - T29 (US-16/US-17): CoreAudio clamping, systemvolume codec and remote volume state
+
+private func testCoreAudioAndSystemVolume() {
+    print("\nT29 — CoreAudio clamping, systemvolume sink codec and remote volume state (US-16/US-17)")
+    checkEqual("T29 clamp below zero", SystemVolumeMath.clampPercent(-10), 0)
+    checkEqual("T29 clamp at zero", SystemVolumeMath.clampPercent(0), 0)
+    checkEqual("T29 clamp inside range", SystemVolumeMath.clampPercent(42), 42)
+    checkEqual("T29 clamp at hundred", SystemVolumeMath.clampPercent(100), 100)
+    checkEqual("T29 clamp above hundred", SystemVolumeMath.clampPercent(150), 100)
+    checkEqual("T29 scalar from negative percent clamps to zero", SystemVolumeMath.scalar(fromPercent: -5), 0)
+    checkEqual("T29 scalar from percent 42", SystemVolumeMath.scalar(fromPercent: 42), 0.42)
+    checkEqual("T29 scalar from percent above range clamps", SystemVolumeMath.scalar(fromPercent: 250), 1)
+    checkEqual("T29 percent from scalar zero", SystemVolumeMath.percent(fromScalar: 0), 0)
+    checkEqual("T29 percent from scalar one", SystemVolumeMath.percent(fromScalar: 1), 100)
+    checkEqual("T29 percent from scalar rounds", SystemVolumeMath.percent(fromScalar: 0.426), 43)
+    checkEqual("T29 percent from scalar above range clamps", SystemVolumeMath.percent(fromScalar: 1.5), 100)
+    checkEqual("T29 percent from negative scalar clamps", SystemVolumeMath.percent(fromScalar: -0.2), 0)
+    checkEqual("T29 percent from NaN scalar is zero", SystemVolumeMath.percent(fromScalar: .nan), 0)
+    checkEqual("T29 percent from positive infinity clamps", SystemVolumeMath.percent(fromScalar: .infinity), 100)
+    checkEqual("T29 percent from negative infinity clamps", SystemVolumeMath.percent(fromScalar: -.infinity), 0)
+    checkEqual("T29 clamped scalar NaN", SystemVolumeMath.clampedScalar(.nan), 0)
+    checkEqual("T29 CoreAudio availability available", CoreAudioAvailability.available.isAvailable, true)
+    checkEqual("T29 CoreAudio availability unavailable", CoreAudioAvailability.unavailable(reason: "no device").isAvailable, false)
+    checkEqual("T29 CoreAudio availability reason", CoreAudioAvailability.unavailable(reason: "no device").reason, "no device")
+
+    let encodedSinkBody = SystemVolumePacketCodec.encodeStateBody([
+        SystemVolumeSink(name: "default", description: "Mac Audio Output", volume: 250, muted: false),
+        SystemVolumeSink(name: "plain", description: nil, volume: -5, muted: true)
+    ])
+    let encodedSinks = encodedSinkBody["sinks"] as? [[String: Any]]
+    checkEqual("T29 encoded sink count", encodedSinks?.count, 2)
+    checkEqual("T29 encoded sink name", encodedSinks?.first?["name"] as? String, "default")
+    checkEqual("T29 encoded sink description", encodedSinks?.first?["description"] as? String, "Mac Audio Output")
+    checkEqual("T29 encoded sink volume clamped high", encodedSinks?.first?["volume"] as? Int, 100)
+    checkEqual("T29 encoded sink muted", encodedSinks?.first?["muted"] as? Bool, false)
+    check("T29 encoded sink omits empty description", encodedSinks?.last?["description"] == nil)
+    checkEqual("T29 encoded sink volume clamped low", encodedSinks?.last?["volume"] as? Int, 0)
+    checkEqual("T29 encoded sink plain muted", encodedSinks?.last?["muted"] as? Bool, true)
+
+    let parsedSinks = SystemVolumePacketCodec.parseSinksBody([
+        "sinks": [
+            ["name": "speakers", "description": "Built-in", "volume": 42, "muted": false],
+            ["name": "headphones", "volume": "150", "muted": 1],
+            ["name": "quiet", "volume": -5, "muted": true],
+            ["name": "bad-volume", "volume": "loud"],
+            ["volume": 50],
+            "garbage",
+            ["name": "speakers", "volume": 10]
+        ]
+    ])
+    checkEqual(
+        "T29 parsed sink codec handles aliases, clamping, malformed and duplicates",
+        parsedSinks,
+        [
+            SystemVolumeSink(name: "speakers", description: "Built-in", volume: 42, muted: false),
+            SystemVolumeSink(name: "headphones", description: nil, volume: 100, muted: true),
+            SystemVolumeSink(name: "quiet", description: nil, volume: 0, muted: true)
+        ]
+    )
+    let parsedStreams = SystemVolumePacketCodec.parseSinksBody([
+        "streams": [
+            ["name": "media", "title": "Media", "volume": 60, "muted": false]
+        ]
+    ])
+    checkEqual(
+        "T29 streams alias parsed with title description",
+        parsedStreams,
+        [SystemVolumeSink(name: "media", description: "Media", volume: 60, muted: false)]
+    )
+    checkEqual("T29 empty sinks array is valid empty state", SystemVolumePacketCodec.parseSinksBody(["sinks": []]), [])
+    check("T29 missing sinks key is malformed", SystemVolumePacketCodec.parseSinksBody([:]) == nil)
+    check("T29 non-array sinks key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinks": "nope"]) == nil)
+    check("T29 null sinks key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinks": NSNull()]) == nil)
+
+    let stateRequest = SystemVolumePacketCodec.parseRequest(["request": true])
+    checkEqual("T29 state request parsed", stateRequest, SystemVolumeRequest(isRequest: true, name: nil, volume: nil, muted: nil))
+    checkEqual("T29 numeric state request parsed", SystemVolumePacketCodec.parseRequest(["request": 1])?.isRequest, true)
+    let clampedHighRequest = SystemVolumePacketCodec.parseRequest(["name": "default", "volume": 150])
+    checkEqual("T29 request volume clamped high", clampedHighRequest?.volume, 100)
+    let clampedLowRequest = SystemVolumePacketCodec.parseRequest(["name": " default ", "volume": -5.4])
+    checkEqual("T29 request name trimmed", clampedLowRequest?.name, "default")
+    checkEqual("T29 request fractional volume rounded and clamped", clampedLowRequest?.volume, 0)
+    let stringVolumeRequest = SystemVolumePacketCodec.parseRequest(["volume": "42.6"])
+    checkEqual("T29 request string volume rounded", stringVolumeRequest?.volume, 43)
+    let mutedRequest = SystemVolumePacketCodec.parseRequest(["muted": true])
+    checkEqual("T29 request mute change parsed", mutedRequest?.muted, true)
+    checkEqual("T29 request mute change has changes", mutedRequest?.hasChanges, true)
+    checkEqual("T29 numeric muted parsed", SystemVolumePacketCodec.parseRequest(["muted": 0])?.muted, false)
+    check("T29 empty request body ignored", SystemVolumePacketCodec.parseRequest([:]) == nil)
+    check("T29 unrecognized request body ignored", SystemVolumePacketCodec.parseRequest(["foo": "bar"]) == nil)
+    check("T29 false request flag alone ignored", SystemVolumePacketCodec.parseRequest(["request": false]) == nil)
+    check("T29 malformed request volume rejected", SystemVolumePacketCodec.parseRequest(["volume": "loud"]) == nil)
+    check("T29 malformed request muted rejected", SystemVolumePacketCodec.parseRequest(["muted": "maybe"]) == nil)
+    check("T29 malformed request flag ignored with no changes", SystemVolumePacketCodec.parseRequest(["request": "nope"]) == nil)
+    check("T29 non-string request name rejected", SystemVolumePacketCodec.parseRequest(["name": 5, "volume": 10]) == nil)
+    check("T29 empty request name rejected", SystemVolumePacketCodec.parseRequest(["name": "", "volume": 10]) == nil)
+    check("T29 control characters in request name rejected", SystemVolumePacketCodec.parseRequest(["name": "a\nb", "volume": 10]) == nil)
+
+    let encodedSet = SystemVolumePacketCodec.encodeSetBody(name: "stream-1", volume: 150, muted: nil)
+    checkEqual("T29 encoded set names stream", encodedSet?["name"] as? String, "stream-1")
+    checkEqual("T29 encoded set clamps volume", encodedSet?["volume"] as? Int, 100)
+    check("T29 encoded set omits nil muted", encodedSet?["muted"] == nil)
+    let encodedMute = SystemVolumePacketCodec.encodeSetBody(name: "stream-1", volume: nil, muted: true)
+    checkEqual("T29 encoded mute carries muted", encodedMute?["muted"] as? Bool, true)
+    check("T29 encoded mute omits nil volume", encodedMute?["volume"] == nil)
+    check("T29 encoded set without changes is nil", SystemVolumePacketCodec.encodeSetBody(name: "stream-1") == nil)
+    check("T29 encoded set without name is nil", SystemVolumePacketCodec.encodeSetBody(name: "", volume: 20) == nil)
+    check("T29 encoded set rejects control name", SystemVolumePacketCodec.encodeSetBody(name: "a\nb", volume: 20) == nil)
+    let encodedRequest = SystemVolumePacketCodec.encodeRequestStateBody()
+    checkEqual("T29 encoded state request flag", encodedRequest["request"] as? Bool, true)
+
+    let t0 = Date(timeIntervalSince1970: 1_800_004_000)
+    var remote = RemoteSystemVolumeState()
+    check("T29 remote volume starts empty", remote.isEmpty)
+    checkEqual("T29 remote volume starts unknown", remote.availability, .unknown)
+    checkEqual("T29 remote volume starts without timestamp", remote.lastUpdated, nil)
+    remote.apply(streams: [
+        SystemVolumeSink(name: "media", description: "Media", volume: 40, muted: false),
+        SystemVolumeSink(name: "alarm", description: nil, volume: -3, muted: true)
+    ], at: t0)
+    check("T29 remote volume is not empty", !remote.isEmpty)
+    checkEqual("T29 remote volume available", remote.availability, .available)
+    checkEqual("T29 remote volume timestamp", remote.lastUpdated, t0)
+    checkEqual("T29 remote volume clamps stored volumes", remote.streams.map { $0.volume }, [40, 0])
+    checkEqual("T29 remote volume stores names", remote.streams.map { $0.name }, ["media", "alarm"])
+    check("T29 local volume change clamps", remote.applyLocalChange(name: "media", volume: 180, muted: nil))
+    checkEqual("T29 local volume change result", remote.streams.first?.volume, 100)
+    check("T29 local mute change updates mute", remote.applyLocalChange(name: "alarm", volume: nil, muted: false))
+    checkEqual("T29 local mute change result", remote.streams.last?.muted, false)
+    check("T29 local change on unknown stream rejected", !remote.applyLocalChange(name: "missing", volume: 50, muted: nil))
+    check("T29 identical local change reports no change", !remote.applyLocalChange(name: "media", volume: 100, muted: nil))
+    remote.markUnavailable("Device is not connected", at: t0.addingTimeInterval(1))
+    check("T29 unavailable remote volume clears streams", remote.streams.isEmpty)
+    check("T29 unavailable remote volume is empty", remote.isEmpty)
+    checkEqual("T29 unavailable remote volume state", remote.availability, .unavailable("Device is not connected"))
+    checkEqual("T29 unavailable remote volume error", remote.errorDescription, "Device is not connected")
+    check("T29 unavailable remote volume reports unavailable", remote.isUnavailable)
+    checkEqual("T29 unavailable remote volume timestamp", remote.lastUpdated, t0.addingTimeInterval(1))
+    remote.clear()
+    check("T29 cleared remote volume is empty", remote.isEmpty)
+    checkEqual("T29 cleared remote volume unknown", remote.availability, .unknown)
+    checkEqual("T29 cleared remote volume timestamp", remote.lastUpdated, nil)
+    remote.apply(streams: [], at: t0)
+    check("T29 empty stream response is available empty state", remote.availability == .available && remote.isEmpty)
+
+    var remoteB = RemoteSystemVolumeState()
+    remoteB.apply(streams: [
+        SystemVolumeSink(name: "phone-B", description: nil, volume: 30, muted: false)
+    ], at: t0)
+    var remoteA = RemoteSystemVolumeState()
+    remoteA.apply(streams: [
+        SystemVolumeSink(name: "phone-A", description: nil, volume: 70, muted: true)
+    ], at: t0)
+    checkEqual("T29 device A remote streams isolated", remoteA.streams.map { $0.name }, ["phone-A"])
+    checkEqual("T29 device B remote streams isolated", remoteB.streams.map { $0.name }, ["phone-B"])
+    check("T29 unavailable state does not leak to device B", !remoteB.isUnavailable)
+}
+
+// MARK: - T30 (US-14): Telephony media reuse policy
+
+private func testTelephonyMediaPolicy() {
+    print("\nT30 — telephony media pause/resume policy with shared MediaRemote (US-14)")
+    let playingInfo = MediaNowPlayingInfo(
+        title: "Song",
+        artist: nil,
+        album: nil,
+        positionSeconds: 10,
+        durationSeconds: 100,
+        isPlaying: true
+    )
+    let pausedInfo = MediaNowPlayingInfo(
+        title: "Song",
+        artist: nil,
+        album: nil,
+        positionSeconds: 10,
+        durationSeconds: 100,
+        isPlaying: false
+    )
+    checkEqual(
+        "T30 playing media app pauses even if CoreAudio is active",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: true, nowPlayingInfo: playingInfo, audioOutputActive: true),
+        .pausePlayback
+    )
+    checkEqual(
+        "T30 playing media app pauses when CoreAudio is inactive",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: true, nowPlayingInfo: playingInfo, audioOutputActive: false),
+        .pausePlayback
+    )
+    checkEqual(
+        "T30 paused media app is not paused even if CoreAudio is active",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: true, nowPlayingInfo: pausedInfo, audioOutputActive: true),
+        .ignore
+    )
+    checkEqual(
+        "T30 no MediaRemote player falls back to active CoreAudio",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: true, nowPlayingInfo: nil, audioOutputActive: true),
+        .pausePlayback
+    )
+    checkEqual(
+        "T30 no MediaRemote player and silent CoreAudio ignores pause",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: true, nowPlayingInfo: nil, audioOutputActive: false),
+        .ignore
+    )
+    checkEqual(
+        "T30 unavailable MediaRemote records active fallback without pausing",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: false, nowPlayingInfo: playingInfo, audioOutputActive: true),
+        .mediaRemoteUnavailable(audioActive: true)
+    )
+    checkEqual(
+        "T30 unavailable MediaRemote records silent fallback",
+        TelephonyMediaPolicy.pausePlan(mediaRemoteAvailable: false, nowPlayingInfo: nil, audioOutputActive: false),
+        .mediaRemoteUnavailable(audioActive: false)
+    )
+    checkEqual(
+        "T30 resume only when our pause held after media was playing",
+        TelephonyMediaPolicy.resumePlan(mediaPausedByUs: true, wasPlayingMedia: true, mediaRemoteAvailable: true, audioOutputActive: false),
+        .resumePlayback
+    )
+    checkEqual(
+        "T30 resume skipped when audio is already active again",
+        TelephonyMediaPolicy.resumePlan(mediaPausedByUs: true, wasPlayingMedia: true, mediaRemoteAvailable: true, audioOutputActive: true),
+        .ignore
+    )
+    checkEqual(
+        "T30 resume skipped when we did not pause media",
+        TelephonyMediaPolicy.resumePlan(mediaPausedByUs: false, wasPlayingMedia: true, mediaRemoteAvailable: true, audioOutputActive: false),
+        .ignore
+    )
+    checkEqual(
+        "T30 resume skipped when no media was playing",
+        TelephonyMediaPolicy.resumePlan(mediaPausedByUs: true, wasPlayingMedia: false, mediaRemoteAvailable: true, audioOutputActive: false),
+        .ignore
+    )
+    checkEqual(
+        "T30 resume skipped when MediaRemote is unavailable",
+        TelephonyMediaPolicy.resumePlan(mediaPausedByUs: true, wasPlayingMedia: true, mediaRemoteAvailable: false, audioOutputActive: false),
+        .ignore
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -3394,6 +4132,10 @@ testScreensaverAssertionState()
 testRunCommandStoreValidationAndPersistence()
 testRunCommandProtocolPolicyAndConfirmation()
 testRunCommandExecution()
+testMediaRemoteController()
+testMPRISCodecAndRemoteState()
+testCoreAudioAndSystemVolume()
+testTelephonyMediaPolicy()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

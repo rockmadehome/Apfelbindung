@@ -17,8 +17,15 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Core/SystemState.swift" \
   "$ROOT/Apfelbindung/Core/LockScreenController.swift" \
   "$ROOT/Apfelbindung/Core/RunCommandStore.swift" \
+  "$ROOT/Apfelbindung/Core/MediaRemoteController.swift" \
+  "$ROOT/Apfelbindung/Core/CoreAudioController.swift" \
   "$ROOT/Apfelbindung/Plugins/ConnectivityReportPlugin.swift" \
   "$ROOT/Apfelbindung/Plugins/RunCommandPlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/MediaControlPlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/MediaRemotePlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/SystemVolumePlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/RemoteSystemVolumePlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/TelephonyPlugin.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 
 "$ROOT/.build/logic-tests"

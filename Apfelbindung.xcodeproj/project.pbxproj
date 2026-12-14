@@ -48,6 +48,12 @@
 		A1000000000000000000004C /* ScreensaverInhibitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004C /* ScreensaverInhibitPlugin.swift */; };
 		A1000000000000000000004D /* RunCommandStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004D /* RunCommandStore.swift */; };
 		A1000000000000000000004E /* RunCommandPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004E /* RunCommandPlugin.swift */; };
+		A10000000000000000000060 /* MediaRemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000060 /* MediaRemoteController.swift */; };
+		A10000000000000000000061 /* CoreAudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000061 /* CoreAudioController.swift */; };
+		A10000000000000000000062 /* MediaControlPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000062 /* MediaControlPlugin.swift */; };
+		A10000000000000000000063 /* MediaRemotePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000063 /* MediaRemotePlugin.swift */; };
+		A10000000000000000000064 /* SystemVolumePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000064 /* SystemVolumePlugin.swift */; };
+		A10000000000000000000065 /* RemoteSystemVolumePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000065 /* RemoteSystemVolumePlugin.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -105,6 +111,12 @@
 		B1000000000000000000004C /* ScreensaverInhibitPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreensaverInhibitPlugin.swift; sourceTree = "<group>"; };
 		B1000000000000000000004D /* RunCommandStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCommandStore.swift; sourceTree = "<group>"; };
 		B1000000000000000000004E /* RunCommandPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCommandPlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000060 /* MediaRemoteController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRemoteController.swift; sourceTree = "<group>"; };
+		B10000000000000000000061 /* CoreAudioController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreAudioController.swift; sourceTree = "<group>"; };
+		B10000000000000000000062 /* MediaControlPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaControlPlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000063 /* MediaRemotePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaRemotePlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000064 /* SystemVolumePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemVolumePlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000065 /* RemoteSystemVolumePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteSystemVolumePlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -182,6 +194,8 @@
 				B10000000000000000000031 /* LockScreenController.swift */,
 				B10000000000000000000032 /* SystemState.swift */,
 				B1000000000000000000004D /* RunCommandStore.swift */,
+				B10000000000000000000060 /* MediaRemoteController.swift */,
+				B10000000000000000000061 /* CoreAudioController.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -223,6 +237,10 @@
 				B1000000000000000000004B /* ConnectivityReportPlugin.swift */,
 				B1000000000000000000004C /* ScreensaverInhibitPlugin.swift */,
 				B1000000000000000000004E /* RunCommandPlugin.swift */,
+				B10000000000000000000062 /* MediaControlPlugin.swift */,
+				B10000000000000000000063 /* MediaRemotePlugin.swift */,
+				B10000000000000000000064 /* SystemVolumePlugin.swift */,
+				B10000000000000000000065 /* RemoteSystemVolumePlugin.swift */,
 			);
 			path = Plugins;
 			sourceTree = "<group>";
@@ -343,6 +361,12 @@
 				A1000000000000000000004C /* ScreensaverInhibitPlugin.swift in Sources */,
 				A1000000000000000000004D /* RunCommandStore.swift in Sources */,
 				A1000000000000000000004E /* RunCommandPlugin.swift in Sources */,
+				A10000000000000000000060 /* MediaRemoteController.swift in Sources */,
+				A10000000000000000000061 /* CoreAudioController.swift in Sources */,
+				A10000000000000000000062 /* MediaControlPlugin.swift in Sources */,
+				A10000000000000000000063 /* MediaRemotePlugin.swift in Sources */,
+				A10000000000000000000064 /* SystemVolumePlugin.swift in Sources */,
+				A10000000000000000000065 /* RemoteSystemVolumePlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

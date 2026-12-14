@@ -183,6 +183,49 @@ enum PluginManifests {
             defaultEnabled: true
         ),
         PluginManifest(
+            id: "mpriscontrol",
+            displayName: "Media Control",
+            description: "Control Mac media playback from paired devices",
+            iconName: "play.circle.fill",
+            incomingCapabilities: ["kdeconnect.mpris.request"],
+            outgoingCapabilities: ["kdeconnect.mpris"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "mprisremote",
+            displayName: "Media Remote",
+            description: "Show and control your phone's media player",
+            iconName: "music.note.list",
+            incomingCapabilities: ["kdeconnect.mpris"],
+            outgoingCapabilities: ["kdeconnect.mpris.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "systemvolume",
+            displayName: "System Volume",
+            description: "Control Mac system volume and phone streams",
+            iconName: "speaker.wave.2.fill",
+            incomingCapabilities: [
+                "kdeconnect.systemvolume.request",
+                "kdeconnect.systemvolume"
+            ],
+            outgoingCapabilities: [
+                "kdeconnect.systemvolume",
+                "kdeconnect.systemvolume.request"
+            ],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "remotesystemvolume",
+            displayName: "Remote System Volume",
+            description: "Show and adjust phone volume from the Mac",
+            iconName: "slider.horizontal.3",
+            incomingCapabilities: [],
+            outgoingCapabilities: [],
+            reactive: true,
+            defaultEnabled: true
+        ),
+        PluginManifest(
             id: "screensaver-inhibit",
             displayName: "Screensaver Inhibit",
             description: "Keep the display awake during remote input",

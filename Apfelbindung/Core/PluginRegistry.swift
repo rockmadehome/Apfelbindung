@@ -95,6 +95,20 @@ final class PluginRegistry {
         PluginDescriptor(manifest: manifest(for: "runcommand")) { device in
             RunCommandPlugin(device: device)
         },
+        PluginDescriptor(manifest: manifest(for: "mpriscontrol")) { device in
+            MediaControlPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "mprisremote")) { device in
+            MediaRemotePlugin(device: device)
+        },
+        // Order matters: systemvolume is the single packet handler and must be
+        // constructed before the capability-less remotesystemvolume facade.
+        PluginDescriptor(manifest: manifest(for: "systemvolume")) { device in
+            SystemVolumePlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "remotesystemvolume")) { device in
+            RemoteSystemVolumePlugin(device: device)
+        },
         PluginDescriptor(manifest: manifest(for: "screensaver-inhibit")) { device in
             ScreensaverInhibitPlugin(device: device)
         }
