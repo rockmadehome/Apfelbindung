@@ -79,6 +79,9 @@ final class PluginRegistry {
         },
         PluginDescriptor(manifest: manifest(for: "sms")) { device in
             SMSPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "contacts")) { device in
+            ContactsPlugin(device: device)
         }
     ]
 

@@ -68,6 +68,9 @@ class DeviceManager: ObservableObject {
         // Load paired devices BEFORE broadcasting, so Tailscale pre-assign can find them
         loadPairedDevices()
 
+        // Cache contacts when access already exists; never prompts at startup.
+        ContactsService.shared.start()
+
         // Broadcast identity periodically
         broadcastIdentity()
         startBroadcastTimer()

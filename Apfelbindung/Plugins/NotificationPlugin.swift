@@ -17,12 +17,69 @@ class NotificationPlugin: PluginProtocol {
         return cache
     }()
     private var pendingImages = Set<String>()
+    private var contactsObserver: UUID?
+    private var originalTitles: [NotificationItem.ID: String] = [:]
 
     init(device: Device) {
         self.device = device
     }
 
     func canHandle(type: String) -> Bool { type == "kdeconnect.notification" }
+
+    func start() {
+        guard contactsObserver == nil else { return }
+        contactsObserver = ContactsService.shared.addObserver { [weak self] in
+            self?.refreshContactTitles()
+        }
+        refreshContactTitles()
+    }
+
+    func stop() {
+        unregisterContactsObserver()
+    }
+
+    func onDisconnect() {
+        unregisterContactsObserver()
+    }
+
+    private func unregisterContactsObserver() {
+        if let token = contactsObserver {
+            ContactsService.shared.removeObserver(token)
+            contactsObserver = nil
+        }
+    }
+
+    private func refreshContactTitles() {
+        let store = NotificationStore.shared
+        var liveIDs = Set<NotificationItem.ID>()
+        for item in store.notifications where item.id.deviceId == device.id {
+            liveIDs.insert(item.id)
+            let original = originalTitles[item.id] ?? item.title
+            let resolved = ContactTitleEnrichment.enrichedTitle(original) { number in
+                ContactsService.shared.displayName(forPhoneNumber: number)
+            }
+            guard resolved != item.title else { continue }
+            let content = NotificationItem.Content(
+                appName: item.content.appName,
+                title: resolved,
+                text: item.content.text,
+                ticker: item.content.ticker,
+                packageName: item.content.packageName,
+                replyId: item.content.replyId,
+                actions: item.content.actions,
+                isClearable: item.content.isClearable,
+                imageKey: item.content.imageKey
+            )
+            store.upsert(NotificationItem(
+                id: item.id,
+                content: content,
+                timestamp: item.timestamp,
+                silent: item.silent,
+                imageData: item.imageData
+            ))
+        }
+        originalTitles = originalTitles.filter { liveIDs.contains($0.key) }
+    }
 
     func requestNotifications() {
         guard device.connectionState == .paired else { return }
@@ -40,7 +97,17 @@ class NotificationPlugin: PluginProtocol {
         let parts = notificationId.split(separator: "|", omittingEmptySubsequences: false)
         let packageName = packet.body["packageName"]?.value as? String
             ?? (parts.count >= 2 && !parts[1].isEmpty ? String(parts[1]) : "app:\(appName)")
-        let title = packet.body["title"]?.value as? String ?? ""
+        let rawTitle = packet.body["title"]?.value as? String ?? ""
+        let title: String
+        if isCancel {
+            originalTitles.removeValue(forKey: id)
+            title = rawTitle
+        } else {
+            originalTitles[id] = rawTitle
+            title = ContactTitleEnrichment.enrichedTitle(rawTitle) { number in
+                ContactsService.shared.displayName(forPhoneNumber: number)
+            }
+        }
         let text = packet.body["text"]?.value as? String ?? ""
         let store = NotificationStore.shared
 
@@ -49,8 +116,14 @@ class NotificationPlugin: PluginProtocol {
 
         // Telephony is a separate plugin; its call state is not a mirrored notification.
         if handleCall(packageName: packageName, id: notificationId, appName: appName,
-                      title: title, text: text, isCancel: isCancel) || isCancel { return }
-        guard Config.shared.receivesNotifications(from: packageName, for: device.id) else { return }
+                      title: title, text: text, isCancel: isCancel) || isCancel {
+            if !isCancel { originalTitles.removeValue(forKey: id) }
+            return
+        }
+        guard Config.shared.receivesNotifications(from: packageName, for: device.id) else {
+            originalTitles.removeValue(forKey: id)
+            return
+        }
 
         let size = packet.payloadSize ?? 0
         let rawPort = packet.payloadTransferInfo?["port"]?.value

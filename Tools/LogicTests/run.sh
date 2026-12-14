@@ -12,6 +12,7 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Core/PluginManifest.swift" \
   "$ROOT/Apfelbindung/Core/PairingPolicy.swift" \
   "$ROOT/Apfelbindung/Core/PayloadTransfer.swift" \
+  "$ROOT/Apfelbindung/Core/ContactsService.swift" \
   "$ROOT/Apfelbindung/Core/SMSStore.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 

@@ -351,7 +351,7 @@ private func testPluginManifests() {
     let manifests = PluginManifests.all
     let expectedIds: Set<String> = [
         "ping", "battery", "notification", "telephony",
-        "clipboard", "findmyphone", "share", "sms"
+        "clipboard", "findmyphone", "share", "sms", "contacts"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -373,6 +373,8 @@ private func testPluginManifests() {
         "kdeconnect.share.request",
         "kdeconnect.sms.messages",
         "kdeconnect.sms.attachment_file",
+        "kdeconnect.contacts.request_all_uids_timestamps",
+        "kdeconnect.contacts.request_vcards_by_uid",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -391,6 +393,8 @@ private func testPluginManifests() {
         "kdeconnect.sms.request_conversations",
         "kdeconnect.sms.request_conversation",
         "kdeconnect.sms.request_attachment",
+        "kdeconnect.contacts.response_uids_timestamps",
+        "kdeconnect.contacts.response_vcards",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -439,10 +443,29 @@ private func testPluginManifests() {
     )
 
     let expectedDefaults: Set<String> = [
-        "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share"
+        "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
+        "contacts"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
+    let contactsManifest = manifests.first { $0.id == "contacts" }
+    checkEqual("T7 contacts is default enabled", contactsManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 contacts declares only request capabilities incoming",
+        contactsManifest?.incomingCapabilities,
+        [
+            "kdeconnect.contacts.request_all_uids_timestamps",
+            "kdeconnect.contacts.request_vcards_by_uid"
+        ]
+    )
+    checkEqual(
+        "T7 contacts declares only response capabilities outgoing",
+        contactsManifest?.outgoingCapabilities,
+        [
+            "kdeconnect.contacts.response_uids_timestamps",
+            "kdeconnect.contacts.response_vcards"
+        ]
+    )
 
     for manifest in manifests {
         check(
@@ -1770,6 +1793,547 @@ private func testSMSIsolationPersistenceAndLegacyCache() {
     )
 }
 
+// MARK: - T17 (US-10/US-11): phone normalization and safe matching
+
+private func testContactsPhoneMatching() {
+    print("\nT17 — contacts phone normalization and safe matching (US-11)")
+    checkEqual(
+        "T17 normalize strips spaces/dashes/parens with plus",
+        ContactsPhoneNumber.normalize("+1 (555) 123-4567"),
+        "15551234567"
+    )
+    checkEqual(
+        "T17 normalize strips dots and slashes",
+        ContactsPhoneNumber.normalize("555.123/4567"),
+        "5551234567"
+    )
+    checkEqual(
+        "T17 normalize handles 00 international prefix",
+        ContactsPhoneNumber.normalize("00 34 612-34-56-78"),
+        "34612345678"
+    )
+    checkEqual(
+        "T17 normalize handles unicode whitespace and dashes",
+        ContactsPhoneNumber.normalize("+34\u{00A0}612\u{2013}345\u{2014}678"),
+        "34612345678"
+    )
+    checkEqual("T17 normalize rejects letters", ContactsPhoneNumber.normalize("Call 555-1234"), nil)
+    checkEqual("T17 normalize rejects internal plus", ContactsPhoneNumber.normalize("+1 +555"), nil)
+    checkEqual("T17 normalize rejects empty input", ContactsPhoneNumber.normalize("  "), nil)
+    check("T17 formatted international is phone-like", ContactsPhoneNumber.isPhoneNumberLike("+1 (555) 123-4567"))
+    check("T17 national number is phone-like", ContactsPhoneNumber.isPhoneNumberLike("612345678"))
+    check("T17 word is not phone-like", !ContactsPhoneNumber.isPhoneNumberLike("Alice"))
+    check("T17 text with digits is not phone-like", !ContactsPhoneNumber.isPhoneNumberLike("Order 1234567"))
+    check("T17 too short is not phone-like", !ContactsPhoneNumber.isPhoneNumberLike("12345"))
+    check("T17 too long is not phone-like", !ContactsPhoneNumber.isPhoneNumberLike("1234567890123456789"))
+
+    check("T17 safe suffix matches country-code prefix", ContactsPhoneNumber.safeSuffixMatch("34612345678", "612345678"))
+    check("T17 safe suffix rejects too-short suffix", !ContactsPhoneNumber.safeSuffixMatch("3461234567", "123456"))
+    check("T17 safe suffix rejects large length gap", !ContactsPhoneNumber.safeSuffixMatch("999999612345678", "612345678"))
+    check("T17 safe suffix rejects leading-zero shorter number", !ContactsPhoneNumber.safeSuffixMatch("34612345678", "0612345678"))
+
+    let index = ContactsPhoneIndex(contacts: [
+        ("Alice", ["+34 612 345 678"]),
+        ("Bob", ["+1 (555) 123-4567"]),
+        ("Trunk", ["0612345699"])
+    ])
+    checkEqual("T17 exact international match", index.displayName(for: "+34 612 345 678"), "Alice")
+    checkEqual("T17 national number matches via suffix", index.displayName(for: "612345678"), "Alice")
+    checkEqual("T17 national with trunk zero matches international", index.displayName(for: "0612345678"), "Alice")
+    checkEqual("T17 US number matches E.164 contact", index.displayName(for: "555-123-4567"), "Bob")
+    checkEqual("T17 trunk-zero contact matches international query", index.displayName(for: "+34 612 345 699"), "Trunk")
+    checkEqual("T17 unknown number has no name", index.displayName(for: "9991234567"), nil)
+    checkEqual("T17 short number is not suffix matched", index.displayName(for: "12345"), nil)
+    checkEqual("T17 non-phone text has no name", index.displayName(for: "Alice"), nil)
+
+    let ambiguous = ContactsPhoneIndex(contacts: [
+        ("Ana", ["+34 612 345 678"]),
+        ("Ben", ["+1 612 345 678"])
+    ])
+    checkEqual("T17 ambiguous suffix returns no name", ambiguous.displayName(for: "612345678"), nil)
+    checkEqual("T17 exact match still resolves despite ambiguity", ambiguous.displayName(for: "+34 612 345 678"), "Ana")
+
+    let duplicateNames = ContactsPhoneIndex(contacts: [
+        ("Mom", ["+1 555 123 4567"]),
+        ("Mom", ["5551234567"])
+    ])
+    checkEqual("T17 duplicate same-name contacts resolve", duplicateNames.displayName(for: "5551234567"), "Mom")
+    let conflictingExact = ContactsPhoneIndex(contacts: [
+        ("Mom", ["+1 555 123 4567"]),
+        ("Work", ["1 (555) 123-4567"])
+    ])
+    checkEqual("T17 conflicting exact names return no name", conflictingExact.displayName(for: "5551234567"), nil)
+}
+
+// MARK: - T18 (US-10): snapshot timestamps, vCard codec tolerant shapes
+
+private func testContactsSnapshotAndCodec() {
+    print("\nT18 — contacts snapshot timestamps and vCard packet codec (US-10)")
+    let vcardAlice = "BEGIN:VCARD\nVERSION:3.0\nFN:Alice\nTEL:+34612345678\nEND:VCARD"
+    let vcardAliceChanged = "BEGIN:VCARD\nVERSION:3.0\nFN:Alice Smith\nTEL:+34612345678\nEND:VCARD"
+    let vcardBob = "BEGIN:VCARD\nVERSION:3.0\nFN:Bob\nTEL:+15550109999\nEND:VCARD"
+    let rawAlice = ContactsRawContact(
+        uid: "uid-a",
+        vcard: vcardAlice,
+        displayName: "Alice",
+        phoneNumbers: ["+34 612 345 678"]
+    )
+
+    let first = ContactsSnapshotBuilder.build(contacts: [rawAlice], nowMillis: 1_000_000)
+    checkEqual("T18 first snapshot has one entry", first.entries.count, 1)
+    checkEqual("T18 first timestamp uses now", first.timestampsByUID["uid-a"], 1_000_000)
+    checkEqual("T18 snapshot vcard stored", first.vcardsByUID["uid-a"], vcardAlice)
+    checkEqual("T18 snapshot index resolves contact name", first.displayName(forPhoneNumber: "612345678"), "Alice")
+    let aliceHash = ContactsSnapshotBuilder.contentHash(for: vcardAlice)
+    checkEqual("T18 snapshot stores content hash", first.entries.first?.contentHash, aliceHash)
+    check(
+        "T18 content hash changes with content",
+        ContactsSnapshotBuilder.contentHash(for: vcardAliceChanged) != aliceHash
+    )
+
+    let unchanged = ContactsSnapshotBuilder.build(
+        contacts: [rawAlice],
+        previous: ContactsSnapshotBuilder.previousRecords(from: first),
+        nowMillis: 5_000_000
+    )
+    checkEqual("T18 unchanged contact keeps timestamp", unchanged.timestampsByUID["uid-a"], 1_000_000)
+    checkEqual("T18 unchanged snapshot data stable", unchanged.entries, first.entries)
+
+    let changedRaw = ContactsRawContact(
+        uid: "uid-a",
+        vcard: vcardAliceChanged,
+        displayName: "Alice Smith",
+        phoneNumbers: ["+34 612 345 678"]
+    )
+    let changed = ContactsSnapshotBuilder.build(
+        contacts: [changedRaw],
+        previous: ContactsSnapshotBuilder.previousRecords(from: unchanged),
+        nowMillis: 5_000_000
+    )
+    checkEqual("T18 changed contact gets new timestamp", changed.timestampsByUID["uid-a"], 5_000_000)
+    check(
+        "T18 changed timestamp differs from previous",
+        changed.timestampsByUID["uid-a"] != unchanged.timestampsByUID["uid-a"]
+    )
+    checkEqual("T18 changed snapshot stores new vcard", changed.vcardsByUID["uid-a"], vcardAliceChanged)
+    checkEqual("T18 changed snapshot updates display name", changed.displayName(forPhoneNumber: "+34612345678"), "Alice Smith")
+
+    let monotonic = ContactsSnapshotBuilder.build(
+        contacts: [ContactsRawContact(
+            uid: "uid-a",
+            vcard: "BEGIN:VCARD\nVERSION:3.0\nFN:Alice Again\nEND:VCARD",
+            displayName: "Alice Again"
+        )],
+        previous: ContactsSnapshotBuilder.previousRecords(from: changed),
+        nowMillis: 1_000_000
+    )
+    checkEqual(
+        "T18 changed timestamp stays monotonic when clock goes backwards",
+        monotonic.timestampsByUID["uid-a"],
+        5_000_001
+    )
+
+    let multiple = ContactsSnapshotBuilder.build(contacts: [
+        ContactsRawContact(uid: "uid-b", vcard: vcardBob, displayName: "Bob", phoneNumbers: ["+15550109999"]),
+        rawAlice,
+        ContactsRawContact(uid: "uid-a", vcard: vcardBob, displayName: "Duplicate", phoneNumbers: []),
+        ContactsRawContact(uid: "", vcard: vcardBob, displayName: "Empty UID"),
+        ContactsRawContact(uid: "uid-empty", vcard: "", displayName: "Empty vCard")
+    ], nowMillis: 2_000)
+    checkEqual("T18 snapshot dedupes and skips invalid contacts", multiple.entries.map { $0.uid }, ["uid-a", "uid-b"])
+    checkEqual("T18 duplicate UID keeps first entry", multiple.displayName(forPhoneNumber: "612345678"), "Alice")
+    checkEqual("T18 uid timestamps projection", multiple.uidTimestamps(), [
+        ContactsUIDTimestamp(uid: "uid-a", timestamp: 2_000),
+        ContactsUIDTimestamp(uid: "uid-b", timestamp: 2_000)
+    ])
+    checkEqual("T18 vCard entries filtered by requested UID", multiple.vCardEntries(forUIDs: ["uid-b", "missing"]), [
+        ContactsVCardEntry(uid: "uid-b", vcard: vcardBob)
+    ])
+
+    // Response building uses canonical upstream shape: `uids` + flat uid keys.
+    let timestampBody = ContactsPacketCodec.responseUIDsTimestampsBody(entries: [
+        ContactsUIDTimestamp(uid: "c2", timestamp: 200),
+        ContactsUIDTimestamp(uid: "c1", timestamp: 100),
+        ContactsUIDTimestamp(uid: "c1", timestamp: 150)
+    ])
+    checkEqual("T18 response timestamp uids sorted", timestampBody["uids"] as? [String], ["c1", "c2"])
+    checkEqual("T18 response timestamp body flattens uid", timestampBody["c1"] as? Int64, 150)
+    checkEqual(
+        "T18 response timestamp body roundtrip",
+        ContactsPacketCodec.parseUIDTimestamps(body: timestampBody),
+        [
+            ContactsUIDTimestamp(uid: "c1", timestamp: 150),
+            ContactsUIDTimestamp(uid: "c2", timestamp: 200)
+        ]
+    )
+
+    let nestedTimestampBody = ContactsPacketCodec.responseUIDsTimestampsBody(
+        entries: [ContactsUIDTimestamp(uid: "c1", timestamp: 100)],
+        nested: true
+    )
+    check(
+        "T18 nested timestamp body uses timestamps map",
+        nestedTimestampBody["timestamps"] is [String: Int64]
+    )
+    checkEqual(
+        "T18 nested timestamp body roundtrip",
+        ContactsPacketCodec.parseUIDTimestamps(body: nestedTimestampBody),
+        [ContactsUIDTimestamp(uid: "c1", timestamp: 100)]
+    )
+
+    let flatTimestamps: [String: Any] = [
+        "uids": ["c1", "c2"],
+        "c1": 1608700784336,
+        "c2": "1608700782848"
+    ]
+    checkEqual("T18 parse upstream flat timestamps", ContactsPacketCodec.parseUIDTimestamps(body: flatTimestamps), [
+        ContactsUIDTimestamp(uid: "c1", timestamp: 1608700784336),
+        ContactsUIDTimestamp(uid: "c2", timestamp: 1608700782848)
+    ])
+    let nestedTimestamps: [String: Any] = [
+        "uids": [1, 2],
+        "timestamps": ["1": "300", "2": 400]
+    ]
+    checkEqual("T18 parse nested timestamps map with numeric uids", ContactsPacketCodec.parseUIDTimestamps(body: nestedTimestamps), [
+        ContactsUIDTimestamp(uid: "1", timestamp: 300),
+        ContactsUIDTimestamp(uid: "2", timestamp: 400)
+    ])
+    let mappedUIDs: [String: Any] = ["uids": ["u1": "500", "u2": 600]]
+    checkEqual("T18 parse map-shaped uids/timestamps", ContactsPacketCodec.parseUIDTimestamps(body: mappedUIDs), [
+        ContactsUIDTimestamp(uid: "u1", timestamp: 500),
+        ContactsUIDTimestamp(uid: "u2", timestamp: 600)
+    ])
+    let alignedTimestamps: [String: Any] = ["uids": ["a", "b"], "timestamps": [700, "800"]]
+    checkEqual("T18 parse aligned timestamps array", ContactsPacketCodec.parseUIDTimestamps(body: alignedTimestamps), [
+        ContactsUIDTimestamp(uid: "a", timestamp: 700),
+        ContactsUIDTimestamp(uid: "b", timestamp: 800)
+    ])
+    let mapOnlyTimestamps: [String: Any] = ["timestamps": ["z": 900]]
+    checkEqual("T18 parse timestamps map without uids", ContactsPacketCodec.parseUIDTimestamps(body: mapOnlyTimestamps), [
+        ContactsUIDTimestamp(uid: "z", timestamp: 900)
+    ])
+    let booleanTimestamp: [String: Any] = ["uids": ["a"], "a": true]
+    checkEqual("T18 reject boolean timestamp", ContactsPacketCodec.parseUIDTimestamps(body: booleanTimestamp), [])
+    let malformedTimestamp: [String: Any] = ["uids": ["a", "b"], "a": "nope", "b": 10]
+    checkEqual("T18 skip malformed timestamp entries", ContactsPacketCodec.parseUIDTimestamps(body: malformedTimestamp), [
+        ContactsUIDTimestamp(uid: "b", timestamp: 10)
+    ])
+
+    checkEqual(
+        "T18 requested uids array tolerant of numbers/duplicates",
+        ContactsPacketCodec.parseRequestedUIDs(body: ["uids": ["a", 2, "a", "", " b "] as [Any]]),
+        ["a", "2", "b"]
+    )
+    checkEqual(
+        "T18 requested uids map shape",
+        ContactsPacketCodec.parseRequestedUIDs(body: ["uids": ["u1": true, "u2": 123]]),
+        ["u1", "u2"]
+    )
+    checkEqual(
+        "T18 requested single uid string",
+        ContactsPacketCodec.parseRequestedUIDs(body: ["uids": "solo"]),
+        ["solo"]
+    )
+    checkEqual(
+        "T18 requested uids map fallback keys",
+        ContactsPacketCodec.parseRequestedUIDs(body: ["uid1": true, "uid2": 1]),
+        ["uid1", "uid2"]
+    )
+    checkEqual("T18 requested uids empty body", ContactsPacketCodec.parseRequestedUIDs(body: [:]), [])
+
+    let vcardBody = ContactsPacketCodec.responseVCardsBody(entries: [
+        ContactsVCardEntry(uid: "c2", vcard: vcardBob),
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice)
+    ])
+    checkEqual("T18 response vcards uids sorted", vcardBody["uids"] as? [String], ["c1", "c2"])
+    checkEqual("T18 response vcard body flattens uid", vcardBody["c1"] as? String, vcardAlice)
+    checkEqual("T18 response vcard body roundtrip", ContactsPacketCodec.parseVCards(body: vcardBody), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice),
+        ContactsVCardEntry(uid: "c2", vcard: vcardBob)
+    ])
+    let nestedVCardBody = ContactsPacketCodec.responseVCardsBody(
+        entries: [ContactsVCardEntry(uid: "c1", vcard: vcardAlice)],
+        nested: true
+    )
+    check("T18 nested vcard body uses vcards map", nestedVCardBody["vcards"] is [String: String])
+    checkEqual("T18 nested vcard body roundtrip", ContactsPacketCodec.parseVCards(body: nestedVCardBody), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice)
+    ])
+    let nestedVCardsMap: [String: Any] = ["uids": ["c1"], "vcards": ["c1": vcardAlice]]
+    checkEqual("T18 parse nested vcards map", ContactsPacketCodec.parseVCards(body: nestedVCardsMap), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice)
+    ])
+    let alignedVCards: [String: Any] = [
+        "uids": ["c1", "c2"],
+        "vcards": [vcardAlice, vcardBob]
+    ]
+    checkEqual("T18 parse aligned vcards array", ContactsPacketCodec.parseVCards(body: alignedVCards), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice),
+        ContactsVCardEntry(uid: "c2", vcard: vcardBob)
+    ])
+    let dictVCards: [String: Any] = [
+        "vcards": [["uid": "c1", "vcard": vcardAlice]]
+    ]
+    checkEqual("T18 parse vcards array of objects", ContactsPacketCodec.parseVCards(body: dictVCards), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice)
+    ])
+    let flatVCards: [String: Any] = ["c1": vcardAlice]
+    checkEqual("T18 parse flat vcards without uids", ContactsPacketCodec.parseVCards(body: flatVCards), [
+        ContactsVCardEntry(uid: "c1", vcard: vcardAlice)
+    ])
+    let malformedVCards: [String: Any] = ["uids": ["c1", "c2"], "c1": "", "c2": vcardAlice]
+    checkEqual("T18 skip empty vcards", ContactsPacketCodec.parseVCards(body: malformedVCards), [
+        ContactsVCardEntry(uid: "c2", vcard: vcardAlice)
+    ])
+}
+
+// MARK: - T19 (US-10/US-11): denied-permission policy, paired-only scope and enrichment
+
+private func testContactsPolicyAndEnrichment() {
+    print("\nT19 — contacts permission policy, paired-only scope and name enrichment (US-10/US-11)")
+    checkEqual(
+        "T19 unpaired authorized timestamps request ignored",
+        ContactsRequestPolicy.decision(isPaired: false, authorization: .authorized, request: .allUIDTimestamps),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T19 unpaired authorized vcards request ignored",
+        ContactsRequestPolicy.decision(isPaired: false, authorization: .authorized, request: .vCards),
+        .ignoreUnpaired
+    )
+    checkEqual(
+        "T19 paired denied returns empty safe response",
+        ContactsRequestPolicy.decision(isPaired: true, authorization: .denied, request: .allUIDTimestamps),
+        .respondEmpty
+    )
+    checkEqual(
+        "T19 paired restricted returns empty safe response",
+        ContactsRequestPolicy.decision(isPaired: true, authorization: .restricted, request: .vCards),
+        .respondEmpty
+    )
+    checkEqual(
+        "T19 paired notDetermined requests permission on demand",
+        ContactsRequestPolicy.decision(isPaired: true, authorization: .notDetermined, request: .allUIDTimestamps),
+        .requestPermission
+    )
+    checkEqual(
+        "T19 paired authorized serves data",
+        ContactsRequestPolicy.decision(isPaired: true, authorization: .authorized, request: .allUIDTimestamps),
+        .serveData
+    )
+
+    let vcard = "BEGIN:VCARD\nVERSION:3.0\nFN:Alice\nTEL:+34612345678\nEND:VCARD"
+    let snapshot = ContactsSnapshotBuilder.build(contacts: [
+        ContactsRawContact(
+            uid: "uid-a",
+            vcard: vcard,
+            displayName: "Alice",
+            phoneNumbers: ["+34 612 345 678"]
+        )
+    ], nowMillis: 1_000)
+    checkEqual(
+        "T19 unpaired timestamps response is nil",
+        ContactsResponsePolicy.uidTimestamps(isPaired: false, authorization: .authorized, snapshot: snapshot),
+        nil
+    )
+    checkEqual(
+        "T19 denied timestamps response carries no data",
+        ContactsResponsePolicy.uidTimestamps(isPaired: true, authorization: .denied, snapshot: snapshot),
+        []
+    )
+    checkEqual(
+        "T19 restricted vcards response carries no data",
+        ContactsResponsePolicy.vCards(
+            requestedUIDs: ["uid-a"],
+            isPaired: true,
+            authorization: .restricted,
+            snapshot: snapshot
+        ),
+        []
+    )
+    checkEqual(
+        "T19 notDetermined response never exposes contacts",
+        ContactsResponsePolicy.vCards(
+            requestedUIDs: ["uid-a"],
+            isPaired: true,
+            authorization: .notDetermined,
+            snapshot: snapshot
+        ),
+        []
+    )
+    checkEqual(
+        "T19 unpaired vcards response is nil",
+        ContactsResponsePolicy.vCards(
+            requestedUIDs: ["uid-a"],
+            isPaired: false,
+            authorization: .authorized,
+            snapshot: snapshot
+        ),
+        nil
+    )
+    checkEqual(
+        "T19 authorized vcards response filters requested uids",
+        ContactsResponsePolicy.vCards(
+            requestedUIDs: ["uid-a", "missing"],
+            isPaired: true,
+            authorization: .authorized,
+            snapshot: snapshot
+        ),
+        [ContactsVCardEntry(uid: "uid-a", vcard: vcard)]
+    )
+    checkEqual(
+        "T19 authorized timestamps response returns snapshot",
+        ContactsResponsePolicy.uidTimestamps(
+            isPaired: true,
+            authorization: .authorized,
+            snapshot: snapshot
+        ),
+        [ContactsUIDTimestamp(uid: "uid-a", timestamp: 1_000)]
+    )
+
+    let index = ContactsPhoneIndex(contacts: [("Alice", ["+34 612 345 678"])])
+    checkEqual(
+        "T19 notification phone title enriched",
+        ContactTitleEnrichment.enrichedTitle("+34 612 345 678") { index.displayName(for: $0) },
+        "Alice"
+    )
+    checkEqual(
+        "T19 notification national title enriched",
+        ContactTitleEnrichment.enrichedTitle("612345678") { index.displayName(for: $0) },
+        "Alice"
+    )
+    checkEqual(
+        "T19 notification unknown number keeps number",
+        ContactTitleEnrichment.enrichedTitle("+34 699 999 999") { index.displayName(for: $0) },
+        "+34 699 999 999"
+    )
+    checkEqual(
+        "T19 notification non-phone title unchanged",
+        ContactTitleEnrichment.enrichedTitle("Order 1234567") { index.displayName(for: $0) },
+        "Order 1234567"
+    )
+    checkEqual(
+        "T19 notification contact name title unchanged",
+        ContactTitleEnrichment.enrichedTitle("Alice") { index.displayName(for: $0) },
+        "Alice"
+    )
+    checkEqual(
+        "T19 notification empty title unchanged",
+        ContactTitleEnrichment.enrichedTitle("") { index.displayName(for: $0) },
+        ""
+    )
+
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var smsStore = SMSDataStore()
+    _ = smsStore.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+34 612 345 678",
+        body: "hola",
+        now: t0
+    )
+    _ = smsStore.addOutgoingMessage(
+        deviceId: "B",
+        threadId: 2,
+        phoneNumber: "+1 (555) 010-9999",
+        body: "hey",
+        now: t0
+    )
+    check(
+        "T19 SMS conversation enrichment reports change",
+        smsStore.applyContactNames { index.displayName(for: $0) }
+    )
+    let enrichedA = smsStore.conversations(for: "A").first
+    checkEqual("T19 SMS matched conversation uses contact name", enrichedA?.name, "Alice")
+    checkEqual("T19 SMS conversation keeps raw phone number", enrichedA?.phoneNumber, "+34 612 345 678")
+    checkEqual("T19 SMS matched marker stored", enrichedA?.contactMatchedName, "Alice")
+    let unknownB = smsStore.conversations(for: "B").first
+    checkEqual("T19 SMS unknown conversation keeps number", unknownB?.name, "+1 (555) 010-9999")
+    checkEqual("T19 SMS unknown has no matched marker", unknownB?.contactMatchedName, nil)
+    check(
+        "T19 repeated SMS enrichment is idempotent",
+        !smsStore.applyContactNames { index.displayName(for: $0) }
+    )
+
+    let changedIndex = ContactsPhoneIndex(contacts: [("Alicia", ["+34 612 345 678"])])
+    check(
+        "T19 changed contact updates SMS conversation",
+        smsStore.applyContactNames { changedIndex.displayName(for: $0) }
+    )
+    checkEqual("T19 SMS conversation shows updated contact name", smsStore.conversations(for: "A").first?.name, "Alicia")
+    check(
+        "T19 removed contact/revoked access reverts SMS name",
+        smsStore.applyContactNames { _ in nil }
+    )
+    checkEqual("T19 SMS conversation reverts to number", smsStore.conversations(for: "A").first?.name, "+34 612 345 678")
+    checkEqual("T19 SMS matched marker cleared", smsStore.conversations(for: "A").first?.contactMatchedName, nil)
+    checkEqual("T19 SMS unknown conversation unaffected", smsStore.conversations(for: "B").first?.name, "+1 (555) 010-9999")
+
+    let ambiguousIndex = ContactsPhoneIndex(contacts: [
+        ("Ana", ["+34 612 345 678"]),
+        ("Ben", ["+1 612 345 678"])
+    ])
+    checkEqual(
+        "T19 ambiguous SMS number never gets wrong name",
+        ContactTitleEnrichment.enrichedTitle("612345678") { ambiguousIndex.displayName(for: $0) },
+        "612345678"
+    )
+    var ambiguousStore = SMSDataStore()
+    _ = ambiguousStore.addOutgoingMessage(
+        deviceId: "X",
+        threadId: 1,
+        phoneNumber: "612345678",
+        body: "hola",
+        now: t0
+    )
+    check(
+        "T19 ambiguous SMS enrichment makes no change",
+        !ambiguousStore.applyContactNames { ambiguousIndex.displayName(for: $0) }
+    )
+    checkEqual("T19 ambiguous SMS conversation keeps number", ambiguousStore.conversations(for: "X").first?.name, "612345678")
+
+    var isolatedStore = SMSDataStore()
+    _ = isolatedStore.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+34 612 345 678",
+        body: "a",
+        now: t0
+    )
+    _ = isolatedStore.addOutgoingMessage(
+        deviceId: "B",
+        threadId: 2,
+        phoneNumber: "+34 612 345 678",
+        body: "b",
+        now: t0
+    )
+    check(
+        "T19 targeted SMS enrichment updates device A only",
+        isolatedStore.applyContactNames(deviceId: "A") { _ in "Alice" }
+    )
+    checkEqual("T19 device A conversation enriched", isolatedStore.conversations(for: "A").first?.name, "Alice")
+    checkEqual("T19 device B conversation untouched", isolatedStore.conversations(for: "B").first?.name, "+34 612 345 678")
+    checkEqual("T19 device B marker untouched", isolatedStore.conversations(for: "B").first?.contactMatchedName, nil)
+
+    var incomingStore = SMSDataStore()
+    _ = incomingStore.processMessages([[
+        "id": 1,
+        "thread_id": 10,
+        "address": "+34 612 345 678",
+        "body": "hola",
+        "date": t0.timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": true,
+        "contactName": "Phone Name"
+    ] as [String: Any]], deviceId: "A", now: t0)
+    checkEqual("T19 phone-provided name baseline", incomingStore.conversations(for: "A").first?.name, "Phone Name")
+    check(
+        "T19 local contact overrides phone-provided name",
+        incomingStore.applyContactNames { _ in "Mac Contact" }
+    )
+    checkEqual("T19 incoming SMS conversation uses Mac contact name", incomingStore.conversations(for: "A").first?.name, "Mac Contact")
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -1788,6 +2352,9 @@ testPayloadTransferStateAndIntegrity()
 testSMSAttachments()
 testSMSDeliveryState()
 testSMSIsolationPersistenceAndLegacyCache()
+testContactsPhoneMatching()
+testContactsSnapshotAndCodec()
+testContactsPolicyAndEnrichment()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

@@ -165,10 +165,30 @@ class Config: ObservableObject {
         UserDefaults.standard.set(Array(timestamps), forKey: "consumedPairTimestamps_\(id)")
     }
 
+    private static let currentPluginDefaultsVersion = 1
+    private static let defaultPluginIdsIntroducedInVersion1: Set<String> = ["contacts"]
+
     func enabledPlugins(for deviceId: String) -> Set<String> {
         let key = "enabledPlugins_\(deviceId)"
+        let versionKey = "pluginDefaultsVersion_\(deviceId)"
         if let arr = UserDefaults.standard.array(forKey: key) as? [String] {
-            return Set(arr)
+            var enabled = Set(arr)
+            let storedVersion = UserDefaults.standard.integer(forKey: versionKey)
+            if storedVersion < Config.currentPluginDefaultsVersion {
+                let introducedDefaults = PluginRegistry.shared.manifests
+                    .filter {
+                        $0.defaultEnabled
+                            && Config.defaultPluginIdsIntroducedInVersion1.contains($0.id)
+                    }
+                    .map { $0.id }
+                let missing = introducedDefaults.filter { !enabled.contains($0) }
+                if !missing.isEmpty {
+                    enabled.formUnion(missing)
+                    UserDefaults.standard.set(Array(enabled), forKey: key)
+                }
+                UserDefaults.standard.set(Config.currentPluginDefaultsVersion, forKey: versionKey)
+            }
+            return enabled
         }
         return PluginRegistry.shared.defaultEnabledPluginIds
     }
@@ -176,6 +196,10 @@ class Config: ObservableObject {
     func setEnabledPlugins(_ plugins: Set<String>, for deviceId: String) {
         objectWillChange.send()
         UserDefaults.standard.set(Array(plugins), forKey: "enabledPlugins_\(deviceId)")
+        UserDefaults.standard.set(
+            Config.currentPluginDefaultsVersion,
+            forKey: "pluginDefaultsVersion_\(deviceId)"
+        )
     }
 
     func notificationApps(for deviceId: String) -> [String: String] {

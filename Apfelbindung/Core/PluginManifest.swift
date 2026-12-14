@@ -131,6 +131,21 @@ enum PluginManifests {
             ],
             // Preserve the pre-4.0 default: SMS is opt-in per device.
             defaultEnabled: false
+        ),
+        PluginManifest(
+            id: "contacts",
+            displayName: "Contacts",
+            description: "Share contacts with paired devices",
+            iconName: "person.crop.circle.fill",
+            incomingCapabilities: [
+                "kdeconnect.contacts.request_all_uids_timestamps",
+                "kdeconnect.contacts.request_vcards_by_uid"
+            ],
+            outgoingCapabilities: [
+                "kdeconnect.contacts.response_uids_timestamps",
+                "kdeconnect.contacts.response_vcards"
+            ],
+            defaultEnabled: true
         )
     ]
 

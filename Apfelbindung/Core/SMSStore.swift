@@ -24,6 +24,7 @@ struct SMSConversation: Identifiable, Equatable, Codable {
     var lastMessage: String
     var lastMessageDate: Date
     var unreadCount: Int
+    var contactMatchedName: String? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
@@ -506,6 +507,50 @@ struct SMSDataStore {
 
     mutating func replaceState(_ state: SMSDeviceState, for deviceId: String) {
         states[deviceId] = state
+    }
+
+    /// Replaces conversation display names with matching local contact names.
+    /// Unknown numbers keep their existing display (normally the number), and
+    /// a name previously applied from Contacts is reverted when the contact
+    /// disappears or access is revoked.
+    @discardableResult
+    mutating func applyContactNames(
+        deviceId: String? = nil,
+        resolver: (String) -> String?
+    ) -> Bool {
+        let targetIds = deviceId.map { [$0] } ?? Array(states.keys)
+        var anyChanged = false
+        for id in targetIds {
+            guard var state = states[id] else { continue }
+            var changed = false
+            for index in state.conversations.indices {
+                var conversation = state.conversations[index]
+                let lookupNumber = conversation.phoneNumber.isEmpty
+                    ? conversation.name
+                    : conversation.phoneNumber
+                let resolved = resolver(lookupNumber)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                if let resolved, !resolved.isEmpty {
+                    if conversation.name != resolved || conversation.contactMatchedName != resolved {
+                        conversation.name = resolved
+                        conversation.contactMatchedName = resolved
+                        changed = true
+                    }
+                } else if conversation.contactMatchedName != nil {
+                    if !conversation.phoneNumber.isEmpty {
+                        conversation.name = conversation.phoneNumber
+                    }
+                    conversation.contactMatchedName = nil
+                    changed = true
+                }
+                state.conversations[index] = conversation
+            }
+            if changed {
+                states[id] = state
+                anyChanged = true
+            }
+        }
+        return anyChanged
     }
 
     mutating func setState(from cache: SMSCache, for deviceId: String) {
@@ -1173,6 +1218,7 @@ class SMSStore: ObservableObject {
     private var loadingConversationsByDevice: [String: Bool] = [:]
     private var loadingMessagesByDevice: [String: Int64] = [:]
     private var saveTasks: [String: Task<Void, Never>] = [:]
+    private var contactsObserver: UUID?
     private let cacheDir: URL
     private static let legacyCacheClaimKey = "smsLegacyCacheClaimed"
 
@@ -1180,6 +1226,24 @@ class SMSStore: ObservableObject {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
         cacheDir = appSupport.appendingPathComponent("Apfelbindung", isDirectory: true)
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        contactsObserver = ContactsService.shared.addObserver { [weak self] in
+            _ = self?.applyContactNamesFromContacts()
+        }
+    }
+
+    @discardableResult
+    private func applyContactNamesFromContacts(deviceId: String? = nil) -> Bool {
+        let changed = dataStore.applyContactNames(deviceId: deviceId) { number in
+            ContactsService.shared.displayName(forPhoneNumber: number)
+        }
+        if changed {
+            objectWillChange.send()
+            let ids = deviceId.map { [$0] } ?? dataStore.deviceIds
+            for id in ids {
+                scheduleSave(deviceId: id)
+            }
+        }
+        return changed
     }
 
     // MARK: Legacy API (active/display device; S12 refactors views to device-scoped accessors)
@@ -1263,6 +1327,7 @@ class SMSStore: ObservableObject {
     func processMessages(_ rawMessages: [Any], deviceId: String) -> SMSProcessResult {
         legacyDeviceId = deviceId
         let result = dataStore.processMessages(rawMessages, deviceId: deviceId)
+        _ = applyContactNamesFromContacts(deviceId: deviceId)
         objectWillChange.send()
         scheduleSave(deviceId: deviceId)
         KLog.log("[SMS] Processed \(result.parsed) msgs, skipped \(result.skipped)")
@@ -1287,6 +1352,7 @@ class SMSStore: ObservableObject {
             phoneNumber: phoneNumber,
             body: body
         )
+        _ = applyContactNamesFromContacts(deviceId: deviceId)
         objectWillChange.send()
         scheduleSave(deviceId: deviceId)
         return message
@@ -1531,6 +1597,7 @@ class SMSStore: ObservableObject {
         if let data = try? Data(contentsOf: deviceURL),
            let cache = SMSDataStore.decodeCache(data) {
             dataStore.setState(from: cache, for: deviceId)
+            _ = applyContactNamesFromContacts(deviceId: deviceId)
             objectWillChange.send()
             KLog.log("[SMS] Loaded \(conversations(for: deviceId).count) conversations from cache for device")
             return
@@ -1543,6 +1610,7 @@ class SMSStore: ObservableObject {
            let cache = SMSDataStore.decodeCache(data) {
             defaults.set(true, forKey: Self.legacyCacheClaimKey)
             dataStore.setState(from: cache, for: deviceId)
+            _ = applyContactNamesFromContacts(deviceId: deviceId)
             objectWillChange.send()
             KLog.log("[SMS] Migrated legacy cache (\(conversations(for: deviceId).count) conversations)")
             saveCacheNow(deviceId: deviceId)

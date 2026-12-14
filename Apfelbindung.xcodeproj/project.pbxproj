@@ -38,6 +38,8 @@
 		A10000000000000000000045 /* ClipboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000045 /* ClipboardPlugin.swift */; };
 		A10000000000000000000046 /* FindMyPhonePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000046 /* FindMyPhonePlugin.swift */; };
 		A10000000000000000000047 /* SharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000047 /* SharePlugin.swift */; };
+		A1000000000000000000002A /* ContactsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002A /* ContactsService.swift */; };
+		A10000000000000000000048 /* ContactsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000048 /* ContactsPlugin.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -85,6 +87,8 @@
 		B10000000000000000000045 /* ClipboardPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000046 /* FindMyPhonePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FindMyPhonePlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000047 /* SharePlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharePlugin.swift; sourceTree = "<group>"; };
+		B1000000000000000000002A /* ContactsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsService.swift; sourceTree = "<group>"; };
+		B10000000000000000000048 /* ContactsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -158,6 +162,7 @@
 				B10000000000000000000027 /* PluginRegistry.swift */,
 				B10000000000000000000028 /* PairingPolicy.swift */,
 				B10000000000000000000029 /* PayloadTransfer.swift */,
+				B1000000000000000000002A /* ContactsService.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -193,6 +198,7 @@
 				B10000000000000000000045 /* ClipboardPlugin.swift */,
 				B10000000000000000000046 /* FindMyPhonePlugin.swift */,
 				B10000000000000000000047 /* SharePlugin.swift */,
+				B10000000000000000000048 /* ContactsPlugin.swift */,
 			);
 			path = Plugins;
 			sourceTree = "<group>";
@@ -303,6 +309,8 @@
 				A10000000000000000000045 /* ClipboardPlugin.swift in Sources */,
 				A10000000000000000000046 /* FindMyPhonePlugin.swift in Sources */,
 				A10000000000000000000047 /* SharePlugin.swift in Sources */,
+				A1000000000000000000002A /* ContactsService.swift in Sources */,
+				A10000000000000000000048 /* ContactsPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
