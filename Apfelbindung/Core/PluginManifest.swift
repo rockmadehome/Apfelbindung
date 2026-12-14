@@ -171,6 +171,18 @@ enum PluginManifests {
             defaultEnabled: true
         ),
         PluginManifest(
+            id: "runcommand",
+            displayName: "Run Commands",
+            description: "Run configured commands from paired devices",
+            iconName: "terminal.fill",
+            incomingCapabilities: ["kdeconnect.runcommand.request"],
+            outgoingCapabilities: [
+                "kdeconnect.runcommand",
+                "kdeconnect.runcommand.output"
+            ],
+            defaultEnabled: true
+        ),
+        PluginManifest(
             id: "screensaver-inhibit",
             displayName: "Screensaver Inhibit",
             description: "Keep the display awake during remote input",

@@ -92,6 +92,9 @@ final class PluginRegistry {
         PluginDescriptor(manifest: manifest(for: "connectivity-report")) { device in
             ConnectivityReportPlugin(device: device)
         },
+        PluginDescriptor(manifest: manifest(for: "runcommand")) { device in
+            RunCommandPlugin(device: device)
+        },
         PluginDescriptor(manifest: manifest(for: "screensaver-inhibit")) { device in
             ScreensaverInhibitPlugin(device: device)
         }

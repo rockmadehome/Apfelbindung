@@ -16,7 +16,9 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Core/SMSStore.swift" \
   "$ROOT/Apfelbindung/Core/SystemState.swift" \
   "$ROOT/Apfelbindung/Core/LockScreenController.swift" \
+  "$ROOT/Apfelbindung/Core/RunCommandStore.swift" \
   "$ROOT/Apfelbindung/Plugins/ConnectivityReportPlugin.swift" \
+  "$ROOT/Apfelbindung/Plugins/RunCommandPlugin.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 
 "$ROOT/.build/logic-tests"

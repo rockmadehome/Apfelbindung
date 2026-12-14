@@ -352,7 +352,7 @@ private func testPluginManifests() {
     let expectedIds: Set<String> = [
         "ping", "battery", "notification", "telephony",
         "clipboard", "findmyphone", "share", "sms", "contacts",
-        "lockdevice", "connectivity-report", "screensaver-inhibit"
+        "lockdevice", "connectivity-report", "runcommand", "screensaver-inhibit"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -378,6 +378,7 @@ private func testPluginManifests() {
         "kdeconnect.contacts.request_vcards_by_uid",
         "kdeconnect.lock",
         "kdeconnect.connectivity_report",
+        "kdeconnect.runcommand.request",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -400,6 +401,8 @@ private func testPluginManifests() {
         "kdeconnect.contacts.response_vcards",
         "kdeconnect.lock.request",
         "kdeconnect.connectivity_report.request",
+        "kdeconnect.runcommand",
+        "kdeconnect.runcommand.output",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -449,7 +452,7 @@ private func testPluginManifests() {
 
     let expectedDefaults: Set<String> = [
         "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
-        "contacts", "lockdevice", "connectivity-report", "screensaver-inhibit"
+        "contacts", "lockdevice", "connectivity-report", "runcommand", "screensaver-inhibit"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -504,6 +507,24 @@ private func testPluginManifests() {
         "T7 connectivity-report outgoing request capability is exact",
         connectivityManifest?.outgoingCapabilities,
         ["kdeconnect.connectivity_report.request"]
+    )
+
+    let runCommandManifest = manifests.first { $0.id == "runcommand" }
+    checkEqual("T7 runcommand is default enabled", runCommandManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 runcommand incoming capability is exact request",
+        runCommandManifest?.incomingCapabilities,
+        ["kdeconnect.runcommand.request"]
+    )
+    checkEqual(
+        "T7 runcommand outgoing capabilities are exact list and output",
+        runCommandManifest?.outgoingCapabilities,
+        ["kdeconnect.runcommand", "kdeconnect.runcommand.output"]
+    )
+    check(
+        "T7 runcommand manifest declares no extra capabilities",
+        (runCommandManifest?.incomingCapabilities.count ?? 0) == 1
+            && (runCommandManifest?.outgoingCapabilities.count ?? 0) == 2
     )
 
     let screensaverManifest = manifests.first { $0.id == "screensaver-inhibit" }
@@ -2647,6 +2668,704 @@ private func testScreensaverAssertionState() {
     checkEqual("T23 releaseAll on empty is no-op", ledger.endAll(), .none)
 }
 
+// MARK: - T24 (US-18): run command validation, CRUD and corruption-safe persistence
+
+private func testRunCommandStoreValidationAndPersistence() {
+    print("\nT24 — run command validation, CRUD and persistence (US-18)")
+
+    let validAbsolute = RunCommand(name: "Echo", executable: "/bin/echo", arguments: ["hello"])
+    check("T24 valid absolute command passes validation", RunCommandValidator.validate(validAbsolute) == nil)
+    check(
+        "T24 explicit absolute executable path is unchanged",
+        RunCommandValidator.resolvedExecutablePath("/usr/bin/printf", homeDirectory: "/Users/test") == "/usr/bin/printf"
+    )
+    checkEqual(
+        "T24 user-relative ~/ executable resolves against home",
+        RunCommandValidator.resolvedExecutablePath("~/bin/tool", homeDirectory: "/Users/test"),
+        "/Users/test/bin/tool"
+    )
+    checkEqual(
+        "T24 user-relative ~/ executable with trailing home slash resolves",
+        RunCommandValidator.resolvedExecutablePath("~/bin/tool", homeDirectory: "/Users/test/"),
+        "/Users/test/bin/tool"
+    )
+    check(
+        "T24 relative executable is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Echo", executable: "echo")) == .invalidExecutablePath
+    )
+    check(
+        "T24 dot-relative executable is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Script", executable: "./script.sh")) == .invalidExecutablePath
+    )
+    check(
+        "T24 other-user tilde executable is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Other", executable: "~root/bin/tool")) == .invalidExecutablePath
+    )
+    check(
+        "T24 root-only executable path is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Root", executable: "/")) == .invalidExecutablePath
+    )
+    check(
+        "T24 empty name is rejected",
+        RunCommandValidator.validate(RunCommand(name: "   ", executable: "/bin/echo")) == .emptyName
+    )
+    check(
+        "T24 empty executable is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Echo", executable: "  ")) == .emptyExecutable
+    )
+    check(
+        "T24 NUL byte in name is rejected",
+        RunCommandValidator.validate(RunCommand(name: "bad\0name", executable: "/bin/echo")) == .nullByteInName
+    )
+    check(
+        "T24 NUL byte in executable is rejected",
+        RunCommandValidator.validate(RunCommand(name: "Echo", executable: "/bin/echo\0x")) == .nullByteInExecutable
+    )
+    check(
+        "T24 NUL byte in argument is rejected with index",
+        RunCommandValidator.validate(
+            RunCommand(name: "Echo", executable: "/bin/echo", arguments: ["ok", "bad\0arg"])
+        ) == .nullByteInArgument(index: 1)
+    )
+    check(
+        "T24 oversized name is rejected",
+        RunCommandValidator.validate(
+            RunCommand(name: String(repeating: "n", count: RunCommandLimits.maxNameBytes + 1), executable: "/bin/echo")
+        ) == .nameTooLong(limit: RunCommandLimits.maxNameBytes)
+    )
+    check(
+        "T24 oversized executable path is rejected",
+        RunCommandValidator.validate(
+            RunCommand(name: "Echo", executable: "/" + String(repeating: "e", count: RunCommandLimits.maxExecutableBytes))
+        ) == .executableTooLong(limit: RunCommandLimits.maxExecutableBytes)
+    )
+    check(
+        "T24 too many arguments are rejected",
+        RunCommandValidator.validate(
+            RunCommand(
+                name: "Echo",
+                executable: "/bin/echo",
+                arguments: Array(repeating: "a", count: RunCommandLimits.maxArguments + 1)
+            )
+        ) == .tooManyArguments(limit: RunCommandLimits.maxArguments)
+    )
+    check(
+        "T24 oversized single argument is rejected",
+        RunCommandValidator.validate(
+            RunCommand(
+                name: "Echo",
+                executable: "/bin/echo",
+                arguments: [String(repeating: "a", count: RunCommandLimits.maxArgumentBytes + 1)]
+            )
+        ) == .argumentTooLong(index: 0, limit: RunCommandLimits.maxArgumentBytes)
+    )
+    let largeArguments = Array(
+        repeating: String(repeating: "b", count: RunCommandLimits.maxArgumentBytes),
+        count: (RunCommandLimits.maxTotalArgumentBytes / RunCommandLimits.maxArgumentBytes) + 1
+    )
+    check(
+        "T24 total argument size cap is enforced",
+        RunCommandValidator.validate(
+            RunCommand(name: "Echo", executable: "/bin/echo", arguments: largeArguments)
+        ) == .argumentsTooLarge(limit: RunCommandLimits.maxTotalArgumentBytes)
+    )
+    check(
+        "T24 empty id is rejected",
+        RunCommandValidator.validate(RunCommand(id: "", name: "Echo", executable: "/bin/echo")) == .emptyId
+    )
+    check(
+        "T24 id with whitespace is rejected",
+        RunCommandValidator.validate(RunCommand(id: "bad id", name: "Echo", executable: "/bin/echo")) == .invalidId
+    )
+
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apfelbindung-runcommand-tests-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let fileURL = tempDir.appendingPathComponent("commands.json")
+    let home = "/Users/test"
+    let store = RunCommandStore(fileURL: fileURL, homeDirectory: home)
+
+    guard case .success(let added) = store.add(
+        name: "  Echo  ",
+        executable: "/bin/echo",
+        arguments: ["hello; touch /tmp/never", "$HOME", "two words"],
+        requiresConfirmation: false
+    ) else {
+        check("T24 valid command added to store", false)
+        return
+    }
+    check("T24 generated command id is stable UUID", UUID(uuidString: added.id) != nil)
+    checkEqual("T24 name is trimmed on add", added.name, "Echo")
+    checkEqual(
+        "T24 argument strings are preserved exactly",
+        added.arguments,
+        ["hello; touch /tmp/never", "$HOME", "two words"]
+    )
+    checkEqual("T24 list returns added command", store.all, [added])
+
+    if case .failure(let error) = store.add(name: "Bad", executable: "echo") {
+        checkEqual("T24 invalid add returns validation error", error, .validation(.invalidExecutablePath))
+    } else {
+        check("T24 invalid add is rejected", false)
+    }
+    checkEqual("T24 failed add leaves list unchanged", store.all.count, 1)
+
+    guard case .success(let second) = store.add(
+        name: "Confirm",
+        executable: "~/bin/tool",
+        arguments: ["--flag"],
+        requiresConfirmation: true
+    ) else {
+        check("T24 tilde executable command accepted", false)
+        return
+    }
+    checkEqual("T24 list exposes both commands in order", store.all.map { $0.id }, [added.id, second.id])
+    checkEqual("T24 confirmation flag stored", second.requiresConfirmation, true)
+    check("T24 persistence file created", FileManager.default.fileExists(atPath: fileURL.path))
+
+    var edited = added
+    edited.name = "Echo Updated"
+    edited.arguments = ["one", "two"]
+    edited.requiresConfirmation = true
+    if case .success(let saved) = store.update(edited) {
+        checkEqual("T24 update preserves stable id", saved.id, added.id)
+        checkEqual("T24 update replaces name", saved.name, "Echo Updated")
+        checkEqual("T24 update replaces exact arguments", saved.arguments, ["one", "two"])
+        checkEqual("T24 update replaces confirmation flag", saved.requiresConfirmation, true)
+    } else {
+        check("T24 valid update succeeds", false)
+    }
+    let missing = RunCommand(id: "missing-id", name: "Ghost", executable: "/bin/echo")
+    if case .failure(let error) = store.update(missing) {
+        checkEqual("T24 update of unknown id fails", error, .notFound("missing-id"))
+    } else {
+        check("T24 update of unknown id rejected", false)
+    }
+    var invalidEdit = edited
+    invalidEdit.executable = "relative/tool"
+    if case .failure(let error) = store.update(invalidEdit) {
+        checkEqual("T24 invalid update rejected", error, .validation(.invalidExecutablePath))
+    } else {
+        check("T24 invalid update rejected", false)
+    }
+    checkEqual("T24 rejected update leaves stored command intact", store.command(withId: edited.id)?.executable, "/bin/echo")
+    if case .failure(let error) = store.add(RunCommand(id: added.id, name: "Dup", executable: "/bin/echo")) {
+        checkEqual("T24 duplicate id rejected", error, .duplicateId(added.id))
+    } else {
+        check("T24 duplicate id rejected", false)
+    }
+
+    let reloaded = RunCommandStore(fileURL: fileURL, homeDirectory: home)
+    checkEqual("T24 reload restores commands and stable ids", reloaded.all.map { $0.id }, store.all.map { $0.id })
+    checkEqual("T24 reload restores exact arguments", reloaded.command(withId: added.id)?.arguments, ["one", "two"])
+    checkEqual("T24 reload restores confirmation flag", reloaded.command(withId: second.id)?.requiresConfirmation, true)
+    check("T24 remove existing command succeeds", reloaded.remove(id: added.id))
+    check("T24 remove unknown command returns false", !reloaded.remove(id: "missing-id"))
+    let afterRemove = RunCommandStore(fileURL: fileURL, homeDirectory: home)
+    checkEqual("T24 removal is persisted", afterRemove.all.map { $0.id }, [second.id])
+
+    let corruptURL = tempDir.appendingPathComponent("corrupt.json")
+    do {
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let corruptData = Data("{not valid json".utf8)
+        try corruptData.write(to: corruptURL)
+        let corruptStore = RunCommandStore(fileURL: corruptURL, homeDirectory: home)
+        checkEqual("T24 corrupt file loads as empty list", corruptStore.all.count, 0)
+        let preserved = try Data(contentsOf: corruptURL)
+        checkEqual("T24 corrupt file is left untouched on load", preserved, corruptData)
+    } catch {
+        check("T24 corrupt file fixture prepared", false, "\(error)")
+    }
+
+    let salvageURL = tempDir.appendingPathComponent("salvage.json")
+    do {
+        let valid = RunCommand(id: "valid-1", name: "Valid", executable: "/bin/echo")
+        let invalid = RunCommand(id: "invalid-1", name: "Invalid", executable: "echo")
+        let duplicate = RunCommand(id: "valid-1", name: "Duplicate", executable: "/bin/echo")
+        let data = try JSONEncoder().encode([valid, invalid, duplicate])
+        try data.write(to: salvageURL)
+        let salvaged = RunCommandStore(fileURL: salvageURL, homeDirectory: home)
+        checkEqual("T24 invalid entries and duplicate ids are skipped on load", salvaged.all.map { $0.id }, ["valid-1"])
+        checkEqual("T24 salvage keeps first duplicate entry", salvaged.all.first?.name, "Valid")
+    } catch {
+        check("T24 salvage fixture prepared", false, "\(error)")
+    }
+
+    let limitURL = tempDir.appendingPathComponent("limit.json")
+    do {
+        let many = (0..<RunCommandLimits.maxCommands).map { index in
+            RunCommand(id: "cmd-\(index)", name: "Command \(index)", executable: "/bin/echo")
+        }
+        let data = try JSONEncoder().encode(many)
+        try data.write(to: limitURL)
+        let limitStore = RunCommandStore(fileURL: limitURL, homeDirectory: home)
+        checkEqual("T24 store loads max command count", limitStore.all.count, RunCommandLimits.maxCommands)
+        if case .failure(let error) = limitStore.add(name: "Overflow", executable: "/bin/echo") {
+            checkEqual("T24 add above command cap rejected", error, .tooManyCommands(limit: RunCommandLimits.maxCommands))
+        } else {
+            check("T24 add above command cap rejected", false)
+        }
+        checkEqual("T24 rejected overflow leaves list at cap", limitStore.all.count, RunCommandLimits.maxCommands)
+    } catch {
+        check("T24 limit fixture prepared", false, "\(error)")
+    }
+}
+
+// MARK: - T25 (US-18): list/request/output codec, policy, paired-only and confirmation gating
+
+private func testRunCommandProtocolPolicyAndConfirmation() {
+    print("\nT25 — run command protocol, policy and confirmation gating (US-18)")
+    let safe = RunCommand(
+        id: "safe-1",
+        name: "List files",
+        executable: "/bin/ls",
+        arguments: ["-1"],
+        requiresConfirmation: false
+    )
+    let destructive = RunCommand(
+        id: "danger-1",
+        name: "Clean cache",
+        executable: "/bin/rm",
+        arguments: ["-rf", ".build"],
+        requiresConfirmation: true
+    )
+    let duplicateA = RunCommand(id: "dup-a", name: "Same", executable: "/bin/echo")
+    let duplicateB = RunCommand(id: "dup-b", name: "Same", executable: "/bin/echo")
+    let commands = [safe, destructive, duplicateA, duplicateB]
+
+    let listBody = RunCommandPacketCodec.encodeListBody([safe, destructive])
+    checkEqual("T25 canonical list maps id to name", listBody["safe-1"] as? String, "List files")
+    checkEqual("T25 canonical list includes confirmation command", listBody["danger-1"] as? String, "Clean cache")
+    checkEqual(
+        "T25 canonical list round-trips",
+        RunCommandPacketCodec.parseListBody(listBody),
+        [
+            .init(id: "danger-1", name: "Clean cache"),
+            .init(id: "safe-1", name: "List files")
+        ]
+    )
+    checkEqual(
+        "T25 nested commands map is decoded",
+        RunCommandPacketCodec.parseListBody(["commands": ["b": "B", "a": "A"]]),
+        [.init(id: "a", name: "A"), .init(id: "b", name: "B")]
+    )
+    checkEqual(
+        "T25 commandlist array of objects is decoded tolerantly",
+        RunCommandPacketCodec.parseListBody([
+            "commandlist": [
+                ["id": "x", "name": "X"],
+                ["key": "y", "label": "Y"],
+                ["name": "Missing id"],
+                "garbage"
+            ]
+        ]),
+        [.init(id: "x", name: "X"), .init(id: "y", name: "Y")]
+    )
+    checkEqual(
+        "T25 flat list skips malformed and empty entries",
+        RunCommandPacketCodec.parseListBody([
+            "good": "Good",
+            "number": 5,
+            "empty": "   ",
+            "null": NSNull()
+        ]),
+        [.init(id: "good", name: "Good")]
+    )
+    let oversizedName = String(repeating: "n", count: RunCommandPacketCodec.maxListNameBytes + 1)
+    checkEqual(
+        "T25 flat list skips control ids, oversized names and nested duplicates",
+        RunCommandPacketCodec.parseListBody([
+            "bad\u{0}id": "Bad",
+            "long": oversizedName,
+            "ok": "Okay"
+        ]),
+        [.init(id: "ok", name: "Okay")]
+    )
+    checkEqual(
+        "T25 duplicate ids in tolerant array keep first",
+        RunCommandPacketCodec.parseListBody([
+            "commandlist": [
+                ["id": "same", "name": "First"],
+                ["id": "same", "name": "Second"]
+            ]
+        ]),
+        [.init(id: "same", name: "First")]
+    )
+
+    checkEqual("T25 request identifier parsed", RunCommandPacketCodec.parseRequestIdentifier(["command": "safe-1"]), "safe-1")
+    checkEqual(
+        "T25 request identifier trims surrounding whitespace",
+        RunCommandPacketCodec.parseRequestIdentifier(["command": "  safe-1  "]),
+        "safe-1"
+    )
+    check("T25 non-string request identifier rejected", RunCommandPacketCodec.parseRequestIdentifier(["command": 1]) == nil)
+    check("T25 missing request identifier rejected", RunCommandPacketCodec.parseRequestIdentifier([:]) == nil)
+    check("T25 empty request identifier rejected", RunCommandPacketCodec.parseRequestIdentifier(["command": "  "]) == nil)
+    check("T25 NUL in request identifier rejected", RunCommandPacketCodec.parseRequestIdentifier(["command": "a\0b"]) == nil)
+    check(
+        "T25 oversized request identifier rejected",
+        RunCommandPacketCodec.parseRequestIdentifier(
+            ["command": String(repeating: "a", count: RunCommandPacketCodec.maxIdentifierBytes + 1)]
+        ) == nil
+    )
+
+    checkEqual(
+        "T25 policy resolves configured id",
+        RunCommandPolicy.decision(body: ["command": "safe-1"], commands: commands),
+        .execute(safe)
+    )
+    checkEqual(
+        "T25 policy resolves configured name when unique",
+        RunCommandPolicy.decision(body: ["command": "List files"], commands: commands),
+        .execute(safe)
+    )
+    checkEqual(
+        "T25 policy requires confirmation by id",
+        RunCommandPolicy.decision(body: ["command": "danger-1"], commands: commands),
+        .requireConfirmation(destructive)
+    )
+    checkEqual(
+        "T25 policy requires confirmation by name",
+        RunCommandPolicy.decision(body: ["command": "Clean cache"], commands: commands),
+        .requireConfirmation(destructive)
+    )
+    checkEqual(
+        "T25 unknown command is rejected",
+        RunCommandPolicy.decision(body: ["command": "missing"], commands: commands),
+        .rejectUnknown
+    )
+    checkEqual(
+        "T25 ambiguous name is rejected",
+        RunCommandPolicy.decision(body: ["command": "Same"], commands: commands),
+        .rejectUnknown
+    )
+    checkEqual(
+        "T25 malformed request is rejected without execution",
+        RunCommandPolicy.decision(body: ["command": "a\0b"], commands: commands),
+        .rejectInvalid
+    )
+
+    let t0 = Date(timeIntervalSince1970: 1_800_003_000)
+    var state = RunCommandStateMachine(commands: commands)
+    checkEqual(
+        "T25 unpaired device request is ignored",
+        state.handleRequest(isPaired: false, isConnected: true, body: ["command": "safe-1"], deviceId: "phone", now: t0),
+        .ignoredUnpaired
+    )
+    checkEqual(
+        "T25 disconnected device request is ignored",
+        state.handleRequest(isPaired: true, isConnected: false, body: ["command": "safe-1"], deviceId: "phone", now: t0),
+        .ignoredDisconnected
+    )
+    checkEqual(
+        "T25 paired connected unknown command is rejected",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["command": "missing"], deviceId: "phone", now: t0),
+        .rejectedUnknown
+    )
+    check("T25 ignored/rejected requests record no execution", state.lastOutcome == nil)
+    check("T25 ignored/rejected requests leave no pending confirmation", state.pendingConfirmation == nil)
+    checkEqual(
+        "T25 paired connected safe command executes",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["command": "safe-1"], deviceId: "phone", now: t0),
+        .execute(safe)
+    )
+
+    let pendingHandling = state.handleRequest(
+        isPaired: true,
+        isConnected: true,
+        body: ["command": "danger-1"],
+        deviceId: "phone-A",
+        now: t0
+    )
+    guard case .awaitingConfirmation(let pending) = pendingHandling else {
+        check("T25 confirmation command awaits local confirmation", false)
+        return
+    }
+    checkEqual("T25 pending confirmation records command id", pending.commandId, "danger-1")
+    checkEqual("T25 pending confirmation records command name", pending.commandName, "Clean cache")
+    checkEqual("T25 pending confirmation records device id", pending.deviceId, "phone-A")
+    checkEqual("T25 pending confirmation records request date", pending.requestedAt, t0)
+    checkEqual("T25 pending confirmation is observable", state.pendingConfirmation, pending)
+    check("T25 confirmation command does not execute before confirmation", state.lastOutcome == nil)
+    checkEqual(
+        "T25 second confirmation request is rejected while pending",
+        state.handleRequest(
+            isPaired: true,
+            isConnected: true,
+            body: ["command": "danger-1"],
+            deviceId: "phone-A",
+            now: t0.addingTimeInterval(1)
+        ),
+        .rejectedConfirmationPending
+    )
+    checkEqual("T25 pending request is unchanged after rejection", state.pendingConfirmation, pending)
+
+    let denied = state.resolvePending(allow: false)
+    checkEqual("T25 deny cancels pending confirmation", denied, .cancelled(pending))
+    check("T25 deny clears pending confirmation", state.pendingConfirmation == nil)
+    check("T25 deny executes nothing", state.lastOutcome == nil)
+    checkEqual("T25 resolving without pending is a no-op", state.resolvePending(allow: true), .noPending)
+
+    _ = state.handleRequest(
+        isPaired: true,
+        isConnected: true,
+        body: ["command": "danger-1"],
+        deviceId: "phone-A",
+        now: t0.addingTimeInterval(2)
+    )
+    checkEqual("T25 allow confirmed request executes exact command", state.resolvePending(allow: true), .execute(destructive))
+    check("T25 allow clears pending confirmation", state.pendingConfirmation == nil)
+
+    _ = state.handleRequest(
+        isPaired: true,
+        isConnected: true,
+        body: ["command": "danger-1"],
+        deviceId: "phone-A",
+        now: t0.addingTimeInterval(3)
+    )
+    state.updateCommands([safe])
+    check("T25 removing pending command clears pending confirmation", state.pendingConfirmation == nil)
+    checkEqual("T25 resolving removed command is a no-op", state.resolvePending(allow: true), .noPending)
+
+    var deviceA = RunCommandStateMachine(commands: [safe, destructive])
+    var deviceB = RunCommandStateMachine(commands: [safe, destructive])
+    _ = deviceA.handleRequest(
+        isPaired: true,
+        isConnected: true,
+        body: ["command": "danger-1"],
+        deviceId: "phone-A",
+        now: t0
+    )
+    let outcomeA = RunCommandOutcome(
+        commandId: "danger-1",
+        exitCode: 0,
+        stdout: "A",
+        stderr: "",
+        truncated: false,
+        timedOut: false,
+        cancelled: false,
+        timeoutSeconds: 0
+    )
+    deviceA.recordOutcome(outcomeA)
+    check("T25 device A pending confirmation stays isolated", deviceA.pendingConfirmation?.commandId == "danger-1")
+    check("T25 device B has no pending confirmation", deviceB.pendingConfirmation == nil)
+    check("T25 device B has no last outcome", deviceB.lastOutcome == nil)
+    checkEqual(
+        "T25 device B resolves its own safe request",
+        deviceB.handleRequest(
+            isPaired: true,
+            isConnected: true,
+            body: ["command": "safe-1"],
+            deviceId: "phone-B",
+            now: t0
+        ),
+        .execute(safe)
+    )
+    checkEqual("T25 device A last outcome stays scoped to A", deviceA.lastOutcome, outcomeA)
+    check("T25 device B separately resolves no pending request", deviceB.resolvePending(allow: true) == .noPending)
+
+    let failedOutcome = RunCommandOutcome(
+        commandId: "danger-1",
+        exitCode: 2,
+        stdout: "out",
+        stderr: "err",
+        truncated: true,
+        timedOut: false,
+        cancelled: false,
+        timeoutSeconds: 0
+    )
+    let outputBody = RunCommandPacketCodec.encodeOutputBody(failedOutcome)
+    checkEqual("T25 output packet carries command id", outputBody["command"] as? String, "danger-1")
+    checkEqual("T25 output packet carries exit code", outputBody["exitCode"] as? Int, 2)
+    checkEqual("T25 output packet combines stdout and stderr", outputBody["output"] as? String, "out\nerr\n[output truncated]")
+    checkEqual("T25 output packet carries error output", outputBody["errorOutput"] as? String, "err")
+    checkEqual("T25 output packet signals truncation", outputBody["truncated"] as? Bool, true)
+    check("T25 failed outcome is not success", !failedOutcome.succeeded)
+
+    let timeoutOutcome = RunCommandOutcome(
+        commandId: "slow-1",
+        exitCode: RunCommandExitCodes.timedOut,
+        stdout: "slow",
+        stderr: "",
+        truncated: false,
+        timedOut: true,
+        cancelled: false,
+        timeoutSeconds: 30
+    )
+    let timeoutBody = RunCommandPacketCodec.encodeOutputBody(timeoutOutcome)
+    checkEqual("T25 timed out outcome sends timeout exit code", timeoutBody["exitCode"] as? Int, 124)
+    checkEqual("T25 timed out outcome flags timeout", timeoutBody["timedOut"] as? Bool, true)
+    checkEqual(
+        "T25 timed out output explains failure",
+        timeoutBody["output"] as? String,
+        "slow\n[command timed out after 30s]"
+    )
+    check("T25 timed out outcome is never success", !timeoutOutcome.succeeded)
+
+    let deniedOutcome = RunCommandOutcome.cancelledByUser(commandId: "danger-1")
+    checkEqual("T25 denied confirmation uses cancelled exit code", deniedOutcome.exitCode, RunCommandExitCodes.cancelledByUser)
+    check("T25 denied confirmation is never success", !deniedOutcome.succeeded)
+    check("T25 denied confirmation output is explicit", deniedOutcome.outputText.contains("cancelled"))
+    let removedOutcome = RunCommandOutcome.notConfigured(commandId: "danger-1")
+    checkEqual("T25 removed command uses not-configured code", removedOutcome.exitCode, RunCommandExitCodes.notConfigured)
+    check("T25 removed command is never success", !removedOutcome.succeeded)
+}
+
+// MARK: - T26 (US-18): exact args/no shell, output bounds, exit codes and timeout
+
+private func testRunCommandExecution() {
+    print("\nT26 — run command exact args, no shell, truncation, exit codes and timeout (US-18)")
+    let weirdArguments = [
+        "hello; touch /tmp/apfelbindung-pwned",
+        "$(echo pwned)",
+        "`id`",
+        "*",
+        "a b",
+        "line1\nline2",
+        "~"
+    ]
+    guard let spec = RunCommandProcessSpec.make(
+        for: RunCommand(name: "Echo", executable: "/bin/echo", arguments: weirdArguments),
+        homeDirectory: "/Users/test"
+    ) else {
+        check("T26 process spec builds from valid command", false)
+        return
+    }
+    checkEqual("T26 process spec uses exact executable URL", spec.executableURL.path, "/bin/echo")
+    checkEqual("T26 process spec preserves exact argument strings", spec.arguments, weirdArguments)
+    checkEqual("T26 process spec does not add arguments", spec.arguments.count, weirdArguments.count)
+    check(
+        "T26 process spec never selects a shell",
+        !["sh", "bash", "zsh"].contains(spec.executableURL.lastPathComponent)
+    )
+    check("T26 process spec does not inject -c", !spec.arguments.contains("-c"))
+    check(
+        "T26 process spec rejects relative executable",
+        RunCommandProcessSpec.make(for: RunCommand(name: "Bad", executable: "echo")) == nil
+    )
+    checkEqual(
+        "T26 process spec expands ~/ executable",
+        RunCommandProcessSpec.make(
+            for: RunCommand(name: "Tool", executable: "~/bin/tool"),
+            homeDirectory: "/Users/test"
+        )?.executableURL.path,
+        "/Users/test/bin/tool"
+    )
+
+    let tempDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apfelbindung-runcommand-exec-\(UUID().uuidString)", isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: tempDir) }
+    let markerURL = tempDir.appendingPathComponent("shell-would-create-this")
+    let literalArgs = [
+        "hello; touch \(markerURL.path)",
+        "$(echo pwned)",
+        "`id`",
+        "*",
+        "two words"
+    ]
+    let literalSpec = RunCommandProcessSpec(executableURL: URL(fileURLWithPath: "/bin/echo"), arguments: literalArgs)
+    let literalOutcome = RunCommandProcessRunner.run(spec: literalSpec, commandId: "literal-1", timeout: 5)
+    checkEqual("T26 echo process exits zero", literalOutcome.exitCode, 0)
+    checkEqual("T26 echo process captures exact literal arguments", literalOutcome.stdout, literalArgs.joined(separator: " ") + "\n")
+    check("T26 shell metacharacters are not interpreted", !literalOutcome.stdout.contains("\npwned"))
+    check("T26 shell redirection did not create a file", !FileManager.default.fileExists(atPath: markerURL.path))
+    check("T26 successful process is reported as success", literalOutcome.succeeded)
+    checkEqual("T26 successful process has no stderr", literalOutcome.stderr, "")
+    check("T26 successful process is not truncated", !literalOutcome.truncated)
+    check("T26 successful process is not timed out", !literalOutcome.timedOut)
+
+    let falseSpec = RunCommandProcessSpec(executableURL: URL(fileURLWithPath: "/usr/bin/false"), arguments: [])
+    let falseOutcome = RunCommandProcessRunner.run(spec: falseSpec, commandId: "false-1", timeout: 5)
+    checkEqual("T26 non-zero process exit code preserved", falseOutcome.exitCode, 1)
+    check("T26 non-zero exit is not success", !falseOutcome.succeeded)
+
+    let missingURL = tempDir.appendingPathComponent("missing-file")
+    let stderrSpec = RunCommandProcessSpec(executableURL: URL(fileURLWithPath: "/bin/cat"), arguments: [missingURL.path])
+    let stderrOutcome = RunCommandProcessRunner.run(spec: stderrSpec, commandId: "stderr-1", timeout: 5)
+    check("T26 stderr process fails with non-zero exit", stderrOutcome.exitCode != 0)
+    check("T26 stderr is captured", !stderrOutcome.stderr.isEmpty)
+    check("T26 failure output includes stderr", stderrOutcome.outputText.contains(stderrOutcome.stderr.trimmingCharacters(in: .whitespacesAndNewlines)))
+    check("T26 failure is not success", !stderrOutcome.succeeded)
+    checkEqual(
+        "T26 failure output packet includes exit code",
+        RunCommandProcessCodecHelper.exitCode(in: stderrOutcome),
+        Int(stderrOutcome.exitCode)
+    )
+
+    let missingExecutableSpec = RunCommandProcessSpec(
+        executableURL: URL(fileURLWithPath: "/nonexistent/apfelbindung-no-such-binary"),
+        arguments: []
+    )
+    let launchOutcome = RunCommandProcessRunner.run(spec: missingExecutableSpec, commandId: "launch-1", timeout: 5)
+    checkEqual("T26 launch failure uses launch-failed exit code", launchOutcome.exitCode, RunCommandExitCodes.launchFailed)
+    check("T26 launch failure is not success", !launchOutcome.succeeded)
+    check("T26 launch failure reports an error", !launchOutcome.stderr.isEmpty)
+
+    let buffer = RunCommandOutputBuffer(maxBytes: 5)
+    buffer.append(Data("abc".utf8))
+    checkEqual("T26 buffer stores bytes under limit", buffer.byteCount, 3)
+    check("T26 buffer not truncated under limit", !buffer.isTruncated)
+    buffer.append(Data("defg".utf8))
+    checkEqual("T26 buffer stays bounded at limit", buffer.byteCount, 5)
+    check("T26 buffer reports truncation", buffer.isTruncated)
+    checkEqual("T26 buffer keeps first bytes", buffer.string, "abcde")
+    buffer.append(Data("more".utf8))
+    checkEqual("T26 later chunks do not grow bounded buffer", buffer.byteCount, 5)
+    checkEqual("T26 later chunks do not alter bytes", buffer.string, "abcde")
+    let snapshot = buffer.snapshot()
+    checkEqual("T26 buffer snapshot exposes bounded data", snapshot.data, Data("abcde".utf8))
+    check("T26 buffer snapshot exposes truncation", snapshot.truncated)
+    let zeroBuffer = RunCommandOutputBuffer(maxBytes: 0)
+    zeroBuffer.append(Data("x".utf8))
+    check("T26 zero-limit buffer only marks truncation", zeroBuffer.isTruncated && zeroBuffer.byteCount == 0)
+
+    let longArg = String(repeating: "x", count: 200)
+    let longSpec = RunCommandProcessSpec(executableURL: URL(fileURLWithPath: "/bin/echo"), arguments: [longArg])
+    let truncatedOutcome = RunCommandProcessRunner.run(
+        spec: longSpec,
+        commandId: "long-1",
+        timeout: 5,
+        maxOutputBytes: 16
+    )
+    checkEqual("T26 long output process still exits zero", truncatedOutcome.exitCode, 0)
+    check("T26 long output is truncated", truncatedOutcome.truncated)
+    checkEqual("T26 truncated stdout respects byte cap", truncatedOutcome.stdout.utf8.count, 16)
+    checkEqual("T26 truncated stdout keeps prefix", truncatedOutcome.stdout, String(repeating: "x", count: 16))
+    check("T26 truncated output text includes marker", truncatedOutcome.outputText.contains("[output truncated]"))
+    check("T26 truncated exit-zero process still reports exit code", truncatedOutcome.succeeded)
+
+    check("T26 timeout policy false before deadline", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: 9.9, timeout: 10))
+    check("T26 timeout policy true at deadline", RunCommandTimeoutPolicy.shouldTerminate(elapsed: 10, timeout: 10))
+    check("T26 timeout policy true after deadline", RunCommandTimeoutPolicy.shouldTerminate(elapsed: 10.1, timeout: 10))
+    check("T26 timeout policy ignores negative elapsed", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: -1, timeout: 10))
+    check("T26 zero timeout disables deadline", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: 100, timeout: 0))
+    check("T26 negative timeout disables deadline", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: 100, timeout: -1))
+    check("T26 NaN elapsed never triggers timeout", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: .nan, timeout: 10))
+    check("T26 NaN timeout never triggers timeout", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: 10, timeout: .nan))
+    check("T26 infinite timeout never triggers timeout", !RunCommandTimeoutPolicy.shouldTerminate(elapsed: 10, timeout: .infinity))
+
+    let sleepSpec = RunCommandProcessSpec(executableURL: URL(fileURLWithPath: "/bin/sleep"), arguments: ["5"])
+    let started = Date()
+    let timedOutOutcome = RunCommandProcessRunner.run(
+        spec: sleepSpec,
+        commandId: "slow-1",
+        timeout: 0.25,
+        maxOutputBytes: 1024
+    )
+    let elapsed = Date().timeIntervalSince(started)
+    check("T26 running process is terminated at deadline", timedOutOutcome.timedOut)
+    checkEqual("T26 timed out outcome uses timeout exit code", timedOutOutcome.exitCode, RunCommandExitCodes.timedOut)
+    check("T26 timed out outcome is never success", !timedOutOutcome.succeeded)
+    check("T26 timed out output explains timeout", timedOutOutcome.outputText.contains("timed out"))
+    check("T26 timeout terminates promptly", elapsed < 3.0, "took \(elapsed)s")
+}
+
+private enum RunCommandProcessCodecHelper {
+    static func exitCode(in outcome: RunCommandOutcome) -> Int? {
+        RunCommandPacketCodec.encodeOutputBody(outcome)["exitCode"] as? Int
+    }
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -2672,6 +3391,9 @@ testConnectivityReport()
 testLockDevicePolicy()
 testFindDeviceRingState()
 testScreensaverAssertionState()
+testRunCommandStoreValidationAndPersistence()
+testRunCommandProtocolPolicyAndConfirmation()
+testRunCommandExecution()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {
