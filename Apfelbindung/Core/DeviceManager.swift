@@ -10,14 +10,10 @@ class DeviceManager: ObservableObject {
     var connections: [String: KDEConnection] = [:]
     private var connectingDeviceIds = Set<String>()
     private var tlsEstablishedDeviceIds = Set<String>()
-    @Published var pendingPairRequests = Set<String>() // devices WE sent pair request to
-    /// Pair-request timestamp per device (unix seconds). v8 verification keys are
-    /// SHA-256(sorted SPKIs + timestamp), where the timestamp is the one from the
-    /// ORIGINAL pair request — ours if we initiated, theirs if they did. Cleared
-    /// once pairing completes (or is undone) so a stale value can't leak into a
-    /// future pairing session.
-    private var pairTimestamps: [String: Int] = [:]
-    private var pendingIncomingPairDevices = Set<String>() // devices showing incoming pair dialog (prevents duplicate notifications)
+    @Published private(set) var pendingPairRequests = Set<String>() // devices WE sent pair request to
+    /// Pure pairing state machine (attempt tokens, v8 timestamps, replay/grace
+    /// handling, duplicate dialogs). The published set above mirrors it for UI.
+    private var pairingState = PairingState()
     private var lastPairRequestTime: [String: Date] = [:] // deviceId -> when we last sent pair request
     private var lastReconnectAttemptTime: [String: Date] = [:] // deviceId -> last outbound reconnect attempt
     private var lastHeartbeatSent: [String: Date] = [:] // deviceId -> last heartbeat sent
@@ -41,6 +37,10 @@ class DeviceManager: ObservableObject {
     private var isAsleep = false
 
     private init() {}
+
+    private func syncPendingPairRequests() {
+        pendingPairRequests = pairingState.pendingOutgoingDeviceIds
+    }
 
     private var inWakeRecoveryWindow: Bool {
         if let until = wakeRecoveryUntil {
@@ -788,21 +788,34 @@ class DeviceManager: ObservableObject {
         device.kdeConn = conn
 
         if Config.shared.isPaired(deviceId: deviceId) {
-            // Validate peer certificate matches stored cert (CVE-2025-32899 mitigation)
-            if let storedCertData = Config.shared.loadPairedDeviceCert(id: deviceId),
-               storedCertData.count > 1 { // >1 to skip old placeholder bytes
-                if let peerCert = conn.getPeerCertificate() {
-                    let peerData = SecCertificateCopyData(peerCert) as Data
-                    if peerData != storedCertData {
-                        KLog.log("[Security] Certificate mismatch for \(device.name) — rejecting impersonator")
-                        conn.disconnect()
-                        return
-                    }
-                } else {
-                    KLog.log("[Security] No peer certificate from \(device.name) — rejecting")
-                    conn.disconnect()
-                    return
-                }
+            // Validate peer certificate matches stored cert (CVE-2025-32899 mitigation).
+            // Fail closed if the stored cert is missing/corrupt or the peer cert is absent.
+            let storedCertData = Config.shared.loadPairedDeviceCert(id: deviceId)
+            let peerCertData = conn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+            let securityDecision = ConnectionSecurityPolicy.evaluate(
+                isPaired: true,
+                storedCertificate: storedCertData,
+                peerCertificate: peerCertData
+            )
+            switch securityDecision {
+            case .allowPairedCertificatePinned:
+                break
+            case .rejectCertificateMismatch:
+                KLog.log("[Security] Certificate mismatch for \(device.name) — rejecting impersonator")
+                conn.disconnect()
+                return
+            case .rejectMissingPeerCertificate:
+                KLog.log("[Security] No peer certificate from \(device.name) — rejecting")
+                conn.disconnect()
+                return
+            case .rejectMissingStoredCertificate:
+                KLog.log("[Security] Missing stored certificate for \(device.name) — rejecting")
+                conn.disconnect()
+                return
+            case .allowUnpaired:
+                KLog.log("[Security] Unexpected unpinned decision for paired \(device.name) — rejecting")
+                conn.disconnect()
+                return
             }
             self.updateDeviceState(device, to: .paired)
             // A finalized link of any route proves the phone is reachable. Publish it so
@@ -829,12 +842,11 @@ class DeviceManager: ObservableObject {
         // ONLY if enough time has passed since the last send (debounce).
         // The phone reconnects TCP during pairing (new TLS session). Without debouncing,
         // each reconnect triggers a re-send, causing duplicate pair notifications on Android.
-        if pendingPairRequests.contains(deviceId) {
+        if let pending = pairingState.pendingRequest(for: deviceId) {
             let timeSinceLastSend = lastPairRequestTime[deviceId].map { Date().timeIntervalSince($0) } ?? .infinity
             if timeSinceLastSend > 5 {
                 // Reuse the original request timestamp — it feeds the v8 verification key
-                let ts = pairTimestamps[deviceId] ?? Int(Date().timeIntervalSince1970)
-                pairTimestamps[deviceId] = ts
+                let ts = pending.timestamp
                 let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: ts)
                 device.send(pairPacket)
                 lastPairRequestTime[deviceId] = Date()
@@ -1170,15 +1182,18 @@ class DeviceManager: ObservableObject {
     func requestPairing(deviceId: String) {
         guard let device = devices[deviceId] else { return }
 
-        pendingPairRequests.insert(deviceId)
+        // A fresh attempt gets a new token/timestamp so timeouts/retries from a
+        // previous attempt can never clear or mutate this one.
+        let request = pairingState.beginOutgoingRequest(deviceId: deviceId, now: Date())
+        syncPendingPairRequests()
+        let ts = request.timestamp
+        let token = request.token
 
         // Find the active connection — either device.kdeConn or from connections dict
         let conn = device.kdeConn ?? connections[deviceId]
 
         if let conn = conn, conn.running, conn.fd >= 0 {
             // Send pair request on the active connection
-            let ts = Int(Date().timeIntervalSince1970)
-            pairTimestamps[deviceId] = ts
             let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: ts)
             conn.send(pairPacket)
             lastPairRequestTime[deviceId] = Date()
@@ -1188,40 +1203,44 @@ class DeviceManager: ObservableObject {
             KLog.log("[Pairing] No active connection to \(device.name), broadcasting and waiting")
             broadcastIdentity()
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard let self = self, self.pendingPairRequests.contains(deviceId) else { return }
+                guard let self = self,
+                      let pending = self.pairingState.pendingRequest(for: deviceId, token: token) else { return }
                 let retryConn = device.kdeConn ?? self.connections[deviceId]
                 if let c = retryConn, c.running, c.fd >= 0 {
-                    let ts = self.pairTimestamps[deviceId] ?? Int(Date().timeIntervalSince1970)
-                    self.pairTimestamps[deviceId] = ts
-                    let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: ts)
+                    let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: pending.timestamp)
                     c.send(pairPacket)
                     self.lastPairRequestTime[deviceId] = Date()
-                    KLog.log("[Pairing] Sent pair request to \(device.name) on retry (fd=\(c.fd), ts=\(ts))")
+                    KLog.log("[Pairing] Sent pair request to \(device.name) on retry (fd=\(c.fd), ts=\(pending.timestamp))")
                 } else {
                     KLog.log("[Pairing] Still no connection to \(device.name), will send on next connect")
                 }
             }
         }
 
-        // Auto-cancel after 30s if no response
+        // Auto-cancel after 30s if no response — only if this exact attempt is still current.
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
-            if self?.pendingPairRequests.contains(deviceId) == true {
-                self?.pendingPairRequests.remove(deviceId)
-                KLog.log("[Pairing] Pair request to \(device.name) timed out")
-            }
+            guard let self = self else { return }
+            guard self.pairingState.timeoutOutgoingRequest(deviceId: deviceId, token: token, now: Date()) else { return }
+            self.syncPendingPairRequests()
+            KLog.log("[Pairing] Pair request to \(device.name) timed out")
         }
     }
 
     func verificationKey(for deviceId: String) -> String? {
         guard let conn = connections[deviceId] ?? device(for: deviceId)?.kdeConn else { return nil }
-        let key = VerificationKeyHelper.computeFromConnection(conn: conn, pairTimestamp: pairTimestamps[deviceId])
+        let key = VerificationKeyHelper.computeFromConnection(
+            conn: conn,
+            pairTimestamp: pairingState.cachedPairTimestamp(for: deviceId)
+        )
         return key.isEmpty ? nil : key
     }
 
     private func device(for id: String) -> Device? { devices[id] }
 
     func cancelPairing(deviceId: String) {
-        pendingPairRequests.remove(deviceId)
+        pairingState.cancelPairing(deviceId: deviceId)
+        lastPairRequestTime.removeValue(forKey: deviceId)
+        syncPendingPairRequests()
         KLog.log("[Pairing] Cancelled pairing request for \(deviceId)")
     }
 
@@ -1231,9 +1250,9 @@ class DeviceManager: ObservableObject {
         device.send(unpairPacket)
         Config.shared.removePairedDevice(id: deviceId)
         NotificationStore.shared.hideNotifications(for: deviceId)
-        pendingPairRequests.remove(deviceId)
-        recentlyPairedDevices.removeValue(forKey: deviceId)
-        pairTimestamps.removeValue(forKey: deviceId)
+        pairingState.clearForUnpair(deviceId: deviceId)
+        lastPairRequestTime.removeValue(forKey: deviceId)
+        syncPendingPairRequests()
         self.updateDeviceState(device, to: .discovered)
         stopAllPlugins(for: device)
         device.plugins.removeAll()
@@ -1248,153 +1267,170 @@ class DeviceManager: ObservableObject {
         let pair = packet.body["pair"]?.value as? Bool ?? false
         // v8: pair packets carry a `timestamp` (unix seconds). It feeds the verification
         // key, so ownership matters: if THEY initiated, their timestamp is the shared
-        // key input; if WE initiated, ours is already cached in pairTimestamps.
+        // key input; if WE initiated, ours is cached in PairingState.
         let rawTimestamp = packet.body["timestamp"]?.value
         let remoteTimestamp = (rawTimestamp as? Int64).map(Int.init) ?? rawTimestamp as? Int
-        KLog.log("[Pairing] Received pair=\(pair) from \(device.name) (isPaired=\(Config.shared.isPaired(deviceId: deviceId)), pending=\(pendingPairRequests.contains(deviceId)), remoteTs=\(remoteTimestamp.map(String.init) ?? "none"))")
+        let now = Date()
+        // Re-hydrate consumed timestamps persisted across app restarts so a
+        // replayed pair packet is rejected even after relaunch.
+        pairingState.importConsumedTimestamps(
+            deviceId: deviceId,
+            timestamps: Config.shared.consumedPairTimestamps(for: deviceId)
+        )
+        KLog.log("[Pairing] Received pair=\(pair) from \(device.name) (isPaired=\(Config.shared.isPaired(deviceId: deviceId)), pending=\(pairingState.hasPendingOutgoing(deviceId)), remoteTs=\(remoteTimestamp.map(String.init) ?? "none"))")
 
         if pair {
-            // If WE initiated the pairing, the phone's "pair: true" is acceptance — complete directly
-            if pendingPairRequests.contains(deviceId) {
-                KLog.log("[Pairing] Accepted by \(device.name)")
-                pendingPairRequests.remove(deviceId)
-                completePairing(device: device, conn: conn)
+            // If WE initiated the pairing, the phone's "pair: true" is acceptance — but
+            // only when its v8 timestamp matches the cached pending request timestamp.
+            if pairingState.hasPendingOutgoing(deviceId) {
+                if let acceptance = pairingState.evaluateOutgoingAcceptance(deviceId: deviceId, remoteTimestamp: remoteTimestamp) {
+                    switch acceptance {
+                    case .accept(let timestamp):
+                        KLog.log("[Pairing] Accepted by \(device.name) (ts=\(timestamp))")
+                        completePairing(device: device, conn: conn, pairTimestamp: timestamp)
+                    case .rejectMissingTimestamp(let expected):
+                        KLog.log("[Security] Rejecting pair acceptance from \(device.name): missing timestamp (expected \(expected))")
+                    case .rejectTimestampMismatch(let expected, let received):
+                        KLog.log("[Security] Rejecting pair acceptance from \(device.name): timestamp mismatch (expected \(expected), got \(received))")
+                    }
+                }
                 return
             }
 
             // Already paired — this is a re-confirmation (phone reconnected, sent pair=true again).
-            // Silently accept it. Don't show a pairing dialog. Echo their timestamp when
-            // present — Android validates the window on pair packets.
+            // Silently accept it without a dialog or state/certificate mutation. Echo their
+            // timestamp when present — Android validates the window on pair packets.
             if Config.shared.isPaired(deviceId: deviceId) {
                 KLog.log("[Pairing] Already paired with \(device.name), confirming re-pair silently")
-                let response = NetworkPacket.pairPacket(pair: true, timestamp: remoteTimestamp ?? pairTimestamps[deviceId] ?? Int(Date().timeIntervalSince1970))
-                conn.send(response)
-                completePairing(device: device, conn: conn)
+                let ts = remoteTimestamp ?? pairingState.cachedPairTimestamp(for: deviceId) ?? Int(now.timeIntervalSince1970)
+                conn.send(NetworkPacket.pairPacket(pair: true, timestamp: ts))
                 return
             }
 
-            // Phone initiated — show dialog.
-            // Guard: don't show duplicate dialogs. The phone re-sends pair=true on every
-            // new connection (~15s cycle for unpaired devices). Without this guard, the user
-            // gets a new notification every 15 seconds.
-            if pendingIncomingPairDevices.contains(deviceId) {
-                KLog.log("[Pairing] Already showing pair dialog for \(device.name), ignoring duplicate")
-                return
-            }
-            pendingIncomingPairDevices.insert(deviceId)
-            KLog.log("[Pairing] Request from \(device.name)")
-            // v8: THEIR request timestamp is the verification-key input on both sides —
-            // cache it before the dialog and pass it to the key computation.
-            if let ts = remoteTimestamp {
-                pairTimestamps[deviceId] = ts
-            }
-            // Pre-capture cert now — conn.getPeerCertificate() may return nil later if
-            // the phone's connection cycles during runModal() and SSL is cleaned up.
-            let preCapturedCert = conn.getPeerCertificate()
-            let keyTimestamp = pairTimestamps[deviceId]
-            PairingHandler.showPairingRequest(from: device, connection: conn, pairTimestamp: keyTimestamp) { [weak self] accepted in
-                guard let self = self else { return }
-                // defer ensures cleanup even if something throws or returns early
-                defer { self.pendingIncomingPairDevices.remove(deviceId) }
-                // Re-fetch device — it may have been recreated during the dialog
-                guard let device = self.devices[deviceId] else { return }
-                if accepted {
-                    // Use the CURRENT active connection — the original one captured
-                    // in the closure is likely dead (unpaired connections cycle ~15s).
-                    let activeConn = self.connections[deviceId] ?? conn
-                    // Update device's connection reference — device.send() uses kdeConn,
-                    // which may still point to the dead connection from before the dialog.
-                    device.kdeConn = activeConn
-                    // Echo THEIR request timestamp — Android recomputes the verification
-                    // key from the original request and validates the ±30min window.
-                    let responseTs = remoteTimestamp ?? keyTimestamp ?? Int(Date().timeIntervalSince1970)
-                    let response = NetworkPacket.pairPacket(pair: true, timestamp: responseTs)
-                    // Send directly on activeConn as belt-and-suspenders
-                    activeConn.send(response)
-                    KLog.log("[Pairing] Sent pair=true response to \(device.name) on fd=\(activeConn.fd) (ts=\(responseTs))")
-                    self.completePairing(device: device, conn: activeConn, preCapturedCert: preCapturedCert)
-                } else {
-                    let response = NetworkPacket.pairPacket(pair: false)
-                    device.send(response)
+            // Phone initiated — validate freshness/replay and show the dialog once.
+            // A phone re-sends pair=true on every new connection (~15s cycle for unpaired
+            // devices); duplicate dialogs must stay suppressed.
+            let decision = pairingState.evaluateIncomingRequest(
+                deviceId: deviceId,
+                isPaired: false,
+                remoteTimestamp: remoteTimestamp,
+                now: now
+            )
+            switch decision {
+            case .presentDialog(let timestamp):
+                KLog.log("[Pairing] Request from \(device.name) (ts=\(timestamp))")
+                // Pre-capture cert now — conn.getPeerCertificate() may return nil later if
+                // the phone's connection cycles during runModal() and SSL is cleaned up.
+                let preCapturedCert = conn.getPeerCertificate()
+                let keyTimestamp = pairingState.cachedPairTimestamp(for: deviceId) ?? timestamp
+                PairingHandler.showPairingRequest(from: device, connection: conn, pairTimestamp: keyTimestamp) { [weak self] accepted in
+                    guard let self = self else { return }
+                    // defer ensures cleanup even if something throws or returns early
+                    defer {
+                        self.pairingState.finishIncomingDialog(deviceId: deviceId)
+                        self.syncPendingPairRequests()
+                    }
+                    // Re-fetch device — it may have been recreated during the dialog
+                    guard let device = self.devices[deviceId] else { return }
+                    if accepted {
+                        // Use the CURRENT active connection — the original one captured
+                        // in the closure is likely dead (unpaired connections cycle ~15s).
+                        let activeConn = self.connections[deviceId] ?? conn
+                        // Update device's connection reference — device.send() uses kdeConn,
+                        // which may still point to the dead connection from before the dialog.
+                        device.kdeConn = activeConn
+                        // Echo THEIR request timestamp — Android recomputes the verification
+                        // key from the original request and validates the ±30min window.
+                        let response = NetworkPacket.pairPacket(pair: true, timestamp: timestamp)
+                        activeConn.send(response)
+                        KLog.log("[Pairing] Sent pair=true response to \(device.name) on fd=\(activeConn.fd) (ts=\(timestamp))")
+                        self.completePairing(device: device, conn: activeConn, preCapturedCert: preCapturedCert, pairTimestamp: timestamp)
+                    } else {
+                        let response = NetworkPacket.pairPacket(pair: false)
+                        device.send(response)
+                    }
                 }
+            case .ignoreDuplicateDialog:
+                KLog.log("[Pairing] Already showing pair dialog for \(device.name), ignoring duplicate")
+            case .ignorePendingOutgoing:
+                KLog.log("[Pairing] Ignoring incoming pair request from \(device.name) — outgoing request pending")
+            case .rejectMissingTimestamp:
+                KLog.log("[Security] Rejecting pair request from \(device.name): missing v8 timestamp")
+            case .rejectStaleTimestamp(let timestamp):
+                KLog.log("[Security] Rejecting stale pair request from \(device.name) (ts=\(timestamp))")
+            case .rejectReplayedTimestamp(let timestamp):
+                KLog.log("[Security] Rejecting replayed pair request from \(device.name) (ts=\(timestamp))")
+            case .confirmAlreadyPaired:
+                KLog.log("[Pairing] Already paired with \(device.name), ignoring duplicate request")
             }
         } else {
             // Unpair request from remote
             let wasPaired = Config.shared.isPaired(deviceId: deviceId)
-            let hadPendingRequest = pendingPairRequests.contains(deviceId)
-
-            if wasPaired {
+            switch pairingState.evaluateUnpair(deviceId: deviceId, isPaired: wasPaired, now: now) {
+            case .ignoreGracePeriod:
                 // Ignore pair=false within 10s of completing pairing — it's the phone's
                 // new connection sending initial state, not an actual unpair request
-                if let pairedAt = recentlyPairedDevices[deviceId],
-                   Date().timeIntervalSince(pairedAt) < 10 {
-                    KLog.log("[Pairing] Ignoring pair=false from \(device.name) — just paired \(Int(Date().timeIntervalSince(pairedAt)))s ago")
-                    return
-                }
+                let elapsed = pairingState.recentlyPaired[deviceId].map { Int(now.timeIntervalSince($0)) } ?? 0
+                KLog.log("[Pairing] Ignoring pair=false from \(device.name) — just paired \(elapsed)s ago")
+            case .unpair:
                 Config.shared.removePairedDevice(id: deviceId)
                 NotificationStore.shared.hideNotifications(for: deviceId)
                 self.updateDeviceState(device, to: .discovered)
                 stopAllPlugins(for: device)
                 device.plugins.removeAll()
-                recentlyPairedDevices.removeValue(forKey: deviceId)
-                pairTimestamps.removeValue(forKey: deviceId)
+                pairingState.clearForUnpair(deviceId: deviceId)
+                syncPendingPairRequests()
                 // Disconnect the TLS connection — unpaired device shouldn't keep the channel open
                 conn.disconnect()
                 connections.removeValue(forKey: deviceId)
                 tlsEstablishedDeviceIds.remove(deviceId)
                 KLog.log("[Pairing] \(device.name) unpaired by remote, connection closed")
-            }
-
-            if !wasPaired && !hadPendingRequest {
-                KLog.log("[Pairing] Ignoring unpair from \(device.name) — not paired")
-            } else if hadPendingRequest {
+            case .keepPendingOutgoing:
                 // Phone sent pair=false while we have a pending request.
                 // This is normal — the phone clears old state before responding.
                 // Don't retry — just wait for the pair=true on this connection.
                 KLog.log("[Pairing] Waiting for pair acceptance from \(device.name)")
+            case .ignoreNotPaired:
+                KLog.log("[Pairing] Ignoring unpair from \(device.name) — not paired")
             }
         }
     }
 
-    private var recentlyPairedDevices: [String: Date] = [:] // deviceId -> when paired
-
-    /// Prune entries older than 30s — only needed for the 10s grace period check
-    private func pruneRecentlyPairedDevices() {
-        let cutoff = Date().addingTimeInterval(-30)
-        recentlyPairedDevices = recentlyPairedDevices.filter { $0.value > cutoff }
-    }
-
-    func completePairing(device: Device, conn: KDEConnection, preCapturedCert: SecCertificate? = nil) {
-        // Guard against duplicate completePairing calls (reconnect re-confirmation, race conditions)
-        if device.connectionState == .paired && Config.shared.isPaired(deviceId: device.id) {
-            // Already fully paired — just refresh the timestamp
-            recentlyPairedDevices[device.id] = Date()
-            KLog.log("[Pairing] Already paired with \(device.name), refreshing state")
+    func completePairing(device: Device, conn: KDEConnection, preCapturedCert: SecCertificate? = nil, pairTimestamp: Int? = nil) {
+        // Guard against duplicate completePairing calls and replayed pair packets for
+        // an already paired device: never replace an existing pinned certificate.
+        if Config.shared.isPaired(deviceId: device.id) {
+            KLog.log("[Pairing] Already paired with \(device.name), ignoring duplicate completion")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
             return
         }
 
-        recentlyPairedDevices[device.id] = Date()
-        pruneRecentlyPairedDevices()
-        // Always clear pending state — whether we initiated or phone did
-        pendingPairRequests.remove(device.id)
-        // The pair-request timestamp served its purpose (verification key during the
-        // dialog) — drop it so a stale value can't leak into a future pairing session.
-        pairTimestamps.removeValue(forKey: device.id)
+        let effectiveTimestamp = pairTimestamp ?? pairingState.cachedPairTimestamp(for: device.id)
 
         // Save peer certificate — REQUIRED for secure pairing.
         // Fall back to preCapturedCert if the connection cycled during a runModal() dialog.
         let peerCert = conn.getPeerCertificate() ?? preCapturedCert
         guard let peerCert = peerCert else {
             KLog.log("[Pairing] CRITICAL: No peer certificate from \(device.name) — refusing to pair. Connection has no trust anchor.")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
             return
         }
         let certData = SecCertificateCopyData(peerCert) as Data
+        // Repair after unpair writes the newly confirmed peer certificate, replacing
+        // any prior pinned cert; the old certificate can no longer reconnect.
         Config.shared.savePairedDevice(id: device.id, certData: certData)
+        if let timestamp = effectiveTimestamp {
+            Config.shared.recordConsumedPairTimestamp(timestamp, for: device.id)
+        }
         KLog.log("[Pairing] Saved peer certificate for \(device.name) (\(certData.count) bytes)")
 
         Config.shared.saveDeviceName(device.name, for: device.id)
         Config.shared.saveDeviceType(device.type, for: device.id)
 
+        pairingState.markPaired(deviceId: device.id, timestamp: effectiveTimestamp, now: Date())
+        syncPendingPairRequests()
         self.updateDeviceState(device, to: .paired)
         initializePlugins(for: device)
         KLog.log("[Pairing] Completed with \(device.name)")

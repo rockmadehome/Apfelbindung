@@ -10,6 +10,7 @@ swiftc -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Core/KeepAliveProfile.swift" \
   "$ROOT/Apfelbindung/Core/ConnectionPacket.swift" \
   "$ROOT/Apfelbindung/Core/PluginManifest.swift" \
+  "$ROOT/Apfelbindung/Core/PairingPolicy.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 
 "$ROOT/.build/logic-tests"

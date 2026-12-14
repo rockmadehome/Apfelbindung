@@ -152,6 +152,19 @@ class Config: ObservableObject {
         return UserDefaults.standard.dictionary(forKey: "pairedDeviceIPs") as? [String: String] ?? [:]
     }
 
+    /// Pair timestamps that completed a pairing for this device. Kept across
+    /// unpair/restart so replayed v8 pair packets are rejected (US-27).
+    func consumedPairTimestamps(for id: String) -> Set<Int> {
+        let values = UserDefaults.standard.array(forKey: "consumedPairTimestamps_\(id)") as? [Int] ?? []
+        return Set(values)
+    }
+
+    func recordConsumedPairTimestamp(_ timestamp: Int, for id: String) {
+        var timestamps = consumedPairTimestamps(for: id)
+        guard timestamps.insert(timestamp).inserted else { return }
+        UserDefaults.standard.set(Array(timestamps), forKey: "consumedPairTimestamps_\(id)")
+    }
+
     func enabledPlugins(for deviceId: String) -> Set<String> {
         let key = "enabledPlugins_\(deviceId)"
         if let arr = UserDefaults.standard.array(forKey: key) as? [String] {

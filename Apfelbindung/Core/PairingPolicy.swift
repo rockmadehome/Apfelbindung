@@ -1,0 +1,264 @@
+import Foundation
+
+/// Pure pairing policy and state machine used by `DeviceManager`.
+///
+/// Kept free of AppKit/Security so `Tools/LogicTests` can compile and exercise
+/// every security decision without an app bundle, UI, or real peer.
+enum PairingTimestampPolicy {
+    /// v8 pair packets are valid only within ±30 minutes of local time.
+    static let validityWindowSeconds: Int = 30 * 60
+
+    static func isFresh(_ timestamp: Int?, now: Int) -> Bool {
+        guard let timestamp = timestamp else { return false }
+        let (delta, overflow) = now.subtractingReportingOverflow(timestamp)
+        guard !overflow else { return false }
+        return delta >= -validityWindowSeconds && delta <= validityWindowSeconds
+    }
+}
+
+struct PairingPendingRequest: Equatable {
+    let token: UUID
+    let timestamp: Int
+}
+
+enum PairingOutgoingAcceptance: Equatable {
+    case accept(timestamp: Int)
+    case rejectMissingTimestamp(expected: Int)
+    case rejectTimestampMismatch(expected: Int, received: Int)
+}
+
+enum PairingIncomingDecision: Equatable {
+    case confirmAlreadyPaired
+    case presentDialog(timestamp: Int)
+    case ignoreDuplicateDialog
+    case ignorePendingOutgoing
+    case rejectMissingTimestamp
+    case rejectStaleTimestamp(timestamp: Int)
+    case rejectReplayedTimestamp(timestamp: Int)
+}
+
+enum PairingUnpairDecision: Equatable {
+    case unpair
+    case ignoreGracePeriod
+    case keepPendingOutgoing
+    case ignoreNotPaired
+}
+
+/// Certificate pinning decision for an incoming TLS connection.
+enum ConnectionSecurityDecision: Equatable {
+    case allowUnpaired
+    case allowPairedCertificatePinned
+    case rejectMissingStoredCertificate
+    case rejectMissingPeerCertificate
+    case rejectCertificateMismatch
+
+    var isAllowed: Bool {
+        switch self {
+        case .allowUnpaired, .allowPairedCertificatePinned:
+            return true
+        case .rejectMissingStoredCertificate, .rejectMissingPeerCertificate, .rejectCertificateMismatch:
+            return false
+        }
+    }
+
+    /// True only when the peer proved possession of the pinned certificate.
+    var authorizesPairedSession: Bool {
+        self == .allowPairedCertificatePinned
+    }
+}
+
+enum ConnectionSecurityPolicy {
+    /// Decide whether a connection from `peerCertificate` may proceed.
+    /// Paired devices must present the exact stored DER certificate; missing or
+    /// corrupted stored certificates fail closed. Unpaired devices are allowed
+    /// only as unpaired/discovered peers (no plugins, no paired state).
+    static func evaluate(
+        isPaired: Bool,
+        storedCertificate: Data?,
+        peerCertificate: Data?
+    ) -> ConnectionSecurityDecision {
+        guard isPaired else { return .allowUnpaired }
+        guard let stored = storedCertificate, stored.count > 1 else {
+            return .rejectMissingStoredCertificate
+        }
+        guard let peer = peerCertificate, !peer.isEmpty else {
+            return .rejectMissingPeerCertificate
+        }
+        return stored == peer ? .allowPairedCertificatePinned : .rejectCertificateMismatch
+    }
+}
+
+/// In-memory pairing state per device. All time-dependent methods take `now`
+/// so tests are deterministic. Consumed timestamps survive unpair/cancel so a
+/// replayed v8 pair packet cannot re-pair an unpaired device.
+struct PairingState {
+    static let justPairedGraceInterval: TimeInterval = 10
+    private static let recentlyPairedRetention: TimeInterval = 30
+
+    private(set) var pendingOutgoing: [String: PairingPendingRequest] = [:]
+    private(set) var pendingIncomingDialogs: Set<String> = []
+    private(set) var pendingIncomingTimestamps: [String: Int] = [:]
+    private(set) var recentlyPaired: [String: Date] = [:]
+    private(set) var consumedTimestamps: [String: Set<Int>] = [:]
+    private var lastOutgoingTimestamps: [String: Int] = [:]
+
+    var pendingOutgoingDeviceIds: Set<String> {
+        Set(pendingOutgoing.keys)
+    }
+
+    func hasPendingOutgoing(_ deviceId: String) -> Bool {
+        pendingOutgoing[deviceId] != nil
+    }
+
+    func pendingRequest(for deviceId: String) -> PairingPendingRequest? {
+        pendingOutgoing[deviceId]
+    }
+
+    func pendingRequest(for deviceId: String, token: UUID) -> PairingPendingRequest? {
+        guard let request = pendingOutgoing[deviceId], request.token == token else { return nil }
+        return request
+    }
+
+    func pendingTimestamp(for deviceId: String) -> Int? {
+        pendingOutgoing[deviceId]?.timestamp
+    }
+
+    /// Timestamp that feeds the v8 verification key for the current pairing flow.
+    func cachedPairTimestamp(for deviceId: String) -> Int? {
+        pendingIncomingTimestamps[deviceId] ?? pendingOutgoing[deviceId]?.timestamp
+    }
+
+    func isShowingIncomingDialog(_ deviceId: String) -> Bool {
+        pendingIncomingDialogs.contains(deviceId)
+    }
+
+    func isTimestampConsumed(deviceId: String, timestamp: Int) -> Bool {
+        consumedTimestamps[deviceId]?.contains(timestamp) == true
+    }
+
+    /// Hydrate consumed timestamps persisted across app restarts.
+    mutating func importConsumedTimestamps(deviceId: String, timestamps: Set<Int>) {
+        guard !timestamps.isEmpty else { return }
+        consumedTimestamps[deviceId, default: []].formUnion(timestamps)
+    }
+
+    /// Start a new outgoing request. Each attempt gets a fresh token so stale
+    /// 30s timeouts or 2s retries from older attempts become no-ops.
+    mutating func beginOutgoingRequest(deviceId: String, now: Date, timestamp: Int? = nil) -> PairingPendingRequest {
+        var ts = timestamp ?? Int(now.timeIntervalSince1970)
+        // Never reuse a timestamp from an earlier attempt or a completed pairing:
+        // an old acceptance/replay must not be able to complete a new request.
+        if let last = lastOutgoingTimestamps[deviceId], ts <= last {
+            ts = last + 1
+        }
+        while consumedTimestamps[deviceId]?.contains(ts) == true {
+            ts += 1
+        }
+        lastOutgoingTimestamps[deviceId] = ts
+        let request = PairingPendingRequest(token: UUID(), timestamp: ts)
+        pendingOutgoing[deviceId] = request
+        return request
+    }
+
+    /// Validate a peer's pair=true response against our pending request.
+    /// v8 Android echoes the timestamp from the original request; a missing,
+    /// stale or replayed timestamp must not complete pairing.
+    func evaluateOutgoingAcceptance(deviceId: String, remoteTimestamp: Int?) -> PairingOutgoingAcceptance? {
+        guard let pending = pendingOutgoing[deviceId] else { return nil }
+        guard let remoteTimestamp = remoteTimestamp else {
+            return .rejectMissingTimestamp(expected: pending.timestamp)
+        }
+        guard remoteTimestamp == pending.timestamp else {
+            return .rejectTimestampMismatch(expected: pending.timestamp, received: remoteTimestamp)
+        }
+        return .accept(timestamp: pending.timestamp)
+    }
+
+    @discardableResult
+    mutating func timeoutOutgoingRequest(deviceId: String, token: UUID, now: Date) -> Bool {
+        guard let current = pendingOutgoing[deviceId], current.token == token else { return false }
+        pendingOutgoing.removeValue(forKey: deviceId)
+        return true
+    }
+
+    mutating func cancelPairing(deviceId: String) {
+        pendingOutgoing.removeValue(forKey: deviceId)
+        pendingIncomingDialogs.remove(deviceId)
+        pendingIncomingTimestamps.removeValue(forKey: deviceId)
+    }
+
+    mutating func evaluateIncomingRequest(
+        deviceId: String,
+        isPaired: Bool,
+        remoteTimestamp: Int?,
+        now: Date
+    ) -> PairingIncomingDecision {
+        if isPaired { return .confirmAlreadyPaired }
+        if pendingOutgoing[deviceId] != nil { return .ignorePendingOutgoing }
+        if pendingIncomingDialogs.contains(deviceId) { return .ignoreDuplicateDialog }
+        guard let timestamp = remoteTimestamp else { return .rejectMissingTimestamp }
+        let nowSeconds = Int(now.timeIntervalSince1970)
+        guard PairingTimestampPolicy.isFresh(timestamp, now: nowSeconds) else {
+            return .rejectStaleTimestamp(timestamp: timestamp)
+        }
+        if consumedTimestamps[deviceId]?.contains(timestamp) == true {
+            return .rejectReplayedTimestamp(timestamp: timestamp)
+        }
+        pendingIncomingDialogs.insert(deviceId)
+        pendingIncomingTimestamps[deviceId] = timestamp
+        return .presentDialog(timestamp: timestamp)
+    }
+
+    mutating func finishIncomingDialog(deviceId: String) {
+        pendingIncomingDialogs.remove(deviceId)
+        pendingIncomingTimestamps.removeValue(forKey: deviceId)
+    }
+
+    func evaluateUnpair(deviceId: String, isPaired: Bool, now: Date) -> PairingUnpairDecision {
+        if isPaired {
+            if let pairedAt = recentlyPaired[deviceId],
+               now.timeIntervalSince(pairedAt) < Self.justPairedGraceInterval {
+                return .ignoreGracePeriod
+            }
+            return .unpair
+        }
+        if pendingOutgoing[deviceId] != nil {
+            return .keepPendingOutgoing
+        }
+        return .ignoreNotPaired
+    }
+
+    /// Record a successful pairing. The timestamp is consumed permanently for
+    /// replay protection; pending outgoing/incoming state is cleared.
+    mutating func markPaired(deviceId: String, timestamp: Int?, now: Date) {
+        if let timestamp = timestamp {
+            consumedTimestamps[deviceId, default: []].insert(timestamp)
+        }
+        pendingOutgoing.removeValue(forKey: deviceId)
+        pendingIncomingDialogs.remove(deviceId)
+        pendingIncomingTimestamps.removeValue(forKey: deviceId)
+        recentlyPaired[deviceId] = now
+        pruneRecentlyPaired(now: now)
+    }
+
+    mutating func pruneRecentlyPaired(now: Date) {
+        let cutoff = now.addingTimeInterval(-Self.recentlyPairedRetention)
+        recentlyPaired = recentlyPaired.filter { $0.value > cutoff }
+    }
+
+    /// Clear pairing progress on unpair. Consumed timestamps are intentionally
+    /// preserved so the old pairing request cannot replay the device back in.
+    mutating func clearForUnpair(deviceId: String) {
+        pendingOutgoing.removeValue(forKey: deviceId)
+        pendingIncomingDialogs.remove(deviceId)
+        pendingIncomingTimestamps.removeValue(forKey: deviceId)
+        recentlyPaired.removeValue(forKey: deviceId)
+    }
+
+    /// Drop pending state after a failed completion (e.g. missing peer cert).
+    mutating func clearPendingPairing(deviceId: String) {
+        pendingOutgoing.removeValue(forKey: deviceId)
+        pendingIncomingDialogs.remove(deviceId)
+        pendingIncomingTimestamps.removeValue(forKey: deviceId)
+    }
+}

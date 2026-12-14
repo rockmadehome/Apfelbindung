@@ -11,6 +11,7 @@ import Foundation
 //     Apfelbindung/Core/KeepAliveProfile.swift \
 //     Apfelbindung/Core/ConnectionPacket.swift \
 //     Apfelbindung/Core/PluginManifest.swift \
+//     Apfelbindung/Core/PairingPolicy.swift \
 //     Tools/LogicTests/main.swift
 //   /tmp/apfelbindung-logic-tests
 
@@ -448,6 +449,401 @@ private func uniqueInOrder(_ values: [String]) -> [String] {
     return result
 }
 
+// MARK: - T8 (US-26/US-27): pairing timestamps, dialogs and re-confirmation
+
+private func testPairingTimestampsAndDialogs() {
+    print("\nT8 — pairing timestamp and dialog policy (US-26/US-27)")
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    let nowSec = Int(now.timeIntervalSince1970)
+
+    var state = PairingState()
+    checkEqual(
+        "T8 fresh incoming request presents dialog",
+        state.evaluateIncomingRequest(deviceId: "phone", isPaired: false, remoteTimestamp: nowSec - 10, now: now),
+        .presentDialog(timestamp: nowSec - 10)
+    )
+    check("T8 incoming dialog is recorded as pending", state.isShowingIncomingDialog("phone"))
+    checkEqual(
+        "T8 cached verification timestamp is the peer request timestamp",
+        state.cachedPairTimestamp(for: "phone"),
+        nowSec - 10
+    )
+    checkEqual(
+        "T8 duplicate incoming request is suppressed",
+        state.evaluateIncomingRequest(deviceId: "phone", isPaired: false, remoteTimestamp: nowSec - 5, now: now),
+        .ignoreDuplicateDialog
+    )
+    state.finishIncomingDialog(deviceId: "phone")
+    check("T8 finishing dialog clears pending dialog", !state.isShowingIncomingDialog("phone"))
+    check("T8 finishing dialog clears cached timestamp", state.cachedPairTimestamp(for: "phone") == nil)
+
+    checkEqual(
+        "T8 timestamp at -30min boundary is fresh",
+        state.evaluateIncomingRequest(deviceId: "edge-past", isPaired: false, remoteTimestamp: nowSec - 1800, now: now),
+        .presentDialog(timestamp: nowSec - 1800)
+    )
+    state.finishIncomingDialog(deviceId: "edge-past")
+    checkEqual(
+        "T8 timestamp at +30min boundary is fresh",
+        state.evaluateIncomingRequest(deviceId: "edge-future", isPaired: false, remoteTimestamp: nowSec + 1800, now: now),
+        .presentDialog(timestamp: nowSec + 1800)
+    )
+    state.finishIncomingDialog(deviceId: "edge-future")
+    checkEqual(
+        "T8 timestamp older than 30min is rejected as stale",
+        state.evaluateIncomingRequest(deviceId: "stale", isPaired: false, remoteTimestamp: nowSec - 1801, now: now),
+        .rejectStaleTimestamp(timestamp: nowSec - 1801)
+    )
+    check(
+        "T8 stale request does not open a dialog",
+        !state.isShowingIncomingDialog("stale")
+    )
+    checkEqual(
+        "T8 timestamp more than 30min in the future is rejected as stale",
+        state.evaluateIncomingRequest(deviceId: "future", isPaired: false, remoteTimestamp: nowSec + 1801, now: now),
+        .rejectStaleTimestamp(timestamp: nowSec + 1801)
+    )
+    checkEqual(
+        "T8 missing timestamp is rejected",
+        state.evaluateIncomingRequest(deviceId: "missing", isPaired: false, remoteTimestamp: nil, now: now),
+        .rejectMissingTimestamp
+    )
+
+    // Replayed timestamp after unpair must not re-open pairing.
+    state.markPaired(deviceId: "replayed", timestamp: nowSec - 20, now: now)
+    check("T8 completed pairing consumes its timestamp", state.isTimestampConsumed(deviceId: "replayed", timestamp: nowSec - 20))
+    state.clearForUnpair(deviceId: "replayed")
+    checkEqual(
+        "T8 replayed pairing timestamp is rejected after unpair",
+        state.evaluateIncomingRequest(
+            deviceId: "replayed",
+            isPaired: false,
+            remoteTimestamp: nowSec - 20,
+            now: now.addingTimeInterval(5)
+        ),
+        .rejectReplayedTimestamp(timestamp: nowSec - 20)
+    )
+    check("T8 replayed request shows no dialog", !state.isShowingIncomingDialog("replayed"))
+    checkEqual(
+        "T8 fresh timestamp after unpair presents dialog",
+        state.evaluateIncomingRequest(
+            deviceId: "replayed",
+            isPaired: false,
+            remoteTimestamp: nowSec - 5,
+            now: now.addingTimeInterval(5)
+        ),
+        .presentDialog(timestamp: nowSec - 5)
+    )
+
+    // Already-paired silent re-confirmation: no dialog, no timestamp rejection.
+    checkEqual(
+        "T8 already-paired pair=true confirms silently without dialog",
+        state.evaluateIncomingRequest(
+            deviceId: "paired",
+            isPaired: true,
+            remoteTimestamp: nowSec - 20,
+            now: now
+        ),
+        .confirmAlreadyPaired
+    )
+    check("T8 already-paired confirmation does not open a dialog", !state.isShowingIncomingDialog("paired"))
+
+    // Outbound pending request validation.
+    let request = state.beginOutgoingRequest(deviceId: "pending", now: now)
+    checkEqual(
+        "T8 pending outgoing timestamp is cached for verification key",
+        state.cachedPairTimestamp(for: "pending"),
+        request.timestamp
+    )
+    checkEqual(
+        "T8 pending outgoing blocks incoming dialog",
+        state.evaluateIncomingRequest(deviceId: "pending", isPaired: false, remoteTimestamp: nowSec, now: now),
+        .ignorePendingOutgoing
+    )
+    checkEqual(
+        "T8 pending acceptance with matching timestamp is allowed",
+        state.evaluateOutgoingAcceptance(deviceId: "pending", remoteTimestamp: request.timestamp),
+        .accept(timestamp: request.timestamp)
+    )
+    checkEqual(
+        "T8 pending acceptance with mismatched timestamp is rejected",
+        state.evaluateOutgoingAcceptance(deviceId: "pending", remoteTimestamp: request.timestamp - 1),
+        .rejectTimestampMismatch(expected: request.timestamp, received: request.timestamp - 1)
+    )
+    checkEqual(
+        "T8 pending acceptance without timestamp is rejected",
+        state.evaluateOutgoingAcceptance(deviceId: "pending", remoteTimestamp: nil),
+        .rejectMissingTimestamp(expected: request.timestamp)
+    )
+    check(
+        "T8 acceptance without pending request is ignored",
+        state.evaluateOutgoingAcceptance(deviceId: "unknown", remoteTimestamp: nowSec) == nil
+    )
+    state.cancelPairing(deviceId: "pending")
+    check("T8 cancel clears pending outgoing request", !state.hasPendingOutgoing("pending"))
+    check("T8 cancel clears cached pending timestamp", state.cachedPairTimestamp(for: "pending") == nil)
+
+    // Consumed timestamps can be re-hydrated (persistence across app restarts).
+    var hydrated = PairingState()
+    hydrated.importConsumedTimestamps(deviceId: "phone", timestamps: [nowSec - 20])
+    checkEqual(
+        "T8 hydrated consumed timestamp still rejects replay",
+        hydrated.evaluateIncomingRequest(
+            deviceId: "phone",
+            isPaired: false,
+            remoteTimestamp: nowSec - 20,
+            now: now.addingTimeInterval(5)
+        ),
+        .rejectReplayedTimestamp(timestamp: nowSec - 20)
+    )
+}
+
+// MARK: - T9 (US-26): pairing attempt tokens prevent stale timeout/retry mutation
+
+private func testPairingAttemptTokens() {
+    print("\nT9 — pairing attempt generation/token (US-26)")
+    let t0 = Date(timeIntervalSince1970: 1_800_000_100)
+    var state = PairingState()
+    let first = state.beginOutgoingRequest(deviceId: "phone", now: t0)
+    checkEqual("T9 first attempt timestamp is cached", state.pendingTimestamp(for: "phone"), first.timestamp)
+
+    let second = state.beginOutgoingRequest(deviceId: "phone", now: t0.addingTimeInterval(1))
+    check("T9 second attempt gets a new token", second.token != first.token)
+    checkEqual("T9 second attempt timestamp is cached", state.pendingTimestamp(for: "phone"), second.timestamp)
+    check("T9 old token no longer resolves for retry", state.pendingRequest(for: "phone", token: first.token) == nil)
+    check(
+        "T9 old token resolves to the current attempt only when matching",
+        state.pendingRequest(for: "phone", token: second.token)?.timestamp == second.timestamp
+    )
+    check(
+        "T9 old timeout cannot clear newer pending request",
+        !state.timeoutOutgoingRequest(deviceId: "phone", token: first.token, now: t0.addingTimeInterval(30))
+    )
+    checkEqual(
+        "T9 newer pending request survives old timeout",
+        state.pendingTimestamp(for: "phone"),
+        second.timestamp
+    )
+    check(
+        "T9 current timeout clears its own request",
+        state.timeoutOutgoingRequest(deviceId: "phone", token: second.token, now: t0.addingTimeInterval(30))
+    )
+    check("T9 current timeout clears pending request", !state.hasPendingOutgoing("phone"))
+    check("T9 current timeout clears cached timestamp", state.cachedPairTimestamp(for: "phone") == nil)
+
+    // A timeout firing after its attempt already timed out must not touch a new attempt.
+    let old = state.beginOutgoingRequest(deviceId: "tablet", now: t0)
+    check(
+        "T9 first timeout clears its attempt",
+        state.timeoutOutgoingRequest(deviceId: "tablet", token: old.token, now: t0.addingTimeInterval(30))
+    )
+    let new = state.beginOutgoingRequest(deviceId: "tablet", now: t0.addingTimeInterval(31))
+    check(
+        "T9 duplicate timeout from old token is ignored",
+        !state.timeoutOutgoingRequest(deviceId: "tablet", token: old.token, now: t0.addingTimeInterval(32))
+    )
+    checkEqual(
+        "T9 new attempt survives stale duplicate timeout",
+        state.pendingTimestamp(for: "tablet"),
+        new.timestamp
+    )
+    state.cancelPairing(deviceId: "tablet")
+    check("T9 cancel clears pending attempt", !state.hasPendingOutgoing("tablet"))
+    check("T9 cancel clears cached timestamp", state.cachedPairTimestamp(for: "tablet") == nil)
+    check(
+        "T9 timeout after cancel is ignored",
+        !state.timeoutOutgoingRequest(deviceId: "tablet", token: new.token, now: t0.addingTimeInterval(40))
+    )
+
+    // Cancel + immediate retry in the same second must not reuse the old timestamp,
+    // otherwise the previous attempt's acceptance could complete the new one.
+    let cancelled = state.beginOutgoingRequest(deviceId: "camera", now: t0)
+    state.cancelPairing(deviceId: "camera")
+    let retried = state.beginOutgoingRequest(deviceId: "camera", now: t0)
+    check("T9 new attempt after cancel uses a distinct timestamp", retried.timestamp != cancelled.timestamp)
+    checkEqual(
+        "T9 old acceptance timestamp does not match the new attempt",
+        state.evaluateOutgoingAcceptance(deviceId: "camera", remoteTimestamp: cancelled.timestamp),
+        .rejectTimestampMismatch(expected: retried.timestamp, received: cancelled.timestamp)
+    )
+
+    // A new attempt must not reuse a previously consumed timestamp.
+    var reuse = PairingState()
+    let pairedAt = Date(timeIntervalSince1970: 1_800_000_200)
+    let consumedTs = 1_800_000_200
+    reuse.markPaired(deviceId: "phone", timestamp: consumedTs, now: pairedAt)
+    reuse.clearForUnpair(deviceId: "phone")
+    let repaired = reuse.beginOutgoingRequest(deviceId: "phone", now: pairedAt, timestamp: consumedTs)
+    check("T9 new request avoids reusing a consumed timestamp", repaired.timestamp != consumedTs)
+}
+
+// MARK: - T10 (US-26): pair=false/unpair policy
+
+private func testUnpairPolicy() {
+    print("\nT10 — pair=false/unpair policy (US-26)")
+    let t0 = Date(timeIntervalSince1970: 1_800_000_300)
+    var state = PairingState()
+    checkEqual(
+        "T10 unpair while not paired and not pending is ignored",
+        state.evaluateUnpair(deviceId: "phone", isPaired: false, now: t0),
+        .ignoreNotPaired
+    )
+
+    let pending = state.beginOutgoingRequest(deviceId: "phone", now: t0)
+    checkEqual(
+        "T10 pair=false while pending outgoing keeps pending behavior",
+        state.evaluateUnpair(deviceId: "phone", isPaired: false, now: t0),
+        .keepPendingOutgoing
+    )
+    check("T10 pending request remains active after pair=false", state.hasPendingOutgoing("phone"))
+    checkEqual("T10 pending timestamp remains cached after pair=false", state.pendingTimestamp(for: "phone"), pending.timestamp)
+    state.cancelPairing(deviceId: "phone")
+
+    state.markPaired(deviceId: "watch", timestamp: Int(t0.timeIntervalSince1970), now: t0)
+    checkEqual(
+        "T10 pair=false inside 10s just-paired grace is ignored",
+        state.evaluateUnpair(deviceId: "watch", isPaired: true, now: t0.addingTimeInterval(9.9)),
+        .ignoreGracePeriod
+    )
+    checkEqual(
+        "T10 pair=false at 10s boundary unpairs",
+        state.evaluateUnpair(deviceId: "watch", isPaired: true, now: t0.addingTimeInterval(10)),
+        .unpair
+    )
+    checkEqual(
+        "T10 normal pair=false when paired unpairs",
+        state.evaluateUnpair(deviceId: "watch", isPaired: true, now: t0.addingTimeInterval(60)),
+        .unpair
+    )
+    checkEqual(
+        "T10 paired device without grace marker unpairs",
+        state.evaluateUnpair(deviceId: "legacy", isPaired: true, now: t0),
+        .unpair
+    )
+
+    state.markPaired(deviceId: "tablet", timestamp: 1_800_000_310, now: t0)
+    _ = state.beginOutgoingRequest(deviceId: "tablet", now: t0.addingTimeInterval(1))
+    state.clearForUnpair(deviceId: "tablet")
+    check("T10 clearForUnpair clears pending outgoing", !state.hasPendingOutgoing("tablet"))
+    check("T10 clearForUnpair clears just-paired grace", state.recentlyPaired["tablet"] == nil)
+    check("T10 clearForUnpair clears cached timestamp", state.cachedPairTimestamp(for: "tablet") == nil)
+    check(
+        "T10 clearForUnpair preserves consumed timestamp for replay protection",
+        state.isTimestampConsumed(deviceId: "tablet", timestamp: 1_800_000_310)
+    )
+}
+
+// MARK: - T11 (US-27): certificate pinning and unpair/repair
+
+private func testConnectionSecurityPolicy() {
+    print("\nT11 — certificate pinning and unpair/repair (US-27)")
+    let certA = Data([0x01, 0x02, 0x03, 0x04])
+    let certB = Data([0x05, 0x06, 0x07, 0x08])
+    checkEqual(
+        "T11 paired peer with pinned certificate is allowed",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: certA, peerCertificate: certA),
+        .allowPairedCertificatePinned
+    )
+    check(
+        "T11 pinned decision authorizes paired session",
+        ConnectionSecurityDecision.allowPairedCertificatePinned.authorizesPairedSession
+    )
+    let mismatch = ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: certA, peerCertificate: certB)
+    checkEqual("T11 paired peer with mismatched certificate is rejected", mismatch, .rejectCertificateMismatch)
+    check("T11 certificate mismatch is not allowed", !mismatch.isAllowed)
+    let missingPeer = ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: certA, peerCertificate: nil)
+    checkEqual("T11 paired peer without certificate is rejected", missingPeer, .rejectMissingPeerCertificate)
+    check("T11 missing peer certificate is not allowed", !missingPeer.isAllowed)
+    checkEqual(
+        "T11 empty peer certificate is rejected as missing",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: certA, peerCertificate: Data()),
+        .rejectMissingPeerCertificate
+    )
+    checkEqual(
+        "T11 paired device without stored certificate is rejected",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: nil, peerCertificate: certA),
+        .rejectMissingStoredCertificate
+    )
+    checkEqual(
+        "T11 legacy placeholder stored certificate is rejected",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: Data([0x00]), peerCertificate: certA),
+        .rejectMissingStoredCertificate
+    )
+    let unpaired = ConnectionSecurityPolicy.evaluate(isPaired: false, storedCertificate: nil, peerCertificate: certA)
+    checkEqual("T11 unpaired device is allowed only as unpaired discovery", unpaired, .allowUnpaired)
+    check("T11 unpaired decision never authorizes a paired session", !unpaired.authorizesPairedSession)
+
+    // Simulate full unpair + repair flow using the pure policy/state.
+    let now = Date(timeIntervalSince1970: 1_800_000_400)
+    let nowSec = Int(now.timeIntervalSince1970)
+    var state = PairingState()
+    var storedCertificate: Data? = nil
+    var isPaired = false
+
+    let initial = state.evaluateIncomingRequest(deviceId: "phone", isPaired: isPaired, remoteTimestamp: nowSec, now: now)
+    checkEqual("T11 first pairing requires user confirmation", initial, .presentDialog(timestamp: nowSec))
+    state.markPaired(deviceId: "phone", timestamp: nowSec, now: now)
+    storedCertificate = certA
+    isPaired = true
+    state.finishIncomingDialog(deviceId: "phone")
+    checkEqual(
+        "T11 pinned cert A connects while paired",
+        ConnectionSecurityPolicy.evaluate(isPaired: isPaired, storedCertificate: storedCertificate, peerCertificate: certA),
+        .allowPairedCertificatePinned
+    )
+
+    // Unpair removes the stored cert.
+    state.clearForUnpair(deviceId: "phone")
+    storedCertificate = nil
+    isPaired = false
+    let afterUnpair = ConnectionSecurityPolicy.evaluate(
+        isPaired: isPaired,
+        storedCertificate: storedCertificate,
+        peerCertificate: certA
+    )
+    checkEqual("T11 unpair removes pinned cert; old cert can only be unpaired discovery", afterUnpair, .allowUnpaired)
+    check("T11 old cert after unpair cannot authorize a paired session", !afterUnpair.authorizesPairedSession)
+
+    // Replaying the old pair packet cannot re-pair the unpaired device.
+    let replay = state.evaluateIncomingRequest(
+        deviceId: "phone",
+        isPaired: false,
+        remoteTimestamp: nowSec,
+        now: now.addingTimeInterval(5)
+    )
+    checkEqual("T11 replayed pair packet is rejected after unpair", replay, .rejectReplayedTimestamp(timestamp: nowSec))
+    check("T11 replayed pair packet does not open dialog", !state.isShowingIncomingDialog("phone"))
+    checkEqual(
+        "T11 repair without a timestamp is rejected",
+        state.evaluateIncomingRequest(deviceId: "phone", isPaired: false, remoteTimestamp: nil, now: now.addingTimeInterval(5)),
+        .rejectMissingTimestamp
+    )
+
+    // Repair requires a fresh valid request + confirmation and pins the new cert.
+    let freshTimestamp = nowSec + 5
+    let fresh = state.evaluateIncomingRequest(
+        deviceId: "phone",
+        isPaired: false,
+        remoteTimestamp: freshTimestamp,
+        now: now.addingTimeInterval(5)
+    )
+    checkEqual("T11 repair requires fresh request confirmation", fresh, .presentDialog(timestamp: freshTimestamp))
+    state.markPaired(deviceId: "phone", timestamp: freshTimestamp, now: now.addingTimeInterval(5))
+    storedCertificate = certB
+    isPaired = true
+    state.finishIncomingDialog(deviceId: "phone")
+    checkEqual(
+        "T11 old cert A is rejected after repair pins new cert B",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: storedCertificate, peerCertificate: certA),
+        .rejectCertificateMismatch
+    )
+    checkEqual(
+        "T11 newly pinned cert B connects after repair",
+        ConnectionSecurityPolicy.evaluate(isPaired: true, storedCertificate: storedCertificate, peerCertificate: certB),
+        .allowPairedCertificatePinned
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -457,6 +853,10 @@ testKeepAliveProfile()
 testDirectConnectStatus()
 testConnectionPacket()
 testPluginManifests()
+testPairingTimestampsAndDialogs()
+testPairingAttemptTokens()
+testUnpairPolicy()
+testConnectionSecurityPolicy()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

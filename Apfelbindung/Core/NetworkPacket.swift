@@ -73,7 +73,7 @@ struct NetworkPacket: Codable {
     /// it against its clock (±30 min) and silently discards the pair request without
     /// it (PairingHandler.kt:71-85). The same timestamp feeds the verification key
     /// (SHA-256 over sorted SPKIs + timestamp), so both sides must use the value from
-    /// the ORIGINAL pair request — callers cache it in DeviceManager.pairTimestamps.
+    /// the ORIGINAL pair request — callers cache it in DeviceManager's PairingState.
     static func pairPacket(pair: Bool, timestamp: Int = Int(Date().timeIntervalSince1970)) -> NetworkPacket {
         return NetworkPacket(type: "kdeconnect.pair", body: [
             "pair": AnyCodable(pair),
