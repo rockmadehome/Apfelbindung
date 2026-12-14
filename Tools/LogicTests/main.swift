@@ -6589,6 +6589,1229 @@ private func testOutgoingNotificationsCodecAndPolicy() {
     check("T42 empty id is never allowed", !NotificationLoopGuard().allowsOutgoingNotification(id: "  "))
 }
 
+// MARK: - Shared helpers for S11 update/log tests
+
+private final class LogicTestUpdateTransport: UpdateTransport, @unchecked Sendable {
+    enum SendMode {
+        case response(UpdateHTTPResponse)
+        case failure(Error)
+        case sequence([Result<UpdateHTTPResponse, Error>])
+    }
+
+    enum DownloadMode {
+        case none
+        case failure(Error)
+        case write(Data?, statusCode: Int, headers: [String: String], progress: [(Int64, Int64)])
+        case writeThenFail(Data, Error)
+    }
+
+    private let lock = NSLock()
+    private var sendMode: SendMode
+    private var downloadMode: DownloadMode = .none
+    private var sendIndex = 0
+    private var recordedSendRequests: [URLRequest] = []
+    private var recordedDownloadRequests: [URLRequest] = []
+
+    init(send: SendMode) {
+        self.sendMode = send
+    }
+
+    func setDownloadMode(_ mode: DownloadMode) {
+        lock.lock()
+        downloadMode = mode
+        lock.unlock()
+    }
+
+    func sentRequests() -> [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedSendRequests
+    }
+
+    func downloadRequests() -> [URLRequest] {
+        lock.lock()
+        defer { lock.unlock() }
+        return recordedDownloadRequests
+    }
+
+    private func nextSend(request: URLRequest) -> (SendMode, Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        recordedSendRequests.append(request)
+        let mode = sendMode
+        let index = sendIndex
+        sendIndex += 1
+        return (mode, index)
+    }
+
+    private func nextDownload(request: URLRequest) -> DownloadMode {
+        lock.lock()
+        defer { lock.unlock() }
+        recordedDownloadRequests.append(request)
+        return downloadMode
+    }
+
+    func send(_ request: URLRequest) async throws -> UpdateHTTPResponse {
+        let (mode, index) = nextSend(request: request)
+        switch mode {
+        case .response(let response):
+            return response
+        case .failure(let error):
+            throw error
+        case .sequence(let results):
+            guard !results.isEmpty else { throw URLError(.badServerResponse) }
+            let result = index < results.count ? results[index] : results[results.count - 1]
+            return try result.get()
+        }
+    }
+
+    func download(
+        _ request: URLRequest,
+        to destination: URL,
+        onProgress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws -> UpdateHTTPResponse {
+        let mode = nextDownload(request: request)
+        switch mode {
+        case .none:
+            throw URLError(.badServerResponse)
+        case .failure(let error):
+            throw error
+        case .write(let data, let statusCode, let headers, let progress):
+            for step in progress {
+                onProgress(step.0, step.1)
+            }
+            if let data, (200..<300).contains(statusCode) {
+                try FileManager.default.createDirectory(
+                    at: destination.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                try data.write(to: destination, options: .atomic)
+            }
+            return UpdateHTTPResponse(statusCode: statusCode, headers: headers)
+        case .writeThenFail(let data, let error):
+            try FileManager.default.createDirectory(
+                at: destination.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try data.write(to: destination, options: .atomic)
+            throw error
+        }
+    }
+}
+
+private final class LogicTestLogCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var messages: [String] = []
+
+    func append(_ message: String) {
+        lock.lock()
+        messages.append(message)
+        lock.unlock()
+    }
+
+    func snapshot() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return messages
+    }
+}
+
+private final class LogicTestProgressCapture: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [(Int64, Int64)] = []
+
+    func append(_ received: Int64, _ expected: Int64) {
+        lock.lock()
+        values.append((received, expected))
+        lock.unlock()
+    }
+
+    func last() -> (Int64, Int64)? {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.last
+    }
+
+    func count() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.count
+    }
+}
+
+private final class LogicTestBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: T?
+
+    func store(_ value: T) {
+        lock.lock()
+        self.value = value
+        lock.unlock()
+    }
+
+    func load() -> T? {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
+}
+
+private func awaitLogicResult<T>(_ operation: @escaping @Sendable () async -> T) -> T? {
+    let semaphore = DispatchSemaphore(value: 0)
+    let box = LogicTestBox<T>()
+    Task.detached {
+        let value = await operation()
+        box.store(value)
+        semaphore.signal()
+    }
+    guard semaphore.wait(timeout: .now() + 10) == .success else { return nil }
+    return box.load()
+}
+
+private func makeTempLogicDirectory() -> URL {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apfelbindung-logic-tests-\(UUID().uuidString)", isDirectory: true)
+    try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
+}
+
+private func makeReleaseJSONData(
+    tag: String = "v4.0.0",
+    htmlURL: String = "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0",
+    body: String = "Release notes",
+    publishedAt: String? = "2026-12-14T12:00:00Z",
+    assets: [[String: Any]]
+) -> Data {
+    var object: [String: Any] = [
+        "tag_name": tag,
+        "html_url": htmlURL,
+        "body": body,
+        "assets": assets
+    ]
+    if let publishedAt {
+        object["published_at"] = publishedAt
+    }
+    return (try? JSONSerialization.data(withJSONObject: object, options: [])) ?? Data()
+}
+
+private func makeAssetJSON(
+    name: String,
+    url: String,
+    size: Int64 = 1024,
+    contentType: String = "application/octet-stream"
+) -> [String: Any] {
+    [
+        "name": name,
+        "browser_download_url": url,
+        "size": size,
+        "content_type": contentType
+    ]
+}
+
+private func makeSymbolicHash(for text: String) -> String {
+    UpdateSHA256Hasher.hash(data: Data(text.utf8))
+}
+
+private func makeUpdateInfo(
+    packageName: String = "Apfelbindung-4.0.0.pkg",
+    packageURL: URL? = nil,
+    size: Int64 = 3,
+    checksumName: String? = "Apfelbindung-4.0.0.pkg.sha256",
+    checksumURL: URL? = nil
+) -> UpdateInfo {
+    let defaultPackageURL = URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg")
+    let package = packageURL ?? defaultPackageURL
+    let packageAsset: GitHubReleaseAsset? = package.map {
+        GitHubReleaseAsset(name: packageName, downloadURL: $0, size: size, contentType: "application/octet-stream")
+    }
+    let checksumAsset: GitHubReleaseAsset?
+    if let checksumName {
+        let url = checksumURL ?? URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg.sha256")
+        checksumAsset = url.map {
+            GitHubReleaseAsset(name: checksumName, downloadURL: $0, size: 80, contentType: "text/plain")
+        }
+    } else {
+        checksumAsset = nil
+    }
+    return UpdateInfo(
+        version: SemanticVersion.parse("4.0.0")!,
+        tagName: "v4.0.0",
+        htmlURL: URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0")!,
+        body: "Release notes",
+        publishedAt: Date(timeIntervalSince1970: 1_797_000_000),
+        packageAsset: packageAsset,
+        checksumAsset: checksumAsset
+    )
+}
+
+// MARK: - T43 (US-31): GitHub Releases updater
+
+private func testUpdateChecker() {
+    print("\nT43 — GitHub Releases updater: semver, assets, states, errors and downloads (US-31)")
+
+    // MARK: Semver parsing and precedence
+    if let parsed = SemanticVersion.parse("v4.0.0") {
+        checkEqual("T43 v-prefixed semver parses major", parsed.major, 4)
+        checkEqual("T43 v-prefixed semver parses minor", parsed.minor, 0)
+        checkEqual("T43 v-prefixed semver parses patch", parsed.patch, 0)
+        checkEqual("T43 v-prefixed semver description", parsed.description, "4.0.0")
+    } else {
+        check("T43 v-prefixed semver parses", false)
+    }
+    checkEqual("T43 v and plain tags are equal", SemanticVersion.parse("v4.0.0"), SemanticVersion.parse("4.0.0"))
+    checkEqual("T43 uppercase V prefix allowed", SemanticVersion.parse("V4.1.2"), SemanticVersion.parse("4.1.2"))
+    checkEqual(
+        "T43 build metadata is ignored for equality",
+        SemanticVersion.parse("4.0.0+build.7"),
+        SemanticVersion.parse("4.0.0")
+    )
+    checkEqual(
+        "T43 prerelease description preserved",
+        SemanticVersion.parse("v4.0.0-beta.2")?.description,
+        "4.0.0-beta.2"
+    )
+
+    let invalidSemverSamples = [
+        "", "v", "4.0", "4.0.0.0", "4.0.x", "v4.0.0-", "04.0.0",
+        "4.0.0-01", "4.0.0-beta..1", "4.0.0+bad..meta", "4.0.0 ", "nightly"
+    ]
+    for (index, sample) in invalidSemverSamples.enumerated() {
+        check("T43 invalid semver rejected #\(index)", SemanticVersion.parse(sample) == nil)
+    }
+
+    let orderedTags = [
+        "4.0.0-alpha", "4.0.0-alpha.1", "4.0.0-alpha.beta",
+        "4.0.0-beta", "4.0.0-beta.2", "4.0.0-beta.11",
+        "4.0.0-rc.1", "4.0.0"
+    ]
+    let orderedVersions = orderedTags.compactMap(SemanticVersion.parse)
+    checkEqual("T43 precedence sequence parses", orderedVersions.count, orderedTags.count)
+    if orderedVersions.count == orderedTags.count {
+        for index in 0..<(orderedVersions.count - 1) {
+            check("T43 semver precedence \(index)", orderedVersions[index] < orderedVersions[index + 1])
+            check("T43 semver precedence reverse \(index)", !(orderedVersions[index + 1] < orderedVersions[index]))
+        }
+    }
+    if let numericPre = SemanticVersion.parse("1.0.0-1"),
+       let alphaPre = SemanticVersion.parse("1.0.0-alpha") {
+        check("T43 numeric prerelease sorts before alphanumeric", numericPre < alphaPre)
+    } else {
+        check("T43 numeric prerelease parse", false)
+    }
+    if let rc = SemanticVersion.parse("4.0.0-rc.1"), let release = SemanticVersion.parse("4.0.0") {
+        check("T43 release sorts after prerelease", rc < release)
+        check("T43 rc is not newer than release", !(rc > release))
+    } else {
+        check("T43 release/prerelease parse", false)
+    }
+    if let newer = SemanticVersion.parse("4.1.0"), let older = SemanticVersion.parse("4.0.9") {
+        check("T43 minor bump beats patch", older < newer)
+    } else {
+        check("T43 minor/patch parse", false)
+    }
+
+    // MARK: HTTPS URL validation and request shape
+    checkEqual(
+        "T43 releases endpoint is exact",
+        UpdateCheckerConstants.latestReleaseURL.absoluteString,
+        "https://api.github.com/repos/rockmadehome/Apfelbindung/releases/latest"
+    )
+    check("T43 releases endpoint is https", UpdateURLPolicy.isSecureHTTPS(UpdateCheckerConstants.latestReleaseURL))
+    check(
+        "T43 https asset URL allowed",
+        UpdateURLPolicy.isSecureHTTPS(URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg"))
+    )
+    check("T43 http URL rejected", !UpdateURLPolicy.isSecureHTTPS(URL(string: "http://github.com/a.pkg")))
+    check("T43 file URL rejected", !UpdateURLPolicy.isSecureHTTPS(URL(fileURLWithPath: "/tmp/a.pkg")))
+    check("T43 javascript URL rejected", !UpdateURLPolicy.isSecureHTTPS(URL(string: "javascript:alert(1)")))
+    check(
+        "T43 credentials in URL rejected",
+        !UpdateURLPolicy.isSecureHTTPS(URL(string: "https://user:pass@example.com/a.pkg"))
+    )
+    check("T43 nil URL rejected", !UpdateURLPolicy.isSecureHTTPS(nil))
+
+    let releaseRequest = UpdateRequestFactory.releaseRequest(currentVersion: SemanticVersion.parse("3.1.1"))
+    checkEqual("T43 request URL", releaseRequest.url, UpdateCheckerConstants.latestReleaseURL)
+    checkEqual("T43 request method", releaseRequest.httpMethod, "GET")
+    check("T43 request has no Authorization header", releaseRequest.value(forHTTPHeaderField: "Authorization") == nil)
+    checkEqual("T43 request Accept header", releaseRequest.value(forHTTPHeaderField: "Accept"), "application/vnd.github+json")
+    check(
+        "T43 request User-Agent names Apfelbindung",
+        (releaseRequest.value(forHTTPHeaderField: "User-Agent") ?? "").hasPrefix("Apfelbindung/")
+    )
+    check("T43 request timeout bounded", releaseRequest.timeoutInterval > 0 && releaseRequest.timeoutInterval <= 30)
+    if let assetURL = URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg") {
+        let assetRequest = UpdateRequestFactory.assetRequest(url: assetURL, accept: "application/octet-stream", timeout: 30)
+        check("T43 asset request is https", UpdateURLPolicy.isSecureHTTPS(assetRequest.url))
+        check("T43 asset request has no Authorization header", assetRequest.value(forHTTPHeaderField: "Authorization") == nil)
+    } else {
+        check("T43 asset request URL builds", false)
+    }
+
+    // MARK: Release JSON decoding and asset selection
+    let packageName = "Apfelbindung-4.0.0.pkg"
+    let packageURLString = "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg"
+    let checksumName = packageName + ".sha256"
+    let checksumURLString = "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg.sha256"
+    let releaseJSON = makeReleaseJSONData(assets: [
+        makeAssetJSON(name: "Apfelbindung-4.0.0.dmg", url: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.dmg"),
+        makeAssetJSON(name: packageName, url: packageURLString, size: 12345),
+        makeAssetJSON(name: checksumName, url: checksumURLString, size: 80, contentType: "text/plain"),
+        makeAssetJSON(name: "notes.txt", url: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/notes.txt", size: 12, contentType: "text/plain")
+    ])
+
+    var parsedRelease: GitHubRelease?
+    switch GitHubReleaseParser.parse(releaseJSON) {
+    case .success(let release):
+        parsedRelease = release
+    case .failure:
+        parsedRelease = nil
+    }
+    if let release = parsedRelease {
+        checkEqual("T43 release version decoded", release.version.description, "4.0.0")
+        checkEqual("T43 release tag decoded", release.tagName, "v4.0.0")
+        checkEqual(
+            "T43 release html_url decoded",
+            release.htmlURL.absoluteString,
+            "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0"
+        )
+        checkEqual("T43 release body decoded", release.body, "Release notes")
+        check("T43 release publishedAt decoded", release.publishedAt != nil)
+        checkEqual("T43 release assets decoded", release.assets.count, 4)
+
+        let selection = UpdateAssetSelector.select(assets: release.assets, version: release.version)
+        checkEqual("T43 selects pkg asset", selection.package?.name, packageName)
+        checkEqual("T43 selects matching sha256 asset", selection.checksum?.name, checksumName)
+        check(
+            "T43 selected asset URLs are https",
+            UpdateURLPolicy.isSecureHTTPS(selection.package?.downloadURL)
+                && UpdateURLPolicy.isSecureHTTPS(selection.checksum?.downloadURL)
+        )
+    } else {
+        check("T43 release JSON decodes", false)
+    }
+
+    if let pkgURL = URL(string: packageURLString) {
+        let pkgOnly = GitHubReleaseAsset(name: packageName, downloadURL: pkgURL, size: 1, contentType: nil)
+        guard let version = SemanticVersion.parse("4.0.0") else {
+            check("T43 version parse for asset selection", false)
+            return
+        }
+        let noPkg = UpdateAssetSelector.select(assets: [], version: version)
+        check("T43 empty assets select no package", noPkg.package == nil && noPkg.checksum == nil)
+
+        let insecureAsset = GitHubReleaseAsset(
+            name: "evil.pkg",
+            downloadURL: URL(string: "http://example.com/evil.pkg") ?? pkgURL,
+            size: 1,
+            contentType: nil
+        )
+        let insecureSelection = UpdateAssetSelector.select(assets: [insecureAsset], version: version)
+        check("T43 http asset URL is not selectable", insecureSelection.package == nil)
+
+        let unrelated = GitHubReleaseAsset(
+            name: "Apfelbindung-4.0.0.dmg.sha256",
+            downloadURL: URL(string: "https://example.com/Apfelbindung-4.0.0.dmg.sha256") ?? pkgURL,
+            size: 1,
+            contentType: "text/plain"
+        )
+        let exact = GitHubReleaseAsset(
+            name: packageName + ".sha256",
+            downloadURL: URL(string: checksumURLString) ?? pkgURL,
+            size: 1,
+            contentType: "text/plain"
+        )
+        let preferred = UpdateAssetSelector.select(assets: [pkgOnly, unrelated, exact], version: version)
+        checkEqual("T43 exact checksum preferred over unrelated sha256", preferred.checksum?.name, packageName + ".sha256")
+        let unrelatedOnly = UpdateAssetSelector.select(assets: [pkgOnly, unrelated], version: version)
+        check("T43 unrelated sha256 is not selected as checksum", unrelatedOnly.checksum == nil)
+    }
+
+    let invalidReleaseSamples: [(String, Data, UpdateParseError)] = [
+        ("empty response", Data(), .emptyResponse),
+        ("malformed json", Data("{not-json".utf8), .malformedJSON),
+        ("missing tag", makeReleaseJSONDataWithMissingTag(), .missingTag),
+        ("invalid tag version", makeReleaseJSONData(tag: "nightly", assets: []), .invalidVersion),
+        (
+            "http html url",
+            makeReleaseJSONData(htmlURL: "http://example.com/release", assets: []),
+            .invalidHTMLURL
+        ),
+        (
+            "http asset url",
+            makeReleaseJSONData(assets: [
+                makeAssetJSON(name: packageName, url: "http://example.com/Apfelbindung-4.0.0.pkg")
+            ]),
+            .invalidAssetURL
+        ),
+        (
+            "oversized response",
+            Data(count: UpdateCheckerConstants.maxReleaseJSONBytes + 1),
+            .responseTooLarge
+        )
+    ]
+    for (label, data, expected) in invalidReleaseSamples {
+        switch GitHubReleaseParser.parse(data) {
+        case .success:
+            check("T43 rejects \(label)", false)
+        case .failure(let error):
+            checkEqual("T43 rejects \(label)", error, expected)
+        }
+    }
+
+    // MARK: Version state decisions
+    if let release = parsedRelease, let currentOld = SemanticVersion.parse("3.1.1") {
+        let state = UpdateVersionEvaluator.evaluate(release: release, currentVersion: currentOld)
+        if case .updateAvailable(let info) = state {
+            checkEqual("T43 newer release reports available version", info.version.description, "4.0.0")
+            checkEqual("T43 available info keeps body", info.body, "Release notes")
+            checkEqual("T43 available info selects package", info.packageAsset?.name, packageName)
+            checkEqual("T43 available info selects checksum", info.checksumAsset?.name, checksumName)
+            check("T43 available info has package", info.packageAvailable)
+            checkEqual(
+                "T43 available info keeps release page",
+                info.htmlURL.absoluteString,
+                "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0"
+            )
+        } else {
+            check("T43 newer release reports updateAvailable", false)
+        }
+    } else {
+        check("T43 release available for state tests", false)
+    }
+    if let release = parsedRelease, let currentSame = SemanticVersion.parse("4.0.0") {
+        checkEqual(
+            "T43 same version is up to date",
+            UpdateVersionEvaluator.evaluate(release: release, currentVersion: currentSame),
+            .upToDate
+        )
+    }
+    if let release = parsedRelease, let currentNewer = SemanticVersion.parse("4.1.0") {
+        checkEqual(
+            "T43 newer local version is up to date",
+            UpdateVersionEvaluator.evaluate(release: release, currentVersion: currentNewer),
+            .upToDate
+        )
+    }
+    let prereleaseJSON = makeReleaseJSONData(tag: "v4.0.0-rc.1", assets: [])
+    if let prerelease = try? GitHubReleaseParser.parse(prereleaseJSON).get(),
+       let currentRelease = SemanticVersion.parse("4.0.0"),
+       let currentBeta = SemanticVersion.parse("4.0.0-beta.2"),
+       let currentRC = SemanticVersion.parse("4.0.0-rc.1") {
+        checkEqual(
+            "T43 local release beats prerelease",
+            UpdateVersionEvaluator.evaluate(release: prerelease, currentVersion: currentRelease),
+            .upToDate
+        )
+        let betaState = UpdateVersionEvaluator.evaluate(release: prerelease, currentVersion: currentBeta)
+        if case .updateAvailable(let betaInfo) = betaState {
+            checkEqual("T43 newer prerelease is offered", betaInfo.version.description, "4.0.0-rc.1")
+        } else {
+            check("T43 newer prerelease is offered", false)
+        }
+        checkEqual(
+            "T43 equal prerelease is up to date",
+            UpdateVersionEvaluator.evaluate(release: prerelease, currentVersion: currentRC),
+            .upToDate
+        )
+        if let currentNewerRC = SemanticVersion.parse("4.0.0-rc.2") {
+            checkEqual(
+                "T43 newer local prerelease is up to date",
+                UpdateVersionEvaluator.evaluate(release: prerelease, currentVersion: currentNewerRC),
+                .upToDate
+            )
+        } else {
+            check("T43 newer prerelease parse", false)
+        }
+    } else {
+        check("T43 prerelease release parsing", false)
+    }
+    let stableJSON = makeReleaseJSONData(tag: "v4.0.0", assets: [])
+    if let stable = try? GitHubReleaseParser.parse(stableJSON).get(),
+       let currentRC = SemanticVersion.parse("4.0.0-rc.1") {
+        let state = UpdateVersionEvaluator.evaluate(release: stable, currentVersion: currentRC)
+        if case .updateAvailable = state {
+            check("T43 stable release updates prerelease", true)
+        } else {
+            check("T43 stable release updates prerelease", false)
+        }
+    }
+
+    // MARK: Error mapping
+    checkEqual("T43 offline maps to network message", UpdateErrorMapper.message(for: URLError(.notConnectedToInternet)), UpdateMessages.networkUnavailable)
+    checkEqual("T43 host failure maps to network message", UpdateErrorMapper.message(for: URLError(.cannotFindHost)), UpdateMessages.networkUnavailable)
+    checkEqual("T43 timeout maps to timeout message", UpdateErrorMapper.message(for: URLError(.timedOut)), UpdateMessages.timeout)
+    checkEqual("T43 cancellation detected", UpdateErrorMapper.message(for: URLError(.cancelled)), UpdateMessages.cancelled)
+    checkEqual(
+        "T43 403 rate limit maps to rate limit message",
+        UpdateErrorMapper.message(forStatusCode: 403, headers: ["X-RateLimit-Remaining": "0"]),
+        UpdateMessages.rateLimited
+    )
+    checkEqual(
+        "T43 429 maps to rate limit message",
+        UpdateErrorMapper.message(forStatusCode: 429),
+        UpdateMessages.rateLimited
+    )
+    checkEqual(
+        "T43 404 maps to not found message",
+        UpdateErrorMapper.message(forStatusCode: 404),
+        UpdateMessages.notFound
+    )
+    check(
+        "T43 500 maps to controlled server message",
+        UpdateErrorMapper.message(forStatusCode: 500).contains("HTTP 500")
+    )
+    check(
+        "T43 unexpected status maps to controlled message",
+        UpdateErrorMapper.message(forStatusCode: 418).contains("HTTP 418")
+    )
+    checkEqual(
+        "T43 malformed JSON error maps to invalid response",
+        UpdateErrorMapper.message(for: UpdateParseError.malformedJSON),
+        UpdateMessages.invalidResponse
+    )
+    checkEqual(
+        "T43 invalid asset URL error maps to invalid URL",
+        UpdateErrorMapper.message(for: UpdateParseError.invalidAssetURL),
+        UpdateMessages.invalidURL
+    )
+
+    // MARK: Core check() with injected transport
+    let successTransport = LogicTestUpdateTransport(
+        send: .response(UpdateHTTPResponse(data: releaseJSON, statusCode: 200))
+    )
+    let successLogs = LogicTestLogCapture()
+    let successCore = UpdateCheckerCore(
+        transport: successTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: makeTempLogicDirectory(),
+        log: { message, _ in successLogs.append(message) }
+    )
+    if let state = awaitLogicResult({ await successCore.check() }) {
+        if case .updateAvailable(let info) = state {
+            checkEqual("T43 core check reports version", info.version.description, "4.0.0")
+            checkEqual("T43 core check selects package", info.packageAsset?.name, packageName)
+        } else {
+            check("T43 core check reports updateAvailable", false)
+        }
+    } else {
+        check("T43 core check completes", false)
+    }
+    checkEqual("T43 core check sends one request", successTransport.sentRequests().count, 1)
+    if let request = successTransport.sentRequests().first {
+        checkEqual("T43 core check request URL", request.url, UpdateCheckerConstants.latestReleaseURL)
+        check("T43 core check request has no Authorization", request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+    check(
+        "T43 core check logs contain version, not release body",
+        successLogs.snapshot().joined(separator: "\n").contains("4.0.0")
+            && !successLogs.snapshot().joined(separator: "\n").contains("Release notes")
+    )
+
+    let upToDateTransport = LogicTestUpdateTransport(
+        send: .response(UpdateHTTPResponse(data: releaseJSON, statusCode: 200))
+    )
+    let upToDateCore = UpdateCheckerCore(
+        transport: upToDateTransport,
+        currentVersion: SemanticVersion.parse("4.0.0"),
+        downloadDirectory: makeTempLogicDirectory(),
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await upToDateCore.check() }) {
+        checkEqual("T43 core check reports up to date", state, .upToDate)
+    } else {
+        check("T43 up-to-date core check completes", false)
+    }
+
+    let invalidVersionCore = UpdateCheckerCore(
+        transport: LogicTestUpdateTransport(send: .response(UpdateHTTPResponse(data: releaseJSON, statusCode: 200))),
+        currentVersion: nil,
+        downloadDirectory: makeTempLogicDirectory(),
+        log: { _, _ in }
+    )
+    let invalidVersionTransport = invalidVersionCore.transport as? LogicTestUpdateTransport
+    if let state = awaitLogicResult({ await invalidVersionCore.check() }) {
+        checkEqual("T43 unknown current version fails safely", state, .failed(message: UpdateMessages.currentVersionUnknown))
+    } else {
+        check("T43 unknown current version check completes", false)
+    }
+    checkEqual("T43 unknown current version does not call network", invalidVersionTransport?.sentRequests().count ?? -1, 0)
+
+    let errorScenarios: [(String, LogicTestUpdateTransport.SendMode, UpdateState)] = [
+        ("offline", .failure(URLError(.notConnectedToInternet)), .failed(message: UpdateMessages.networkUnavailable)),
+        ("timeout", .failure(URLError(.timedOut)), .failed(message: UpdateMessages.timeout)),
+        ("rate limit", .response(UpdateHTTPResponse(data: Data(), statusCode: 403, headers: ["X-RateLimit-Remaining": "0"])), .failed(message: UpdateMessages.rateLimited)),
+        ("not found", .response(UpdateHTTPResponse(data: Data(), statusCode: 404)), .failed(message: UpdateMessages.notFound)),
+        ("server error", .response(UpdateHTTPResponse(statusCode: 500)), .failed(message: "GitHub is temporarily unavailable (HTTP 500). Please try again later.")),
+        ("malformed json", .response(UpdateHTTPResponse(data: Data("{broken".utf8), statusCode: 200)), .failed(message: UpdateMessages.invalidResponse)),
+        ("cancelled", .failure(URLError(.cancelled)), .idle)
+    ]
+    for (label, mode, expected) in errorScenarios {
+        let core = UpdateCheckerCore(
+            transport: LogicTestUpdateTransport(send: mode),
+            currentVersion: SemanticVersion.parse("3.1.1"),
+            downloadDirectory: makeTempLogicDirectory(),
+            log: { _, _ in }
+        )
+        if let state = awaitLogicResult({ await core.check() }) {
+            checkEqual("T43 core handles \(label)", state, expected)
+        } else {
+            check("T43 core handles \(label)", false)
+        }
+    }
+
+    let secretLikeToken = "ghp_SyntheticToken0123456789abcdef"
+    let leakyMalformedBody = Data("{\"leak\":\"\(secretLikeToken)\"".utf8)
+    let leakLogs = LogicTestLogCapture()
+    let leakCore = UpdateCheckerCore(
+        transport: LogicTestUpdateTransport(send: .response(UpdateHTTPResponse(data: leakyMalformedBody, statusCode: 200))),
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: makeTempLogicDirectory(),
+        log: { message, _ in leakLogs.append(message) }
+    )
+    if let state = awaitLogicResult({ await leakCore.check() }) {
+        if case .failed(let message) = state {
+            check("T43 malformed response does not expose response content", !message.contains(secretLikeToken))
+        } else {
+            check("T43 malformed response fails", false)
+        }
+    } else {
+        check("T43 leak check completes", false)
+    }
+    check(
+        "T43 check logs never include tokens or response payloads",
+        !leakLogs.snapshot().joined(separator: "\n").contains(secretLikeToken)
+    )
+
+    // MARK: Progress and checksum pure helpers
+    let half = UpdateDownloadProgress(receivedBytes: 50, expectedBytes: 100)
+    checkEqual("T43 progress fraction half", half.fractionCompleted, 0.5)
+    checkEqual(
+        "T43 progress clamps above expected",
+        UpdateDownloadProgress(receivedBytes: 150, expectedBytes: 100).fractionCompleted,
+        1.0
+    )
+    checkEqual(
+        "T43 progress zero expected is zero",
+        UpdateDownloadProgress(receivedBytes: 50, expectedBytes: 0).fractionCompleted,
+        0.0
+    )
+    check("T43 unknown expected length is indeterminate", UpdateDownloadProgress(receivedBytes: 50, expectedBytes: -1).isIndeterminate)
+    checkEqual(
+        "T43 progress clamps negative bytes",
+        UpdateDownloadProgress(receivedBytes: -5, expectedBytes: 10).receivedBytes,
+        0
+    )
+
+    let abcHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    checkEqual("T43 SHA256 known vector", makeSymbolicHash(for: "abc"), abcHash)
+    let checksumData = Data("\(abcHash.uppercased())  \(packageName)\n".utf8)
+    switch UpdateChecksumParser.parse(data: checksumData, packageName: packageName) {
+    case .success(let value):
+        checkEqual("T43 checksum parser normalizes hash", value, abcHash)
+    case .failure:
+        check("T43 checksum parser accepts checksum file", false)
+    }
+    switch UpdateChecksumParser.parse(data: Data(abcHash.utf8), packageName: nil) {
+    case .success(let value):
+        checkEqual("T43 checksum parser accepts bare hash", value, abcHash)
+    case .failure:
+        check("T43 checksum parser accepts bare hash", false)
+    }
+    let multiChecksumData = Data("\(String(repeating: "0", count: 64))  other.pkg\n\(abcHash)  \(packageName)\n".utf8)
+    switch UpdateChecksumParser.parse(data: multiChecksumData, packageName: packageName) {
+    case .success(let value):
+        checkEqual("T43 checksum parser selects matching filename", value, abcHash)
+    case .failure:
+        check("T43 checksum parser selects matching filename", false)
+    }
+    check("T43 checksum parser rejects empty", (try? UpdateChecksumParser.parse(data: Data()).get()) == nil)
+    check("T43 checksum parser rejects malformed", (try? UpdateChecksumParser.parse(data: Data("not-a-hash".utf8)).get()) == nil)
+    check("T43 checksum parser rejects short hash", (try? UpdateChecksumParser.parse(data: Data("abc".utf8)).get()) == nil)
+    checkEqual(
+        "T43 checksum policy matches ignoring case",
+        UpdateChecksumPolicy.decide(expected: abcHash.uppercased(), actual: abcHash),
+        .verified
+    )
+    checkEqual(
+        "T43 checksum policy detects mismatch",
+        UpdateChecksumPolicy.decide(expected: abcHash, actual: makeSymbolicHash(for: "abd")),
+        .mismatch
+    )
+    checkEqual(
+        "T43 checksum policy rejects malformed",
+        UpdateChecksumPolicy.decide(expected: "short", actual: abcHash),
+        .malformed
+    )
+
+    checkEqual(
+        "T43 filename sanitizer keeps safe pkg name",
+        UpdateFilenameSanitizer.safePackageName("Apfelbindung-4.0.0.pkg"),
+        "Apfelbindung-4.0.0.pkg"
+    )
+    check("T43 filename sanitizer rejects traversal", UpdateFilenameSanitizer.safePackageName("../evil.pkg") == nil)
+    check("T43 filename sanitizer rejects subdirectory", UpdateFilenameSanitizer.safePackageName("dir/evil.pkg") == nil)
+    check("T43 filename sanitizer rejects non-pkg", UpdateFilenameSanitizer.safePackageName("evil.sh") == nil)
+    check("T43 filename sanitizer rejects empty", UpdateFilenameSanitizer.safePackageName("") == nil)
+
+    // MARK: Core download with progress, checksum verification and cleanup
+    let downloadDir1 = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: downloadDir1) }
+    let payload = Data("abc".utf8)
+    let infoWithChecksum = makeUpdateInfo(size: Int64(payload.count))
+    let downloadTransport1 = LogicTestUpdateTransport(
+        send: .sequence([
+            .success(UpdateHTTPResponse(data: Data("\(abcHash)  \(packageName)\n".utf8), statusCode: 200))
+        ])
+    )
+    downloadTransport1.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: [(1, 3), (3, 3)]))
+    let progressCapture = LogicTestProgressCapture()
+    let downloadCore1 = UpdateCheckerCore(
+        transport: downloadTransport1,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: downloadDir1,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({
+        await downloadCore1.download(info: infoWithChecksum) { received, expected in
+            progressCapture.append(received, expected)
+        }
+    }) {
+        if case .downloaded(let result) = state {
+            check("T43 verified download succeeds", result.verified)
+            checkEqual("T43 verified download sha256", result.sha256, abcHash)
+            checkEqual("T43 verified download package name", result.packageName, packageName)
+            check("T43 verified download file exists", FileManager.default.fileExists(atPath: result.fileURL.path))
+            check("T43 verified download stays inside updates directory", result.fileURL.standardizedFileURL.path.hasPrefix(downloadDir1.standardizedFileURL.path + "/"))
+        } else {
+            check("T43 verified download returns downloaded state", false)
+        }
+    } else {
+        check("T43 verified download completes", false)
+    }
+    check("T43 download reports progress", progressCapture.count() == 2)
+    if let lastProgress = progressCapture.last() {
+        checkEqual("T43 last progress received", lastProgress.0, 3)
+        checkEqual("T43 last progress expected", lastProgress.1, 3)
+    } else {
+        check("T43 last progress available", false)
+    }
+    checkEqual("T43 download sends one asset request", downloadTransport1.downloadRequests().count, 1)
+    if let request = downloadTransport1.downloadRequests().first {
+        check("T43 download asset request is https", UpdateURLPolicy.isSecureHTTPS(request.url))
+        check("T43 download asset request has no Authorization", request.value(forHTTPHeaderField: "Authorization") == nil)
+    }
+    checkEqual("T43 download fetches one checksum asset", downloadTransport1.sentRequests().count, 1)
+    if let checksumRequest = downloadTransport1.sentRequests().first {
+        check("T43 checksum request is https", UpdateURLPolicy.isSecureHTTPS(checksumRequest.url))
+    }
+
+    let downloadDir2 = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: downloadDir2) }
+    let mismatchHash = makeSymbolicHash(for: "abd")
+    let mismatchTransport = LogicTestUpdateTransport(
+        send: .sequence([
+            .success(UpdateHTTPResponse(data: Data("\(mismatchHash)  \(packageName)\n".utf8), statusCode: 200))
+        ])
+    )
+    mismatchTransport.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: []))
+    let mismatchCore = UpdateCheckerCore(
+        transport: mismatchTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: downloadDir2,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await mismatchCore.download(info: infoWithChecksum) }) {
+        checkEqual("T43 checksum mismatch fails", state, .failed(message: UpdateMessages.checksumMismatch))
+    } else {
+        check("T43 checksum mismatch completes", false)
+    }
+    check(
+        "T43 checksum mismatch removes downloaded package",
+        !FileManager.default.fileExists(atPath: downloadDir2.appendingPathComponent(packageName).path)
+    )
+
+    let downloadDir3 = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: downloadDir3) }
+    let noChecksumInfo = makeUpdateInfo(checksumName: nil)
+    let noChecksumTransport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+    noChecksumTransport.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: []))
+    let noChecksumCore = UpdateCheckerCore(
+        transport: noChecksumTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: downloadDir3,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await noChecksumCore.download(info: noChecksumInfo) }) {
+        if case .downloaded(let result) = state {
+            check("T43 no checksum download is unverified", !result.verified && result.sha256 == nil)
+            check("T43 no checksum download keeps file", FileManager.default.fileExists(atPath: result.fileURL.path))
+        } else {
+            check("T43 no checksum download succeeds unverified", false)
+        }
+    } else {
+        check("T43 no checksum download completes", false)
+    }
+    checkEqual("T43 no checksum avoids checksum fetch", noChecksumTransport.sentRequests().count, 0)
+
+    let cleanupCases: [(String, LogicTestUpdateTransport.DownloadMode, UpdateDownloadState)] = [
+        (
+            "rate-limited download",
+            .write(nil, statusCode: 403, headers: ["X-RateLimit-Remaining": "0"], progress: []),
+            .failed(message: UpdateMessages.rateLimited)
+        ),
+        (
+            "offline download",
+            .writeThenFail(payload, URLError(.notConnectedToInternet)),
+            .failed(message: UpdateMessages.networkUnavailable)
+        ),
+        (
+            "cancelled download",
+            .writeThenFail(payload, URLError(.cancelled)),
+            .cancelled
+        )
+    ]
+    for (label, downloadMode, expected) in cleanupCases {
+        let dir = makeTempLogicDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let transport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+        transport.setDownloadMode(downloadMode)
+        let core = UpdateCheckerCore(
+            transport: transport,
+            currentVersion: SemanticVersion.parse("3.1.1"),
+            downloadDirectory: dir,
+            log: { _, _ in }
+        )
+        if let state = awaitLogicResult({ await core.download(info: noChecksumInfo) }) {
+            checkEqual("T43 handles \(label)", state, expected)
+        } else {
+            check("T43 handles \(label)", false)
+        }
+        check(
+            "T43 \(label) leaves no partial package",
+            !FileManager.default.fileExists(atPath: dir.appendingPathComponent(packageName).path)
+        )
+    }
+
+    let checksumStatusDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: checksumStatusDir) }
+    let checksumStatusTransport = LogicTestUpdateTransport(
+        send: .response(UpdateHTTPResponse(statusCode: 404))
+    )
+    checksumStatusTransport.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: []))
+    let checksumStatusCore = UpdateCheckerCore(
+        transport: checksumStatusTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: checksumStatusDir,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await checksumStatusCore.download(info: infoWithChecksum) }) {
+        checkEqual("T43 checksum fetch failure fails safely", state, .failed(message: UpdateMessages.notFound))
+    } else {
+        check("T43 checksum fetch failure completes", false)
+    }
+    check(
+        "T43 checksum fetch failure removes package",
+        !FileManager.default.fileExists(atPath: checksumStatusDir.appendingPathComponent(packageName).path)
+    )
+
+    let malformedChecksumDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: malformedChecksumDir) }
+    let malformedChecksumTransport = LogicTestUpdateTransport(
+        send: .response(UpdateHTTPResponse(data: Data("not-a-checksum".utf8), statusCode: 200))
+    )
+    malformedChecksumTransport.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: []))
+    let malformedChecksumCore = UpdateCheckerCore(
+        transport: malformedChecksumTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: malformedChecksumDir,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await malformedChecksumCore.download(info: infoWithChecksum) }) {
+        checkEqual("T43 malformed checksum fails safely", state, .failed(message: UpdateMessages.checksumMalformed))
+    } else {
+        check("T43 malformed checksum completes", false)
+    }
+    check(
+        "T43 malformed checksum removes package",
+        !FileManager.default.fileExists(atPath: malformedChecksumDir.appendingPathComponent(packageName).path)
+    )
+
+    let invalidPackageDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: invalidPackageDir) }
+    let insecureInfo = makeUpdateInfo(
+        packageURL: URL(string: "http://example.com/Apfelbindung-4.0.0.pkg")
+    )
+    let insecureDownloadTransport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+    let insecureDownloadCore = UpdateCheckerCore(
+        transport: insecureDownloadTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: invalidPackageDir,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await insecureDownloadCore.download(info: insecureInfo) }) {
+        checkEqual("T43 insecure package URL rejected", state, .failed(message: UpdateMessages.invalidURL))
+    } else {
+        check("T43 insecure package URL check completes", false)
+    }
+    checkEqual("T43 insecure package URL never calls transport", insecureDownloadTransport.downloadRequests().count, 0)
+
+    let missingPackageInfo = makeUpdateInfo(checksumName: nil)
+    let missingPackageCore = UpdateCheckerCore(
+        transport: LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse))),
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: makeTempLogicDirectory(),
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await missingPackageCore.download(info: UpdateInfo(version: missingPackageInfo.version, tagName: missingPackageInfo.tagName, htmlURL: missingPackageInfo.htmlURL, body: missingPackageInfo.body, publishedAt: missingPackageInfo.publishedAt, packageAsset: nil, checksumAsset: nil)) }) {
+        checkEqual("T43 release without pkg fails safely", state, .failed(message: UpdateMessages.missingPackage))
+    } else {
+        check("T43 release without pkg check completes", false)
+    }
+
+    let hasherDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: hasherDir) }
+    let hashFileURL = hasherDir.appendingPathComponent("sample.bin")
+    do {
+        try payload.write(to: hashFileURL)
+        checkEqual("T43 file SHA256 matches known vector", UpdateSHA256Hasher.hash(fileAt: hashFileURL), abcHash)
+    } catch {
+        check("T43 file SHA256 test writes sample", false)
+    }
+    check("T43 missing file hash returns nil", UpdateSHA256Hasher.hash(fileAt: hasherDir.appendingPathComponent("missing.bin")) == nil)
+}
+
+private func makeReleaseJSONDataWithMissingTag() -> Data {
+    let object: [String: Any] = [
+        "html_url": "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0",
+        "assets": []
+    ]
+    return (try? JSONSerialization.data(withJSONObject: object, options: [])) ?? Data()
+}
+
+// MARK: - T44 (US-35): privacy-safe log redaction
+
+private func checkLogRedaction(
+    _ name: String,
+    _ input: String,
+    forbidden: [String],
+    required: [String] = ["<redacted>"]
+) {
+    let output = LogRedactor.redact(input)
+    let absent = forbidden.allSatisfy { !output.contains($0) }
+    let present = required.allSatisfy { output.contains($0) }
+    check(name, absent && present, "redaction expectation failed")
+}
+
+private func testLogRedactor() {
+    print("\nT44 — centralized log redaction: OTP, notifications, SMS, clipboard, contacts and secrets (US-35)")
+
+    checkLogRedaction("T44 OTP key=value redacted", "otp=123456", forbidden: ["123456"])
+    checkLogRedaction("T44 verification_code snake case redacted", "verification_code: 654321", forbidden: ["654321"])
+    checkLogRedaction("T44 verification code phrase redacted", "Your verification code is 482913", forbidden: ["482913"])
+    checkLogRedaction("T44 bracketed OTP redacted", "[OTP] 771234", forbidden: ["771234"])
+    checkLogRedaction("T44 code key redacted", "code=908172", forbidden: ["908172"])
+    checkLogRedaction("T44 OTP in free text redacted", "OTP: 559901", forbidden: ["559901"])
+
+    checkLogRedaction(
+        "T44 notification quoted title and text redacted",
+        "title=\"Synthetic title\" text=\"Synthetic body\" id=42",
+        forbidden: ["Synthetic title", "Synthetic body"],
+        required: ["<redacted>", "id=42"]
+    )
+    checkLogRedaction(
+        "T44 notification phrase title redacted",
+        "notification title: Synthetic title",
+        forbidden: ["Synthetic title"]
+    )
+    checkLogRedaction(
+        "T44 unquoted body redacted up to separator",
+        "body=Synthetic message; id=42",
+        forbidden: ["Synthetic message"],
+        required: ["<redacted>", "id=42"]
+    )
+    checkLogRedaction(
+        "T44 JSON title and text redacted",
+        "{\"id\":\"safe-1\",\"title\":\"Synthetic title\",\"text\":\"Synthetic body\"}",
+        forbidden: ["Synthetic title", "Synthetic body"],
+        required: ["<redacted>", "safe-1"]
+    )
+    checkLogRedaction(
+        "T44 posting notification phrase redacted",
+        "[Telephony] Posting notification: Synthetic caller title — id-42",
+        forbidden: ["Synthetic caller title"]
+    )
+
+    checkLogRedaction(
+        "T44 SMS camelCase body redacted",
+        "smsBody=Synthetic sms content",
+        forbidden: ["Synthetic sms content"]
+    )
+    checkLogRedaction(
+        "T44 SMS body phrase redacted",
+        "SMS body: Synthetic sms content",
+        forbidden: ["Synthetic sms content"]
+    )
+    checkLogRedaction(
+        "T44 SMS snake case body redacted",
+        "sms_body=\"Synthetic sms content\"",
+        forbidden: ["Synthetic sms content"]
+    )
+
+    checkLogRedaction(
+        "T44 clipboard key redacted",
+        "clipboard=Synthetic clipboard secret",
+        forbidden: ["Synthetic clipboard secret"]
+    )
+    checkLogRedaction(
+        "T44 clipboard text redacted",
+        "clipboardText=\"Synthetic clipboard secret\"",
+        forbidden: ["Synthetic clipboard secret"]
+    )
+    checkLogRedaction(
+        "T44 clipboard content phrase redacted",
+        "clipboard_content: Synthetic clipboard secret",
+        forbidden: ["Synthetic clipboard secret"]
+    )
+
+    checkLogRedaction(
+        "T44 contact name redacted",
+        "contactName=Synthetic Person",
+        forbidden: ["Synthetic Person"]
+    )
+    checkLogRedaction(
+        "T44 name key redacted",
+        "name=Synthetic Person",
+        forbidden: ["Synthetic Person"]
+    )
+    checkLogRedaction(
+        "T44 contact phone key redacted",
+        "phone=+15550101234",
+        forbidden: ["15550101234"]
+    )
+    checkLogRedaction(
+        "T44 phoneNumber key redacted",
+        "phoneNumber=555-010-1234",
+        forbidden: ["555-010-1234"]
+    )
+    checkLogRedaction(
+        "T44 address key redacted",
+        "address=123 Synthetic Street",
+        forbidden: ["Synthetic Street"]
+    )
+    checkLogRedaction(
+        "T44 email address in free text redacted",
+        "Reach synthetic.person@example.test for details",
+        forbidden: ["synthetic.person@example.test"],
+        required: ["<redacted-email>"]
+    )
+    checkLogRedaction(
+        "T44 international phone in free text redacted",
+        "Call +34 600 123 456 now",
+        forbidden: ["600 123 456"],
+        required: ["<redacted-phone>"]
+    )
+    checkLogRedaction(
+        "T44 local phone in free text redacted",
+        "Call 555-010-1234 now",
+        forbidden: ["555-010-1234"],
+        required: ["<redacted-phone>"]
+    )
+
+    checkLogRedaction("T44 password key redacted", "password=SyntheticPass123", forbidden: ["SyntheticPass123"])
+    checkLogRedaction("T44 token key redacted", "token=abc123synthetic", forbidden: ["abc123synthetic"])
+    checkLogRedaction("T44 secret key redacted", "secret: SyntheticSecret", forbidden: ["SyntheticSecret"])
+    checkLogRedaction(
+        "T44 authorization bearer redacted",
+        "Authorization: Bearer SyntheticBearerToken123456",
+        forbidden: ["SyntheticBearerToken123456"]
+    )
+    checkLogRedaction(
+        "T44 GitHub token in free text redacted",
+        "leaked ghp_SyntheticToken0123456789abcdef",
+        forbidden: ["ghp_SyntheticToken0123456789abcdef"]
+    )
+    checkLogRedaction(
+        "T44 JWT in free text redacted",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SyntheticSignature123456",
+        forbidden: ["SyntheticSignature123456", "eyJhbGciOiJIUzI1NiJ9"]
+    )
+    checkLogRedaction(
+        "T44 generic mixed token redacted",
+        "unexpected A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6 value",
+        forbidden: ["A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6"]
+    )
+    checkLogRedaction(
+        "T44 private key block redacted",
+        "-----BEGIN PRIVATE KEY-----\nSyntheticPrivateKeyMaterial\n-----END PRIVATE KEY-----",
+        forbidden: ["SyntheticPrivateKeyMaterial", "BEGIN PRIVATE KEY"],
+        required: ["<redacted-private-key>"]
+    )
+    checkLogRedaction(
+        "T44 certificate block redacted",
+        "-----BEGIN CERTIFICATE-----\nSyntheticCertificateMaterial\n-----END CERTIFICATE-----",
+        forbidden: ["SyntheticCertificateMaterial", "BEGIN CERTIFICATE"],
+        required: ["<redacted-certificate>"]
+    )
+    checkLogRedaction(
+        "T44 payload key redacted",
+        "payload=Synthetic raw payload",
+        forbidden: ["Synthetic raw payload"]
+    )
+    checkLogRedaction(
+        "T44 vCard block redacted",
+        "BEGIN:VCARD\nVERSION:3.0\nFN:Synthetic Person\nTEL:+15550101234\nEMAIL:synthetic.person@example.test\nEND:VCARD",
+        forbidden: ["Synthetic Person", "15550101234", "synthetic.person@example.test"],
+        required: ["<redacted-vcard>"]
+    )
+
+    let sensitiveKeys = [
+        "body", "text", "title", "content", "password", "token", "code", "otp",
+        "phone", "address", "vcard", "notificationTitle", "smsBody",
+        "clipboardText", "contactName", "phoneNumber", "privateKey",
+        "certificateData", "accessToken"
+    ]
+    check(
+        "T44 sensitive key matcher recognizes sensitive keys",
+        sensitiveKeys.allSatisfy { LogRedactor.isSensitiveKey($0) }
+    )
+    let benignKeys = [
+        "contentBytes", "bodyBytes", "payloadSize", "deviceId", "packetType",
+        "bytes", "count", "appName", "fileName", "packageName", "deviceName", "id"
+    ]
+    check(
+        "T44 sensitive key matcher preserves benign keys",
+        benignKeys.allSatisfy { !LogRedactor.isSensitiveKey($0) }
+    )
+
+    let benignLogLines = [
+        "[Packet] kdeconnect.notification from com.example.app id=abc123 isCancel=false",
+        "[Packet] Rejected oversized packet: 131073 bytes",
+        "[Link] Finalized connection to Pixel 8 (01234567-89ab-cdef-0123-456789abcdef)",
+        "[Transfer] Sent file report.pdf (2048 bytes) progress=100%",
+        "[Update] Update available: 4.0.0",
+        "HTTP status=500 server error",
+        "[Pairing] Received pair=true from Pixel 8 (isPaired=false, pending=true)",
+        "[Notification] contentBytes=512 payloadSize=128 packetType=kdeconnect.notification deviceId=abc123"
+    ]
+    for (index, line) in benignLogLines.enumerated() {
+        checkEqual("T44 benign log preserved #\(index)", LogRedactor.redact(line), line)
+    }
+
+    let once = LogRedactor.redact(
+        "otp=123456 password=SyntheticPass123 body=Synthetic body; id=42"
+    )
+    let twice = LogRedactor.redact(once)
+    checkEqual("T44 redaction is idempotent", twice, once)
+
+    let longLine = String(repeating: "a", count: LogRedactor.maxMessageBytes + 256)
+    let bounded = LogRedactor.redact(longLine)
+    check("T44 long log line is bounded", bounded.utf8.count <= LogRedactor.maxMessageBytes)
+    check("T44 truncated log line is flagged", bounded.contains("<truncated>"))
+    let multiline = LogRedactor.redact("first line\nsecond line")
+    check("T44 line breaks are escaped", !multiline.contains("\n") && multiline.contains("\\n"))
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -6633,6 +7856,8 @@ testInputSharingProtocolAndPolicy()
 testSFTPProtocolAndPolicy()
 testSFTPMountCommandAndCleanupState()
 testOutgoingNotificationsCodecAndPolicy()
+testUpdateChecker()
+testLogRedactor()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

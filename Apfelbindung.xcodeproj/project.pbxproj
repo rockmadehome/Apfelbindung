@@ -66,6 +66,7 @@
 		A1000000000000000000006F /* OutgoingNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006F /* OutgoingNotificationService.swift */; };
 		A10000000000000000000070 /* SFTPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000070 /* SFTPPlugin.swift */; };
 		A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000071 /* SendNotificationsPlugin.swift */; };
+		A10000000000000000000072 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000072 /* UpdateChecker.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -141,6 +142,7 @@
 		B1000000000000000000006F /* OutgoingNotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingNotificationService.swift; sourceTree = "<group>"; };
 		B10000000000000000000070 /* SFTPPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPPlugin.swift; sourceTree = "<group>"; };
 		B10000000000000000000071 /* SendNotificationsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendNotificationsPlugin.swift; sourceTree = "<group>"; };
+		B10000000000000000000072 /* UpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateChecker.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -225,6 +227,7 @@
 				B1000000000000000000006B /* InputCaptureController.swift */,
 				B1000000000000000000006E /* SFTPService.swift */,
 				B1000000000000000000006F /* OutgoingNotificationService.swift */,
+				B10000000000000000000072 /* UpdateChecker.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -415,6 +418,7 @@
 				A1000000000000000000006F /* OutgoingNotificationService.swift in Sources */,
 				A10000000000000000000070 /* SFTPPlugin.swift in Sources */,
 				A10000000000000000000071 /* SendNotificationsPlugin.swift in Sources */,
+				A10000000000000000000072 /* UpdateChecker.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
