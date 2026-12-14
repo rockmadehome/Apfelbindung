@@ -320,7 +320,7 @@ final class RemoteKeyboardPlugin: PluginProtocol, ObservableObject {
         if status.requiresAction {
             publishPermissionRequired(status)
         } else {
-            let message = input.lastError ?? "Failed to post remote keyboard event"
+            let message = input.lastError ?? String(localized: "Failed to post remote keyboard event")
             lastError = message
             KLog.log("[RemoteKeyboard] Remote key event was not delivered", level: .warn)
         }

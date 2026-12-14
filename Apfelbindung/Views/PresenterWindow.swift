@@ -4,16 +4,16 @@ import AppKit
 extension PresenterAction {
     var displayTitle: String {
         switch self {
-        case .goLeft: return "Left arrow"
-        case .goRight: return "Right arrow"
-        case .goUp: return "Up arrow"
-        case .goDown: return "Down arrow"
-        case .goNext: return "Next slide"
-        case .goPrevious: return "Previous slide"
-        case .goBegin: return "First slide"
-        case .goEnd: return "Last slide"
-        case .goFullscreen: return "Fullscreen (F5)"
-        case .goBlackScreen: return "Black screen"
+        case .goLeft: return String(localized: "Left arrow")
+        case .goRight: return String(localized: "Right arrow")
+        case .goUp: return String(localized: "Up arrow")
+        case .goDown: return String(localized: "Down arrow")
+        case .goNext: return String(localized: "Next slide")
+        case .goPrevious: return String(localized: "Previous slide")
+        case .goBegin: return String(localized: "First slide")
+        case .goEnd: return String(localized: "Last slide")
+        case .goFullscreen: return String(localized: "Fullscreen (F5)")
+        case .goBlackScreen: return String(localized: "Black screen")
         }
     }
 
@@ -64,7 +64,7 @@ final class PresenterWindowManager: NSObject, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        newWindow.title = "Apfelbindung Presenter"
+        newWindow.title = String(localized: "Apfelbindung Presenter")
         newWindow.contentView = hosting
         newWindow.isReleasedWhenClosed = false
         newWindow.minSize = NSSize(width: 500, height: 380)
@@ -120,14 +120,14 @@ struct PresenterView: View {
             } else {
                 PresenterUnavailableView(
                     device: device,
-                    message: "The Presenter plugin is disabled for this device. Enable it in Settings to receive presenter controls."
+                    message: String(localized: "The Presenter plugin is disabled for this device. Enable it in Settings to receive presenter controls.")
                 )
             }
         } else {
             EmptyStatePane(
                 icon: "play.rectangle",
-                title: "Device unavailable",
-                message: "The selected device is no longer available. Close this window and reconnect the device."
+                title: String(localized: "Device unavailable"),
+                message: String(localized: "The selected device is no longer available. Close this window and reconnect the device.")
             )
             .frame(width: 600, height: 440)
         }
@@ -153,13 +153,13 @@ private struct PresenterActiveView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Presenter")
                         .font(.system(size: 18, weight: .bold))
-                    Text("\(device.name) · \(connectionStateLabel(for: device))")
+                    Text(String(format: String(localized: "%@ · %@"), device.name, connectionStateLabel(for: device)))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 StatusBadge(
-                    text: plugin.isSessionActive ? "Active (phone)" : (localLastAction != nil ? "Active (Mac)" : (isConnected ? "Waiting" : "Offline")),
+                    text: plugin.isSessionActive ? String(localized: "Active (phone)") : (localLastAction != nil ? String(localized: "Active (Mac)") : (isConnected ? String(localized: "Waiting") : String(localized: "Offline"))),
                     color: plugin.isSessionActive ? .green : (localLastAction != nil ? AppTheme.green : (isConnected ? .secondary : AppTheme.amber))
                 )
             }
@@ -167,8 +167,8 @@ private struct PresenterActiveView: View {
             if !accessibility.status.canPostEvents {
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
-                    title: "Accessibility permission required",
-                    message: "Without Accessibility, presenter keys cannot be sent to the focused Mac app. \(accessibility.status.actionMessage)",
+                    title: String(localized: "Accessibility permission required"),
+                    message: String(format: String(localized: "Without Accessibility, presenter keys cannot be sent to the focused Mac app. %@"), accessibility.status.actionMessage),
                     tint: AppTheme.amber
                 )
                 HStack(spacing: 8) {
@@ -183,8 +183,8 @@ private struct PresenterActiveView: View {
             if !isConnected {
                 BannerView(
                     icon: "wifi.slash",
-                    title: "Device not connected",
-                    message: "Presenter commands from \(device.name) are unavailable until it reconnects. Controls are disabled so no success is simulated.",
+                    title: String(localized: "Device not connected"),
+                    message: String(format: String(localized: "Presenter commands from %@ are unavailable until it reconnects. Controls are disabled so no success is simulated."), device.name),
                     tint: AppTheme.amber
                 )
             }
@@ -211,10 +211,10 @@ private struct PresenterActiveView: View {
                         Image(systemName: isActive ? "play.rectangle.fill" : "play.rectangle")
                             .font(.system(size: 30, weight: .light))
                             .foregroundStyle(AppTheme.green)
-                        Text(isActive ? "Presenter active" : "Waiting for presenter session")
+                        Text(isActive ? String(localized: "Presenter active") : String(localized: "Waiting for presenter session"))
                             .font(.system(size: 14, weight: .semibold))
                         if let action = currentAction {
-                            Text("Last action: \(action.displayTitle)")
+                            Text(String(format: String(localized: "Last action: %@"), action.displayTitle))
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                         }
@@ -225,13 +225,13 @@ private struct PresenterActiveView: View {
             .frame(height: 150)
 
             HStack(spacing: 8) {
-                presenterControl(.goPrevious, label: "Previous")
-                presenterControl(.goNext, label: "Next", prominent: true)
-                presenterControl(.goBegin, label: "Begin")
-                presenterControl(.goEnd, label: "End")
+                presenterControl(.goPrevious, label: String(localized: "Previous"))
+                presenterControl(.goNext, label: String(localized: "Next"), prominent: true)
+                presenterControl(.goBegin, label: String(localized: "Begin"))
+                presenterControl(.goEnd, label: String(localized: "End"))
                 Divider().frame(height: 22)
-                presenterControl(.goFullscreen, label: "Fullscreen")
-                presenterControl(.goBlackScreen, label: "Black")
+                presenterControl(.goFullscreen, label: String(localized: "Fullscreen"))
+                presenterControl(.goBlackScreen, label: String(localized: "Black"))
             }
 
             HStack(spacing: 8) {
@@ -241,7 +241,7 @@ private struct PresenterActiveView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     if let date = plugin.lastActionDate, plugin.isSessionActive {
-                        Text("Last phone action \(date, style: .relative)")
+                        Text(String(format: String(localized: "Last phone action %@"), localizedRelativeDate(date)))
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
                     }
@@ -282,7 +282,7 @@ private struct PresenterActiveView: View {
             }
         }
         .disabled(!canControl)
-        .accessibilityLabel("\(label) slide")
+        .accessibilityLabel(String(format: String(localized: "%@ slide"), label))
 
         if prominent {
             button.buttonStyle(.borderedProminent).tint(AppTheme.green).controlSize(.small)
@@ -293,7 +293,7 @@ private struct PresenterActiveView: View {
 
     private func performLocal(_ action: PresenterAction) {
         guard isConnected else {
-            localError = "Device is not connected."
+            localError = String(localized: "Device is not connected.")
             return
         }
         guard accessibility.status.canPostEvents else {
@@ -306,7 +306,7 @@ private struct PresenterActiveView: View {
             localError = nil
             input.recordActivity(for: device, source: "presenter-local")
         } else {
-            localError = input.lastError ?? "Could not send presenter key event."
+            localError = input.lastError ?? String(localized: "Could not send presenter key event.")
         }
     }
 
@@ -328,14 +328,14 @@ private struct PresenterUnavailableView: View {
                 Text("Presenter")
                     .font(.system(size: 18, weight: .bold))
                 Spacer()
-                StatusBadge(text: "Unavailable", color: .secondary)
+                StatusBadge(text: String(localized: "Unavailable"), color: .secondary)
             }
-            Text("\(device.name) · \(connectionStateLabel(for: device))")
+            Text(String(format: String(localized: "%@ · %@"), device.name, connectionStateLabel(for: device)))
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
             BannerView(
                 icon: "exclamationmark.triangle.fill",
-                title: "Presenter unavailable",
+                title: String(localized: "Presenter unavailable"),
                 message: message,
                 tint: AppTheme.amber
             )

@@ -544,7 +544,7 @@ final class InputEventController: ObservableObject {
             mouseCursorPosition: point,
             mouseButton: .left
         ) else {
-            return fail("Could not create mouse movement event")
+            return fail(String(localized: "Could not create mouse movement event"))
         }
         event.post(tap: .cghidEventTap)
         noteSuccess()
@@ -563,7 +563,7 @@ final class InputEventController: ObservableObject {
             wheel2: horizontal,
             wheel3: 0
         ) else {
-            return fail("Could not create scroll event")
+            return fail(String(localized: "Could not create scroll event"))
         }
         event.post(tap: .cghidEventTap)
         noteSuccess()
@@ -599,7 +599,7 @@ final class InputEventController: ObservableObject {
                 mouseCursorPosition: location,
                 mouseButton: types.cgButton
             ) else {
-                return fail("Could not create mouse click event")
+                return fail(String(localized: "Could not create mouse click event"))
             }
             down.setIntegerValueField(.mouseEventClickState, value: Int64(index))
             up.setIntegerValueField(.mouseEventClickState, value: Int64(index))
@@ -629,7 +629,7 @@ final class InputEventController: ObservableObject {
             mouseCursorPosition: location,
             mouseButton: types.cgButton
         ) else {
-            return fail("Could not create mouse hold event")
+            return fail(String(localized: "Could not create mouse hold event"))
         }
         down.setIntegerValueField(.mouseEventClickState, value: 1)
         if button == .middle {
@@ -652,7 +652,7 @@ final class InputEventController: ObservableObject {
             mouseCursorPosition: location,
             mouseButton: types.cgButton
         ) else {
-            return fail("Could not create mouse release event")
+            return fail(String(localized: "Could not create mouse release event"))
         }
         up.setIntegerValueField(.mouseEventClickState, value: 1)
         if button == .middle {
@@ -692,7 +692,7 @@ final class InputEventController: ObservableObject {
         guard ensurePermission() else { return false }
         guard let down = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: true),
               let up = CGEvent(keyboardEventSource: eventSource, virtualKey: 0, keyDown: false) else {
-            return fail("Could not create keyboard text event")
+            return fail(String(localized: "Could not create keyboard text event"))
         }
         let flags = cgFlags(for: modifiers)
         down.flags = flags
@@ -720,7 +720,7 @@ final class InputEventController: ObservableObject {
             virtualKey: CGKeyCode(key.virtualKeyCode),
             keyDown: false
         ) else {
-            return fail("Could not create keyboard key event")
+            return fail(String(localized: "Could not create keyboard key event"))
         }
         let flags = cgFlags(for: modifiers)
         down.flags = flags

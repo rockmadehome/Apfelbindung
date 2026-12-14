@@ -323,7 +323,7 @@ final class PresenterPlugin: PluginProtocol, ObservableObject {
         if status.requiresAction {
             publishPermissionRequired(status)
         } else {
-            let message = input.lastError ?? "Failed to post presenter key event"
+            let message = input.lastError ?? String(localized: "Failed to post presenter key event")
             lastError = message
             KLog.log("[Presenter] Presenter event was not delivered", level: .warn)
         }

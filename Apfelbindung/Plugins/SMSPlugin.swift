@@ -118,7 +118,7 @@ class SMSPlugin: PluginProtocol {
         )
         guard let localID = message.localID else { return }
         guard device.connectionState == .paired, device.kdeConn != nil else {
-            SMSStore.shared.markDeliveryFailed(deviceId: device.id, localID: localID, reason: "Not connected")
+            SMSStore.shared.markDeliveryFailed(deviceId: device.id, localID: localID, reason: String(localized: "Not connected"))
             return
         }
         sendSMSRequest(threadId: threadId, phoneNumber: phoneNumber, body: body)
@@ -130,7 +130,7 @@ class SMSPlugin: PluginProtocol {
         guard let updated = SMSStore.shared.markDeliverySending(deviceId: device.id, messageID: messageID),
               let localID = updated.localID else { return }
         guard device.connectionState == .paired, device.kdeConn != nil else {
-            SMSStore.shared.markDeliveryFailed(deviceId: device.id, localID: localID, reason: "Not connected")
+            SMSStore.shared.markDeliveryFailed(deviceId: device.id, localID: localID, reason: String(localized: "Not connected"))
             return
         }
         sendSMSRequest(threadId: updated.threadId, phoneNumber: updated.address, body: updated.body)
@@ -168,7 +168,7 @@ class SMSPlugin: PluginProtocol {
             let changed = SMSStore.shared.markDeliveryUnconfirmed(
                 deviceId: self.device.id,
                 localID: localID,
-                reason: "Phone did not confirm"
+                reason: String(localized: "Phone did not confirm")
             )
             self.confirmationTimeoutTasks.removeValue(forKey: localID)
             if changed { KLog.log("[SMS] SMS delivery unconfirmed after timeout") }
@@ -200,7 +200,7 @@ class SMSPlugin: PluginProtocol {
                     threadId: threadId,
                     messageId: messageId,
                     attachmentId: attachmentId,
-                    error: "Attachment cannot be requested"
+                    error: String(localized: "Attachment cannot be requested")
                 )
             }
             return
@@ -219,7 +219,7 @@ class SMSPlugin: PluginProtocol {
                 threadId: threadId,
                 messageId: messageId,
                 attachmentId: attachmentId,
-                error: "Not connected"
+                error: String(localized: "Not connected")
             )
             return
         }
@@ -255,7 +255,7 @@ class SMSPlugin: PluginProtocol {
                 threadId: pending.threadId,
                 messageId: pending.messageId,
                 attachmentId: pending.attachmentId,
-                error: "Phone did not respond"
+                error: String(localized: "Phone did not respond")
             ) != nil {
                 KLog.log("[SMS] Attachment request timed out")
             }
@@ -385,7 +385,7 @@ class SMSPlugin: PluginProtocol {
                     threadId: threadId,
                     messageId: messageId,
                     attachmentId: attachmentId,
-                    error: "Download failed"
+                    error: String(localized: "Download failed")
                 )
                 return
             }
@@ -403,7 +403,7 @@ class SMSPlugin: PluginProtocol {
                 threadId: threadId,
                 messageId: messageId,
                 attachmentId: attachmentId,
-                error: record.errorMessage ?? "Download failed"
+                error: record.errorMessage ?? String(localized: "Download failed")
             )
         case .cancelled:
             _ = SMSStore.shared.markAttachmentCancelled(

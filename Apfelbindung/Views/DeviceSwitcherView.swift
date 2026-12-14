@@ -2,7 +2,7 @@ import SwiftUI
 
 struct DeviceSwitcherList: View {
     @ObservedObject var manager = DeviceManager.shared
-    var title: String = "Devices"
+    var title: String = String(localized: "Devices")
     var onSelect: ((Device) -> Void)?
 
     var body: some View {
@@ -76,7 +76,7 @@ private struct DeviceSwitcherRow: View {
                     HStack(spacing: 2) {
                         Image(systemName: batterySymbolName(level: device.batteryLevel, charging: device.batteryCharging))
                             .font(.system(size: 9))
-                        Text("\(min(max(device.batteryLevel, 0), 100))%")
+                        Text(String(format: "%lld%%", min(max(device.batteryLevel, 0), 100)))
                             .font(.system(size: 9).monospacedDigit())
                     }
                     .foregroundStyle(isSelected ? Color.white.opacity(0.9) : .secondary)
@@ -93,7 +93,13 @@ private struct DeviceSwitcherRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel("\(device.name), \(status)\(device.batteryLevel >= 0 ? ", battery \(device.batteryLevel)%" : "")")
+        .accessibilityLabel({
+            var parts = [device.name, status]
+            if device.batteryLevel >= 0 {
+                parts.append(String(format: String(localized: "battery %lld%%"), device.batteryLevel))
+            }
+            return parts.joined(separator: ", ")
+        }())
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -102,7 +108,7 @@ private struct DeviceSwitcherRow: View {
 /// selected device consistent across all views.
 struct SelectedDevicePicker: View {
     @ObservedObject var manager = DeviceManager.shared
-    var label: String = "Device"
+    var label: String = String(localized: "Device")
 
     var body: some View {
         HStack(spacing: 8) {
@@ -118,7 +124,7 @@ struct SelectedDevicePicker: View {
                     Text("No devices").tag("")
                 } else {
                     ForEach(devices, id: \.id) { device in
-                        Text("\(device.name) — \(connectionStateLabel(for: device))")
+                        Text(String(format: String(localized: "%@ — %@"), device.name, connectionStateLabel(for: device)))
                             .tag(device.id)
                     }
                 }

@@ -50,7 +50,7 @@ struct MessagesView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("Messages")
                     .font(.system(size: 18, weight: .bold))
-                Text("Conversations · \(device.name)")
+                Text(String(format: String(localized: "Conversations · %@"), device.name))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -63,8 +63,8 @@ struct MessagesView: View {
             if smsPlugin == nil {
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
-                    title: "SMS plugin disabled",
-                    message: "Enable SMS Messages for \(device.name) in Settings to send, request conversations, and download attachments.",
+                    title: String(localized: "SMS plugin disabled"),
+                    message: String(format: String(localized: "Enable SMS Messages for %@ in Settings to send, request conversations, and download attachments."), device.name),
                     tint: AppTheme.amber
                 )
                 .padding(.horizontal, 10)
@@ -72,8 +72,8 @@ struct MessagesView: View {
             } else if !isOnline {
                 BannerView(
                     icon: "wifi.slash",
-                    title: "Device offline",
-                    message: "Showing cached conversations. Connect \(device.name) to send or refresh.",
+                    title: String(localized: "Device offline"),
+                    message: String(format: String(localized: "Showing cached conversations. Connect %@ to send or refresh."), device.name),
                     tint: .secondary
                 )
                 .padding(.horizontal, 10)
@@ -96,10 +96,10 @@ struct MessagesView: View {
                 } else {
                     EmptyStatePane(
                         icon: "message",
-                        title: "No Conversations",
+                        title: String(localized: "No Conversations"),
                         message: isOnline && smsPlugin != nil
-                            ? "Pulling conversations from \(device.name)…"
-                            : "Connect a paired device with SMS enabled to see messages."
+                            ? String(format: String(localized: "Pulling conversations from %@…"), device.name)
+                            : String(localized: "Connect a paired device with SMS enabled to see messages.")
                     )
                 }
             } else {
@@ -180,10 +180,10 @@ struct MessagesView: View {
                 } else if msgs.isEmpty {
                     EmptyStatePane(
                         icon: "bubble.left.and.bubble.right",
-                        title: "No messages yet",
+                        title: String(localized: "No messages yet"),
                         message: isOnline && smsPlugin != nil
-                            ? "Messages will appear when \(device.name) returns this conversation."
-                            : "Connect the device to load this conversation."
+                            ? String(format: String(localized: "Messages will appear when %@ returns this conversation."), device.name)
+                            : String(localized: "Connect the device to load this conversation.")
                     )
                 } else {
                     ScrollViewReader { proxy in
@@ -241,8 +241,8 @@ struct MessagesView: View {
         } else {
             EmptyStatePane(
                 icon: "message.fill",
-                title: "SMS Messages",
-                message: "Select a conversation to view messages for \(device.name)."
+                title: String(localized: "SMS Messages"),
+                message: String(format: String(localized: "Select a conversation to view messages for %@."), device.name)
             )
         }
     }
@@ -255,10 +255,10 @@ struct MessagesView: View {
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
                     if convo.unreadCount > 0 {
-                        StatusBadge(text: "\(convo.unreadCount) unread", color: AppTheme.green)
+                        StatusBadge(text: String(format: String(localized: "%lld unread"), convo.unreadCount), color: AppTheme.green)
                     }
                 }
-                Text(convo.phoneNumber.isEmpty ? "Unknown number" : convo.phoneNumber)
+                Text(convo.phoneNumber.isEmpty ? String(localized: "Unknown number") : convo.phoneNumber)
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
@@ -319,10 +319,10 @@ struct MessagesView: View {
                 Text("Transfers")
                     .font(.system(size: 12, weight: .semibold))
                 if !deviceTransfers.isEmpty {
-                    StatusBadge(text: "\(deviceTransfers.count)", color: AppTheme.green)
+                    StatusBadge(text: String(deviceTransfers.count), color: AppTheme.green)
                 }
                 Spacer()
-                Text("Files for \(device.name)")
+                Text(String(format: String(localized: "Files for %@"), device.name))
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
@@ -392,7 +392,7 @@ private struct ConversationButtonRow: View {
                             .lineLimit(1)
                         Spacer()
                         if conversation.unreadCount > 0 {
-                            Text("\(conversation.unreadCount)")
+                            Text(String(conversation.unreadCount))
                                 .font(.system(size: 9, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 5)
@@ -416,7 +416,12 @@ private struct ConversationButtonRow: View {
         }
         .buttonStyle(.plain)
         .onHover { hovered = $0 }
-        .accessibilityLabel("\(conversation.name)\(conversation.unreadCount > 0 ? ", \(conversation.unreadCount) unread" : "")")
+        .accessibilityLabel({
+            if conversation.unreadCount > 0 {
+                return String(format: String(localized: "%@, %lld unread"), conversation.name, conversation.unreadCount)
+            }
+            return conversation.name
+        }())
     }
 }
 
@@ -507,9 +512,9 @@ private struct MessageBubbleRow: View {
                 .foregroundStyle(.secondary)
                 .labelStyle(.titleAndIcon)
         case .unconfirmed:
-            deliveryIssueView(prefix: "Not confirmed", detail: message.deliveryError, color: AppTheme.amber)
+            deliveryIssueView(prefix: String(localized: "Not confirmed"), detail: message.deliveryError, color: AppTheme.amber)
         case .failed:
-            deliveryIssueView(prefix: "Failed", detail: message.deliveryError, color: AppTheme.danger)
+            deliveryIssueView(prefix: String(localized: "Failed"), detail: message.deliveryError, color: AppTheme.danger)
         case .none:
             EmptyView()
         }
@@ -517,7 +522,7 @@ private struct MessageBubbleRow: View {
 
     private func deliveryIssueView(prefix: String, detail: String?, color: Color) -> some View {
         HStack(spacing: 5) {
-            Text(detail?.isEmpty == false ? "\(prefix): \(detail!)" : prefix)
+            Text(detail?.isEmpty == false ? String(format: String(localized: "%@: %@"), prefix, detail!) : prefix)
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(color)
                 .lineLimit(2)
@@ -562,7 +567,7 @@ private struct AttachmentRowView: View {
                             .font(.system(size: 10, weight: .semibold))
                             .lineLimit(1)
                         if let size = attachment.sizeBytes, size > 0 {
-                            Text("· \(formatByteCount(size))")
+                            Text(String(format: "· %@", formatByteCount(size)))
                                 .font(.system(size: 9))
                                 .foregroundStyle(attachment.state == .downloaded ? .white.opacity(0.8) : .secondary)
                         }
@@ -633,7 +638,7 @@ private struct AttachmentRowView: View {
             }
         case .failed:
             VStack(alignment: .leading, spacing: 2) {
-                Text("Failed: \(attachment.errorMessage ?? "Download failed")")
+                Text(String(format: String(localized: "Failed: %@"), attachment.errorMessage ?? String(localized: "Download failed")))
                     .font(.system(size: 9))
                     .foregroundStyle(AppTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -658,33 +663,33 @@ private struct AttachmentRowView: View {
     private var progressText: String {
         if let downloaded = attachment.downloadedBytes {
             if let total = attachment.sizeBytes, total > 0 {
-                return "\(Int((attachment.progress * 100).rounded()))% · \(formatByteCount(downloaded)) / \(formatByteCount(total))"
+                return String(format: String(localized: "%lld%% · %@ / %@"), Int((attachment.progress * 100).rounded()), formatByteCount(downloaded), formatByteCount(total))
             }
-            return "Downloading… \(formatByteCount(downloaded))"
+            return String(format: String(localized: "Downloading… %@"), formatByteCount(downloaded))
         }
         if attachment.progress > 0 {
-            return "Downloading… \(Int((attachment.progress * 100).rounded()))%"
+            return String(format: String(localized: "Downloading… %lld%%"), Int((attachment.progress * 100).rounded()))
         }
-        return "Downloading attachment…"
+        return String(localized: "Downloading attachment…")
     }
 
     private func openAttachment() {
         guard let path = attachment.localPath, !path.isEmpty,
               FileManager.default.fileExists(atPath: path) else {
-            localError = "The downloaded attachment is no longer available."
+            localError = String(localized: "The downloaded attachment is no longer available.")
             localMessage = nil
             return
         }
         localError = nil
         if !NSWorkspace.shared.open(URL(fileURLWithPath: path)) {
-            localError = "Could not open the saved attachment."
+            localError = String(localized: "Could not open the saved attachment.")
         }
     }
 
     private func saveAttachment() {
         guard let path = attachment.localPath, !path.isEmpty,
               FileManager.default.fileExists(atPath: path) else {
-            localError = "The downloaded attachment is no longer available."
+            localError = String(localized: "The downloaded attachment is no longer available.")
             localMessage = nil
             return
         }
@@ -698,9 +703,9 @@ private struct AttachmentRowView: View {
             }
             try FileManager.default.copyItem(at: URL(fileURLWithPath: path), to: destination)
             localError = nil
-            localMessage = "Saved to \(destination.lastPathComponent)"
+            localMessage = String(format: String(localized: "Saved to %@"), destination.lastPathComponent)
         } catch {
-            localError = "Could not save: \(error.localizedDescription)"
+            localError = String(format: String(localized: "Could not save: %@"), error.localizedDescription)
             localMessage = nil
         }
     }
@@ -714,14 +719,14 @@ private struct TransferRow: View {
     let onRetry: () -> Void
 
     private var directionText: String {
-        record.direction == .send ? "→ phone" : "← Mac"
+        record.direction == .send ? String(localized: "→ phone") : String(localized: "← Mac")
     }
 
     private var purposeLabel: String {
         switch record.purpose {
-        case .share: return "File transfer"
-        case .clipboardFile: return "Clipboard file"
-        case .smsAttachment: return "MMS attachment"
+        case .share: return String(localized: "File transfer")
+        case .clipboardFile: return String(localized: "Clipboard file")
+        case .smsAttachment: return String(localized: "MMS attachment")
         }
     }
 
@@ -763,7 +768,7 @@ private struct TransferRow: View {
                 }
 
                 if record.state == .failed {
-                    Text("Error: \(record.errorMessage ?? "Transfer failed")")
+                    Text(String(format: String(localized: "Error: %@"), record.errorMessage ?? String(localized: "Transfer failed")))
                         .font(.system(size: 9.5))
                         .foregroundStyle(AppTheme.danger)
                         .fixedSize(horizontal: false, vertical: true)
@@ -787,7 +792,7 @@ private struct TransferRow: View {
                         }
                     }
                 } else if record.retryCount > 0 {
-                    Text("Retry attempt \(record.retryCount)")
+                    Text(String(format: String(localized: "Retry attempt %lld"), record.retryCount))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.tertiary)
                 }
@@ -812,11 +817,11 @@ private struct TransferRow: View {
     private var stateBadge: some View {
         Group {
             switch record.state {
-            case .queued: StatusBadge(text: "Queued", color: AppTheme.amber)
-            case .active: StatusBadge(text: "Active", color: AppTheme.green)
-            case .completed: StatusBadge(text: "Completed", color: .green)
-            case .failed: StatusBadge(text: "Failed", color: AppTheme.danger)
-            case .cancelled: StatusBadge(text: "Cancelled", color: AppTheme.amber)
+            case .queued: StatusBadge(text: String(localized: "Queued"), color: AppTheme.amber)
+            case .active: StatusBadge(text: String(localized: "Active"), color: AppTheme.green)
+            case .completed: StatusBadge(text: String(localized: "Completed"), color: .green)
+            case .failed: StatusBadge(text: String(localized: "Failed"), color: AppTheme.danger)
+            case .cancelled: StatusBadge(text: String(localized: "Cancelled"), color: AppTheme.amber)
             }
         }
     }
@@ -824,20 +829,20 @@ private struct TransferRow: View {
     private var subtitleText: String {
         switch record.state {
         case .queued, .active:
-            return "\(purposeLabel) · \(record.direction == .send ? "sending to" : "receiving from") phone"
+            return String(format: String(localized: "%@ · %@"), purposeLabel, record.direction == .send ? String(localized: "sending to phone") : String(localized: "receiving from phone"))
         case .completed:
-            return "\(purposeLabel) · \(formatByteCount(record.transferredBytes))"
+            return String(format: String(localized: "%@ · %@"), purposeLabel, formatByteCount(record.transferredBytes))
         case .failed:
-            return "\(purposeLabel) · failed"
+            return String(format: String(localized: "%@ · %@"), purposeLabel, String(localized: "failed"))
         case .cancelled:
-            return "\(purposeLabel) · cancelled"
+            return String(format: String(localized: "%@ · %@"), purposeLabel, String(localized: "cancelled"))
         }
     }
 
     private var progressText: String {
         if record.expectedBytes > 0 {
-            return "\(record.progressPercent)% of \(formatByteCount(record.expectedBytes)) · \(formatByteCount(record.transferredBytes)) transferred"
+            return String(format: String(localized: "%lld%% of %@ · %@ transferred"), record.progressPercent, formatByteCount(record.expectedBytes), formatByteCount(record.transferredBytes))
         }
-        return "\(formatByteCount(record.transferredBytes)) transferred"
+        return String(format: String(localized: "%@ transferred"), formatByteCount(record.transferredBytes))
     }
 }

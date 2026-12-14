@@ -34,10 +34,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         // Single instance enforcement via lock file
         if !acquireLockFile() {
             let alert = NSAlert()
-            alert.messageText = "Apfelbindung is already running"
-            alert.informativeText = "Another instance of Apfelbindung is already active. Only one instance can run at a time."
+            alert.messageText = String(localized: "Apfelbindung is already running")
+            alert.informativeText = String(localized: "Another instance of Apfelbindung is already active. Only one instance can run at a time.")
             alert.alertStyle = .warning
-            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: String(localized: "OK"))
             alert.runModal()
             NSApp.terminate(nil)
             return
@@ -149,7 +149,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             backing: .buffered,
             defer: false
         )
-        window.title = "Welcome to Apfelbindung"
+        window.title = String(localized: "Welcome to Apfelbindung")
         window.delegate = self // Prevent Cmd+W from closing onboarding
         window.contentView = NSHostingView(rootView: onboardingView)
         window.center()
@@ -439,7 +439,7 @@ extension AppDelegate {
         }
 
         guard !fileURLs.isEmpty else {
-            error.pointee = "No files selected." as NSString
+            error.pointee = String(localized: "No files selected.") as NSString
             return
         }
 
@@ -448,7 +448,7 @@ extension AppDelegate {
             .sorted { ($0.kdeConn != nil ? 0 : 1) < ($1.kdeConn != nil ? 0 : 1) }
 
         guard !pairedCandidates.isEmpty else {
-            error.pointee = "No paired devices. Open Apfelbindung to pair a device." as NSString
+            error.pointee = String(localized: "No paired devices. Open Apfelbindung to pair a device.") as NSString
             return
         }
 
@@ -462,8 +462,8 @@ extension AppDelegate {
         } else {
             // Multiple paired devices — show picker
             let alert = NSAlert()
-            alert.messageText = "Send to Device"
-            alert.informativeText = "Choose which device to send \(fileURLs.count) file(s) to:"
+            alert.messageText = String(localized: "Send to Device")
+            alert.informativeText = String(format: String(localized: "Choose which device to send %lld file(s) to:"), fileURLs.count)
             alert.alertStyle = .informational
 
             let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
@@ -473,8 +473,8 @@ extension AppDelegate {
                 popup.selectItem(at: selectedIndex)
             }
             alert.accessoryView = popup
-            alert.addButton(withTitle: "Send")
-            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: String(localized: "Send"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
 
             NSApp.activate()
             if alert.runModal() == .alertFirstButtonReturn {

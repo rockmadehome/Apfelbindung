@@ -200,7 +200,7 @@ struct DevicesTab: View {
                         }
 
                         if connectState == .failed {
-                            Text("Could not reach \(trimmedIP). Check the IP and ensure KDE Connect is running on the phone.")
+                            Text(String(format: String(localized: "Could not reach %@. Check the IP and ensure KDE Connect is running on the phone."), trimmedIP))
                                 .font(.system(size: 10))
                                 .foregroundColor(.red)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -215,11 +215,11 @@ struct DevicesTab: View {
                                 let trimmed = connectIP.trimmingCharacters(in: .whitespacesAndNewlines)
                                 if on && !trimmed.isEmpty {
                                     config.tailscaleIP = trimmed
-                                    rememberStatus = "Saved"
+                                    rememberStatus = String(localized: "Saved")
                                 } else {
                                     rememberIP = false
                                     config.tailscaleIP = ""
-                                    rememberStatus = on ? "" : "Auto-connect disabled"
+                                    rememberStatus = on ? "" : String(localized: "Auto-connect disabled")
                                 }
                                 DispatchQueue.main.asyncAfter(deadline: .now() + 3) { rememberStatus = "" }
                             }
@@ -258,13 +258,13 @@ struct DevicesTab: View {
                                     VStack(alignment: .leading, spacing: 1) {
                                         Text(device.name)
                                             .font(.system(size: 13, weight: .medium))
-                                        Text(device.connectionState == .paired ? "Connected" : "Disconnected")
+                                        Text(device.connectionState == .paired ? String(localized: "Connected") : String(localized: "Disconnected"))
                                             .font(.caption)
                                             .foregroundColor(device.connectionState == .paired ? .green : .secondary)
                                     }
                                     Spacer()
                                     if manager.selectedDevice?.id == device.id {
-                                        StatusBadge(text: "Selected", color: AppTheme.green)
+                                        StatusBadge(text: String(localized: "Selected"), color: AppTheme.green)
                                     } else {
                                         Button("Select") {
                                             manager.selectDevice(device.id)
@@ -328,8 +328,8 @@ struct PluginsTab: View {
                         if device.connectionState != .paired && !Config.shared.isPaired(deviceId: device.id) {
                             BannerView(
                                 icon: "info.circle",
-                                title: "Device not paired",
-                                message: "Plugin toggles are saved for \(device.name). Pair the device to apply them at runtime.",
+                                title: String(localized: "Device not paired"),
+                                message: String(format: String(localized: "Plugin toggles are saved for %@. Pair the device to apply them at runtime."), device.name),
                                 tint: AppTheme.amber
                             )
                         }
@@ -341,8 +341,8 @@ struct PluginsTab: View {
             } else {
                 EmptyStatePane(
                     icon: "puzzlepiece",
-                    title: "No device selected",
-                    message: "Pair a device to configure plugins per device."
+                    title: String(localized: "No device selected"),
+                    message: String(localized: "Pair a device to configure plugins per device.")
                 )
             }
         }
@@ -362,7 +362,7 @@ struct AboutTab: View {
                     .accessibilityHidden(true)
                 Text("Apfelbindung")
                     .font(.title.bold())
-                Text("Version \(bundleShortVersion())")
+                Text(String(format: String(localized: "Version %@"), bundleShortVersion()))
                     .foregroundColor(.secondary)
                 Text("A native macOS KDE Connect client")
                     .foregroundColor(.secondary)
@@ -379,7 +379,7 @@ struct AboutTab: View {
                     Text("No third-party dependencies • GPL v3")
                         .font(.caption)
                         .foregroundColor(.secondary)
-                    Text("© \(Calendar.current.component(.year, from: Date())) Aryaraj Singh (original project)")
+                    Text(String(format: String(localized: "© %@ Aryaraj Singh (original project)"), String(Calendar.current.component(.year, from: Date()))))
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .padding(.top, 4)

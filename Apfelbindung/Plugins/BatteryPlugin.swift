@@ -45,8 +45,8 @@ class BatteryPlugin: PluginProtocol {
         if thresholdLow == 1 && !lowBatteryNotified && device.batteryLevel >= 0 {
             lowBatteryNotified = true
             let content = UNMutableNotificationContent()
-            content.title = "\(device.name) — Low Battery"
-            content.body = "Battery at \(device.batteryLevel)%"
+            content.title = String(format: String(localized: "%@ — Low Battery"), device.name)
+            content.body = String(format: String(localized: "Battery at %lld%%"), device.batteryLevel)
             content.sound = .default
             let request = UNNotificationRequest(identifier: "battery-low-\(device.id)", content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request)

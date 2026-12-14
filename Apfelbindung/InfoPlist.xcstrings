@@ -1,0 +1,22 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSContactsUsageDescription": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung uses your contacts only to share them with paired KDE Connect devices and to show contact names in SMS and notifications on this Mac. Contact data stays with your paired devices and is never logged."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung usa tus contactos solo para compartirlos con dispositivos KDE Connect emparejados y para mostrar nombres de contactos en SMS y notificaciones en este Mac. Los datos de contactos permanecen con tus dispositivos emparejados y nunca se registran."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

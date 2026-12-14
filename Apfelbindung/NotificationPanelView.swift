@@ -39,7 +39,7 @@ struct NotificationPanelView: View {
                     }
                 }
                 if notifications.count > 0 {
-                    Text("\(notifications.count)")
+                    Text(String(notifications.count))
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
@@ -57,7 +57,7 @@ struct NotificationPanelView: View {
                 .font(.system(size: 12))
                 .foregroundColor(.red.opacity(0.7))
                 .buttonStyle(.plain)
-                .accessibilityLabel("Clear all notifications for \(selectedDevice?.name ?? "selected device")")
+                .accessibilityLabel(String(format: String(localized: "Clear all notifications for %@"), selectedDevice?.name ?? String(localized: "selected device")))
             }
         }
         .padding(.horizontal, 16)
@@ -74,8 +74,8 @@ struct NotificationPanelView: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(.secondary)
             Text(selectedDevice == nil
-                 ? "Select a device to see its notifications"
-                 : "Notifications from \(selectedDevice?.name ?? "this device") will appear here")
+                 ? String(localized: "Select a device to see its notifications")
+                 : String(format: String(localized: "Notifications from %@ will appear here"), selectedDevice?.name ?? String(localized: "this device")))
                 .font(.system(size: 11))
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)

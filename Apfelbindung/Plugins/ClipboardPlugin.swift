@@ -195,7 +195,7 @@ class ClipboardPlugin: PluginProtocol {
                     direction: .send,
                     purpose: .clipboardFile,
                     filename: "clipboard.png",
-                    errorMessage: "Could not prepare clipboard image"
+                    errorMessage: String(localized: "Could not prepare clipboard image")
                 )
                 KLog.log("[Clipboard] Failed to prepare clipboard image: \(error.localizedDescription)")
             }
@@ -210,7 +210,7 @@ class ClipboardPlugin: PluginProtocol {
                 direction: .send,
                 purpose: .clipboardFile,
                 filename: "clipboard.txt",
-                errorMessage: "Clipboard text too large"
+                errorMessage: String(localized: "Clipboard text too large")
             )
             KLog.log("[Clipboard] Skipping oversized clipboard: \(content.utf8.count) bytes")
             return

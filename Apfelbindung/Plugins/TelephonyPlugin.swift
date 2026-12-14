@@ -162,7 +162,7 @@ class TelephonyPlugin: PluginProtocol {
             if !mediaPausedByUs {
                 pauseMediaPlayback()
             }
-            showCallNotification(title: "Incoming Call", body: displayName, isMissed: false)
+            showCallNotification(title: String(localized: "Incoming Call"), body: displayName, isMissed: false)
             startCallTimeout()
         case "missedCall":
             callTimeoutTask?.cancel()
@@ -171,7 +171,7 @@ class TelephonyPlugin: PluginProtocol {
             callerUnknown = false
             pendingVoIPCaller = nil
             dismissCallNotification()
-            showCallNotification(title: "Missed Call", body: name, isMissed: true)
+            showCallNotification(title: String(localized: "Missed Call"), body: name, isMissed: true)
 
             if activeCallCount == 0 {
                 resumeMediaIfNeeded()
@@ -203,7 +203,7 @@ class TelephonyPlugin: PluginProtocol {
                     }
 
                     pauseMediaPlayback()
-                    showCallNotification(title: "On Call", body: displayName, isMissed: false)
+                    showCallNotification(title: String(localized: "On Call"), body: displayName, isMissed: false)
                     startCallTimeout()
                 }
             } else {
@@ -225,7 +225,7 @@ class TelephonyPlugin: PluginProtocol {
         }
         currentCallId = UUID().uuidString
         pauseMediaPlayback()
-        showCallNotification(title: "On Call", body: caller, isMissed: false)
+        showCallNotification(title: String(localized: "On Call"), body: caller, isMissed: false)
         startCallTimeout()
     }
 
@@ -235,7 +235,7 @@ class TelephonyPlugin: PluginProtocol {
         guard callerUnknown, currentCallId != nil, !name.isEmpty else { return }
         callerUnknown = false
         KLog.log("[Telephony] VoIP caller name resolved, updating notification")
-        showCallNotification(title: "Incoming Call", body: name, isMissed: false)
+        showCallNotification(title: String(localized: "Incoming Call"), body: name, isMissed: false)
     }
 
     /// Called by NotificationPlugin when a VoIP call notification arrives before the telephony packet.

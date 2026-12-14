@@ -68,15 +68,15 @@ extension LockFailureReason {
     var userMessage: String {
         switch self {
         case .accessibilityPermissionRequired:
-            return "Could not lock the Mac. Enable Accessibility permission in System Settings."
+            return String(localized: "Could not lock the Mac. Enable Accessibility permission in System Settings.")
         case .eventSynthesisFailed:
-            return "Could not lock the Mac: the lock shortcut could not be generated."
+            return String(localized: "Could not lock the Mac: the lock shortcut could not be generated.")
         case .noMechanismAvailable:
-            return "Could not lock the Mac: no lock mechanism is available."
+            return String(localized: "Could not lock the Mac: no lock mechanism is available.")
         case .notPaired:
-            return "Could not lock the phone: the device is not paired."
+            return String(localized: "Could not lock the phone: the device is not paired.")
         case .notConnected:
-            return "Could not lock the phone: the device is not connected."
+            return String(localized: "Could not lock the phone: the device is not connected.")
         }
     }
 }

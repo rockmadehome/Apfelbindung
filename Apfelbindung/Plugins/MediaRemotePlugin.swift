@@ -278,11 +278,11 @@ final class MediaRemotePlugin: PluginProtocol, ObservableObject {
 
     private func requireConnected() -> Bool {
         guard isDevicePaired else {
-            markUnavailable("Device is not paired")
+            markUnavailable(String(localized: "Device is not paired"))
             return false
         }
         guard device.kdeConn?.running == true else {
-            markUnavailable("Device is not connected")
+            markUnavailable(String(localized: "Device is not connected"))
             return false
         }
         return true

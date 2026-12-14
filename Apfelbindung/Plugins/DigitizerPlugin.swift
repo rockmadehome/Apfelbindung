@@ -722,7 +722,7 @@ final class DigitizerPlugin: PluginProtocol, ObservableObject {
             mouseCursorPosition: CGPoint(x: screenPoint.x, y: screenPoint.y),
             mouseButton: .left
         ) else {
-            publishPostFailure("Could not create digitizer pointer event")
+            publishPostFailure(String(localized: "Could not create digitizer pointer event"))
             return false
         }
         let nx = RemoteInputMath.clamp(normalizedPoint.normalizedX, min: 0, max: 1)

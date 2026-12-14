@@ -21,7 +21,7 @@ final class SystemVolumePlugin: PluginProtocol, ObservableObject {
     private var pollTimer: Timer?
 
     @Published private(set) var localSink: SystemVolumeSink?
-    @Published private(set) var localAvailability: CoreAudioAvailability = .unavailable(reason: "Not started")
+    @Published private(set) var localAvailability: CoreAudioAvailability = .unavailable(reason: String(localized: "Not started"))
     @Published private(set) var remoteState = RemoteSystemVolumeState()
     @Published private(set) var lastError: String?
 
@@ -281,7 +281,7 @@ final class SystemVolumePlugin: PluginProtocol, ObservableObject {
 
     private func sendRemoteRequest(body: [String: Any]) -> Bool {
         guard isDevicePaired, isDeviceConnected else {
-            markRemoteUnavailable("Device is not connected")
+            markRemoteUnavailable(String(localized: "Device is not connected"))
             return false
         }
         device.send(NetworkPacket(
@@ -314,7 +314,7 @@ final class SystemVolumePlugin: PluginProtocol, ObservableObject {
 
     private func clearStates() {
         localSink = nil
-        localAvailability = .unavailable(reason: "Not active")
+        localAvailability = .unavailable(reason: String(localized: "Not active"))
         lastError = nil
         var updated = remoteState
         updated.clear()

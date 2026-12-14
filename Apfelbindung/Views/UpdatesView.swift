@@ -19,7 +19,7 @@ struct UpdatesPanelView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Updates")
                                     .font(.system(size: 15, weight: .bold))
-                                Text("Apfelbindung \(currentVersionText) · GitHub Releases API · no third-party dependencies")
+                                Text(String(format: String(localized: "Apfelbindung %@ · GitHub Releases API · no third-party dependencies"), currentVersionText))
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
                             }
@@ -30,7 +30,7 @@ struct UpdatesPanelView: View {
                         checkStateContent
 
                         if let lastCheckedAt {
-                            Text("Last check: \(lastCheckedAt, style: .relative)")
+                            Text(String(format: String(localized: "Last check: %@"), localizedRelativeDate(lastCheckedAt)))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.tertiary)
                         }
@@ -57,8 +57,8 @@ struct UpdatesPanelView: View {
 
                 BannerView(
                     icon: "info.circle",
-                    title: "Installation flow",
-                    message: "Downloaded .pkg installers open through macOS Installer. Apfelbindung verifies the SHA-256 checksum when the release publishes one and shows clear errors if verification fails.",
+                    title: String(localized: "Installation flow"),
+                    message: String(localized: "Downloaded .pkg installers open through macOS Installer. Apfelbindung verifies the SHA-256 checksum when the release publishes one and shows clear errors if verification fails."),
                     tint: AppTheme.green
                 )
             }
@@ -70,15 +70,15 @@ struct UpdatesPanelView: View {
         Group {
             switch updater.state {
             case .idle:
-                StatusBadge(text: "Not checked", color: .secondary)
+                StatusBadge(text: String(localized: "Not checked"), color: .secondary)
             case .checking:
-                StatusBadge(text: "Checking…", color: AppTheme.amber)
+                StatusBadge(text: String(localized: "Checking…"), color: AppTheme.amber)
             case .upToDate:
-                StatusBadge(text: "Up to date", color: .green)
+                StatusBadge(text: String(localized: "Up to date"), color: .green)
             case .updateAvailable:
-                StatusBadge(text: "Update available", color: AppTheme.green)
+                StatusBadge(text: String(localized: "Update available"), color: AppTheme.green)
             case .failed:
-                StatusBadge(text: "Error", color: AppTheme.danger)
+                StatusBadge(text: String(localized: "Error"), color: AppTheme.danger)
             }
         }
     }
@@ -118,7 +118,7 @@ struct UpdatesPanelView: View {
             }
         case .updateAvailable(let info):
             HStack(spacing: 8) {
-                Text("Version \(info.version.description) is available (current \(currentVersionText)).")
+                Text(String(format: String(localized: "Version %@ is available (current %@)."), info.version.description, currentVersionText))
                     .font(.system(size: 11, weight: .medium))
                 Spacer()
                 Button("Check Again") { checkNow() }
@@ -142,10 +142,10 @@ struct UpdatesPanelView: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Apfelbindung \(info.version.description)")
+                        Text(String(format: String(localized: "Apfelbindung %@"), info.version.description))
                             .font(.system(size: 13, weight: .semibold))
                         if let publishedAt = info.publishedAt {
-                            Text("Published \(publishedAt, style: .date)")
+                            Text(String(format: String(localized: "Published %@"), localizedDate(publishedAt)))
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                         }
@@ -172,21 +172,21 @@ struct UpdatesPanelView: View {
 
                 if info.packageAvailable {
                     HStack(spacing: 8) {
-                        Label("macOS .pkg installer available (\(info.packageAsset.map { formatByteCount($0.size) } ?? ""))", systemImage: "shippingbox")
+                        Label(String(format: String(localized: "macOS .pkg installer available (%@)"), info.packageAsset.map { formatByteCount($0.size) } ?? ""), systemImage: "shippingbox")
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                         Spacer()
                         if info.checksumAsset != nil {
-                            StatusBadge(text: "SHA-256 published", color: .green)
+                            StatusBadge(text: String(localized: "SHA-256 published"), color: .green)
                         } else {
-                            StatusBadge(text: "No checksum published", color: AppTheme.amber)
+                            StatusBadge(text: String(localized: "No checksum published"), color: AppTheme.amber)
                         }
                     }
                 } else {
                     BannerView(
                         icon: "exclamationmark.triangle.fill",
-                        title: "No installer asset",
-                        message: UpdateMessages.missingPackage + " You can open the release page to inspect available assets.",
+                        title: String(localized: "No installer asset"),
+                        message: String(format: String(localized: "%@ You can open the release page to inspect available assets."), UpdateMessages.missingPackage),
                         tint: AppTheme.amber
                     )
                 }
@@ -223,12 +223,12 @@ struct UpdatesPanelView: View {
                                     ProgressView().controlSize(.small)
                                 }
                                 Text(progress.isIndeterminate
-                                     ? "Downloading… \(formatByteCount(progress.receivedBytes))"
-                                     : "Downloading… \(Int((progress.fractionCompleted * 100).rounded()))%")
+                                     ? String(format: String(localized: "Downloading… %@"), formatByteCount(progress.receivedBytes))
+                                     : String(format: String(localized: "Downloading… %lld%%"), Int((progress.fractionCompleted * 100).rounded())))
                                     .font(.system(size: 11, weight: .medium))
                                 Spacer()
                                 if !progress.isIndeterminate {
-                                    Text("\(formatByteCount(progress.receivedBytes)) / \(formatByteCount(progress.expectedBytes))")
+                                    Text(String(format: "%@ / %@", formatByteCount(progress.receivedBytes), formatByteCount(progress.expectedBytes)))
                                         .font(.system(size: 10).monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
@@ -249,12 +249,12 @@ struct UpdatesPanelView: View {
                                     .font(.system(size: 11, weight: .semibold))
                                 Spacer()
                                 StatusBadge(
-                                    text: result.verified ? "SHA-256 verified" : "Checksum not available",
+                                    text: result.verified ? String(localized: "SHA-256 verified") : String(localized: "Checksum not available"),
                                     color: result.verified ? .green : AppTheme.amber
                                 )
                             }
                             if let sha = result.sha256, !sha.isEmpty {
-                                Text("SHA-256: \(sha)")
+                                Text(String(format: String(localized: "SHA-256: %@"), sha))
                                     .font(.system(size: 9, design: .monospaced))
                                     .foregroundStyle(.secondary)
                                     .textSelection(.enabled)
@@ -267,7 +267,7 @@ struct UpdatesPanelView: View {
                             HStack(spacing: 8) {
                                 Button("Open Installer") {
                                     if !updater.openDownloadedInstaller() {
-                                        actionError = "Could not open the downloaded installer package."
+                                        actionError = String(localized: "Could not open the downloaded installer package.")
                                     } else {
                                         actionError = nil
                                     }
@@ -277,7 +277,7 @@ struct UpdatesPanelView: View {
                                 .tint(AppTheme.green)
                                 Button("Reveal in Finder") {
                                     if !updater.revealDownloadedInstaller() {
-                                        actionError = "Could not reveal the downloaded package in Finder."
+                                        actionError = String(localized: "Could not reveal the downloaded package in Finder.")
                                     } else {
                                         actionError = nil
                                     }

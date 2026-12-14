@@ -54,10 +54,10 @@ struct OnboardingView: View {
 
                 // Feature pills
                 VStack(spacing: 6) {
-                    FeaturePill("Notifications")
-                    FeaturePill("Calls & Media")
-                    FeaturePill("Clipboard Sync")
-                    FeaturePill("File Transfer")
+                    FeaturePill(String(localized: "Notifications"))
+                    FeaturePill(String(localized: "Calls & Media"))
+                    FeaturePill(String(localized: "Clipboard Sync"))
+                    FeaturePill(String(localized: "File Transfer"))
                 }
 
                 Spacer().frame(height: 16)
@@ -137,7 +137,7 @@ struct OnboardingView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
 
-                        Button(showAndroid15Detail ? "Hide Details" : "Show How to Fix") {
+                        Button(showAndroid15Detail ? String(localized: "Hide Details") : String(localized: "Show How to Fix")) {
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 showAndroid15Detail.toggle()
                             }
@@ -162,7 +162,7 @@ struct OnboardingView: View {
                                     .font(.system(size: 10))
                                     .foregroundStyle(.green.opacity(0.8))
                                 HStack(spacing: 6) {
-                                    Text("adb shell appops set org.kde.kdeconnect_tp RECEIVE_SENSITIVE_NOTIFICATIONS allow")
+                                    Text(verbatim: "adb shell appops set org.kde.kdeconnect_tp RECEIVE_SENSITIVE_NOTIFICATIONS allow")
                                         .font(.system(size: 9.5, design: .monospaced))
                                         .textSelection(.enabled)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -241,7 +241,7 @@ struct OnboardingView: View {
                         HStack(spacing: 6) {
                             Text("Input Monitoring").font(.system(size: 13, weight: .semibold))
                             StatusBadge(
-                                text: permissions.inputMonitoringGranted ? "Granted" : "Optional · not granted",
+                                text: permissions.inputMonitoringGranted ? String(localized: "Granted") : String(localized: "Optional · not granted"),
                                 color: permissions.inputMonitoringGranted ? .green : AppTheme.amber
                             )
                         }
@@ -305,7 +305,7 @@ struct OnboardingView: View {
                         HStack(spacing: 6) {
                             Text("Screen Recording").font(.system(size: 13, weight: .semibold))
                             StatusBadge(
-                                text: permissions.screenRecordingGranted ? "Granted" : "Optional",
+                                text: permissions.screenRecordingGranted ? String(localized: "Granted") : String(localized: "Optional"),
                                 color: permissions.screenRecordingGranted ? .green : .secondary
                             )
                         }

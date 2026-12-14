@@ -13,7 +13,7 @@ struct RemoteInputView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Remote input & presenter")
                             .font(.system(size: 19, weight: .bold))
-                        Text("\(device.name) · events are sent to the focused Mac app")
+                        Text(String(format: String(localized: "%@ · events are sent to the focused Mac app"), device.name))
                             .font(.system(size: 11))
                             .foregroundStyle(.secondary)
                     }
@@ -28,8 +28,8 @@ struct RemoteInputView: View {
                 if !permissions.accessibility.canPostEvents {
                     BannerView(
                         icon: "exclamationmark.triangle.fill",
-                        title: "Accessibility permission required",
-                        message: "Without this permission, mousepad, keyboard, presenter, digitizer, and input sharing cannot post events to the Mac. The UI shows the state and never simulates success.",
+                        title: String(localized: "Accessibility permission required"),
+                        message: String(localized: "Without this permission, mousepad, keyboard, presenter, digitizer, and input sharing cannot post events to the Mac. The UI shows the state and never simulates success."),
                         tint: AppTheme.amber
                     )
                     HStack(spacing: 8) {
@@ -43,8 +43,8 @@ struct RemoteInputView: View {
                 if !permissions.inputMonitoringGranted {
                     BannerView(
                         icon: "keyboard",
-                        title: "Input Monitoring permission",
-                        message: "Required only for Input Sharing (forwarding this Mac's keyboard and mouse with a listen-only event tap). Other remote input features do not need it.",
+                        title: String(localized: "Input Monitoring permission"),
+                        message: String(localized: "Required only for Input Sharing (forwarding this Mac's keyboard and mouse with a listen-only event tap). Other remote input features do not need it."),
                         tint: AppTheme.amber
                     )
                     HStack(spacing: 8) {
@@ -108,7 +108,7 @@ private struct MousepadKeyboardCard: View {
                     }
                     Spacer()
                     StatusBadge(
-                        text: device.connectionState == .paired ? "Ready" : "Offline",
+                        text: device.connectionState == .paired ? String(localized: "Ready") : String(localized: "Offline"),
                         color: device.connectionState == .paired ? .green : .secondary
                     )
                 }
@@ -155,7 +155,7 @@ private struct MousepadPluginRow: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                 if let activity = plugin.lastActivityAt {
-                    Text("Last input \(activity, style: .relative)")
+                    Text(String(format: String(localized: "Last input %@"), localizedRelativeDate(activity)))
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
                 }
@@ -171,10 +171,10 @@ private struct MousepadPluginRow: View {
     }
 
     private var statusText: String {
-        if !isOnline { return "Offline" }
-        if !plugin.accessibilityStatus.canPostEvents { return "Needs Accessibility" }
-        if plugin.lastActivityAt != nil { return "Active" }
-        return "Ready"
+        if !isOnline { return String(localized: "Offline") }
+        if !plugin.accessibilityStatus.canPostEvents { return String(localized: "Needs Accessibility") }
+        if plugin.lastActivityAt != nil { return String(localized: "Active") }
+        return String(localized: "Ready")
     }
 
     private var statusColor: Color {
@@ -201,7 +201,7 @@ private struct RemoteKeyboardPluginRow: View {
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
                 if let keyAt = plugin.lastKeyAt {
-                    Text("Last key \(keyAt, style: .relative)")
+                    Text(String(format: String(localized: "Last key %@"), localizedRelativeDate(keyAt)))
                         .font(.system(size: 9))
                         .foregroundStyle(.tertiary)
                 }
@@ -217,11 +217,11 @@ private struct RemoteKeyboardPluginRow: View {
     }
 
     private var statusText: String {
-        if !isOnline { return "Offline" }
-        if !plugin.accessibilityStatus.canPostEvents { return "Needs Accessibility" }
-        if plugin.remoteKeyboardReady == false { return "Not ready" }
-        if plugin.lastKeyAt != nil { return "Active" }
-        return "Ready"
+        if !isOnline { return String(localized: "Offline") }
+        if !plugin.accessibilityStatus.canPostEvents { return String(localized: "Needs Accessibility") }
+        if plugin.remoteKeyboardReady == false { return String(localized: "Not ready") }
+        if plugin.lastKeyAt != nil { return String(localized: "Active") }
+        return String(localized: "Ready")
     }
 
     private var statusColor: Color {
@@ -269,12 +269,12 @@ private struct PresenterInlineObserved: View {
                     Text("Presenter session")
                         .font(.system(size: 11, weight: .semibold))
                     StatusBadge(
-                        text: plugin.isSessionActive ? "Active" : "Idle",
+                        text: plugin.isSessionActive ? String(localized: "Active") : String(localized: "Idle"),
                         color: plugin.isSessionActive ? .green : .secondary
                     )
                 }
                 if let action = plugin.lastAction {
-                    Text("Last action: \(action.displayTitle)")
+                    Text(String(format: String(localized: "Last action: %@"), action.displayTitle))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 } else {
@@ -294,7 +294,7 @@ private struct PresenterInlineObserved: View {
                 PresenterWindowManager.shared.open(deviceId: device.id)
             }
             .controlSize(.small)
-            .accessibilityLabel("Open presenter window for \(device.name)")
+            .accessibilityLabel(String(format: String(localized: "Open presenter window for %@"), device.name))
         }
     }
 }
@@ -319,33 +319,33 @@ private struct RemoteSystemStateCard: View {
                         .foregroundStyle(.secondary)
                 }
 
-                stateRow("Accessibility") {
+                stateRow(String(localized: "Accessibility")) {
                     StatusBadge(text: accessibilityDisplayText(permissions.accessibility), color: accessibilityDisplayColor(permissions.accessibility))
                 }
-                stateRow("Input Monitoring") {
+                stateRow(String(localized: "Input Monitoring")) {
                     StatusBadge(
-                        text: permissions.inputMonitoringGranted ? "Granted" : "Not granted",
+                        text: permissions.inputMonitoringGranted ? String(localized: "Granted") : String(localized: "Not granted"),
                         color: permissions.inputMonitoringGranted ? .green : AppTheme.amber
                     )
                 }
-                stateRow("Remote input") {
+                stateRow(String(localized: "Remote input")) {
                     if input.lastActivityAt != nil, inhibit.isRemoteInputActive {
-                        StatusBadge(text: "Active", color: .green)
+                        StatusBadge(text: String(localized: "Active"), color: .green)
                     } else if let last = input.lastActivityAt {
-                        Text("Last input \(last, style: .relative)")
+                        Text(String(format: String(localized: "Last input %@"), localizedRelativeDate(last)))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     } else {
-                        StatusBadge(text: "No events", color: .secondary)
+                        StatusBadge(text: String(localized: "No events"), color: .secondary)
                     }
                 }
-                stateRow("Screensaver") {
+                stateRow(String(localized: "Screensaver")) {
                     VStack(alignment: .trailing, spacing: 2) {
                         StatusBadge(
-                            text: inhibit.isAssertionActive ? "Inhibited" : "Inactive",
+                            text: inhibit.isAssertionActive ? String(localized: "Inhibited") : String(localized: "Inactive"),
                             color: inhibit.isAssertionActive ? .green : .secondary
                         )
-                        Text("IOPMAssertion · \(inhibit.activeRemoteInputCount) active")
+                        Text(String(format: String(localized: "IOPMAssertion · %lld active"), inhibit.activeRemoteInputCount))
                             .font(.system(size: 9))
                             .foregroundStyle(.tertiary)
                     }
@@ -356,11 +356,11 @@ private struct RemoteSystemStateCard: View {
                         .foregroundStyle(AppTheme.danger)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                stateRow("Input sharing") {
+                stateRow(String(localized: "Input sharing")) {
                     InputSharingInlineStatus(device: device)
                 }
-                stateRow("Device") {
-                    Text("\(device.name) · \(connectionStateLabel(for: device))")
+                stateRow(String(localized: "Device")) {
+                    Text(String(format: String(localized: "%@ · %@"), device.name, connectionStateLabel(for: device)))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -409,7 +409,7 @@ private struct InputSharingInlineStatus: View {
         if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
             InputSharingInlineObserved(plugin: plugin)
         } else {
-            StatusBadge(text: "Disabled", color: .secondary)
+            StatusBadge(text: String(localized: "Disabled"), color: .secondary)
         }
     }
 }
@@ -419,7 +419,7 @@ private struct InputSharingInlineObserved: View {
 
     var body: some View {
         StatusBadge(
-            text: plugin.isSharingEnabled ? (plugin.isCapturing ? "Sharing" : "Active") : (plugin.isRemoteControlActive ? "Remote control" : "Off"),
+            text: plugin.isSharingEnabled ? (plugin.isCapturing ? String(localized: "Sharing") : String(localized: "Active")) : (plugin.isRemoteControlActive ? String(localized: "Remote control") : String(localized: "Off")),
             color: plugin.isSharingEnabled || plugin.isRemoteControlActive ? .green : .secondary
         )
     }
@@ -439,7 +439,7 @@ private struct DigitizerCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Digitizer (pen / tablet)")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("Digitizer plugin is disabled for \(device.name). Enable it in the plugin list.")
+                    Text(String(format: String(localized: "Digitizer plugin is disabled for %@. Enable it in the plugin list."), device.name))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -465,7 +465,7 @@ private struct DigitizerObservedContent: View {
                     }
                     Spacer()
                     StatusBadge(
-                        text: plugin.isSessionActive ? "Session active" : "Inactive",
+                        text: plugin.isSessionActive ? String(localized: "Session active") : String(localized: "Inactive"),
                         color: plugin.isSessionActive ? .green : .secondary
                     )
                 }
@@ -473,7 +473,7 @@ private struct DigitizerObservedContent: View {
                 if !plugin.accessibilityStatus.canPostEvents {
                     BannerView(
                         icon: "exclamationmark.triangle.fill",
-                        title: "Accessibility required",
+                        title: String(localized: "Accessibility required"),
                         message: plugin.accessibilityStatus.actionMessage,
                         tint: AppTheme.amber
                     )
@@ -484,12 +484,12 @@ private struct DigitizerObservedContent: View {
                 }
 
                 HStack(spacing: 8) {
-                    StatusBadge(text: "Tool: \(plugin.activeTool.rawValue)", color: .secondary)
+                    StatusBadge(text: String(format: String(localized: "Tool: %@"), digitizerToolLabel(plugin.activeTool)), color: .secondary)
                     if plugin.isTouching {
-                        StatusBadge(text: "Touching", color: AppTheme.green)
+                        StatusBadge(text: String(localized: "Touching"), color: AppTheme.green)
                     }
                     if plugin.isToolActive {
-                        StatusBadge(text: "In range", color: AppTheme.green)
+                        StatusBadge(text: String(localized: "In range"), color: AppTheme.green)
                     }
                     Spacer()
                     Button("Re-check") {
@@ -500,7 +500,7 @@ private struct DigitizerObservedContent: View {
 
                 if let point = plugin.lastPoint {
                     let pressureText = plugin.lastPressure.map { String(format: "%.2f", $0) } ?? "—"
-                    Text(String(format: "Last point: x %.3f · y %.3f · pressure %@", point.normalizedX, point.normalizedY, pressureText))
+                    Text(String(format: String(localized: "Last point: x %.3f · y %.3f · pressure %@"), point.normalizedX, point.normalizedY, pressureText))
                         .font(.system(size: 10).monospacedDigit())
                         .foregroundStyle(.secondary)
                 } else {
@@ -510,7 +510,7 @@ private struct DigitizerObservedContent: View {
                 }
 
                 if let reason = plugin.lastRejectReason {
-                    Text("Last packet rejected: \(digitizerRejectText(reason))")
+                    Text(String(format: String(localized: "Last packet rejected: %@"), digitizerRejectText(reason)))
                         .font(.system(size: 10))
                         .foregroundStyle(AppTheme.danger)
                         .fixedSize(horizontal: false, vertical: true)
@@ -527,19 +527,19 @@ private struct DigitizerObservedContent: View {
 
     private func digitizerRejectText(_ reason: DigitizerRejectReason) -> String {
         switch reason {
-        case .missingAction: return "missing action"
-        case .unknownAction: return "unknown action"
-        case .invalidDimensions: return "invalid dimensions"
-        case .invalidResolution: return "invalid resolution"
-        case .noSession: return "no active session"
-        case .empty: return "empty packet"
-        case .malformed: return "malformed packet"
-        case .nonFinite: return "non-finite coordinate"
-        case .outOfRange: return "coordinate out of range"
-        case .partialCoordinates: return "partial coordinates"
-        case .invalidPressure: return "invalid pressure"
-        case .invalidTool: return "invalid tool"
-        case .invalidState: return "invalid state"
+        case .missingAction: return String(localized: "missing action")
+        case .unknownAction: return String(localized: "unknown action")
+        case .invalidDimensions: return String(localized: "invalid dimensions")
+        case .invalidResolution: return String(localized: "invalid resolution")
+        case .noSession: return String(localized: "no active session")
+        case .empty: return String(localized: "empty packet")
+        case .malformed: return String(localized: "malformed packet")
+        case .nonFinite: return String(localized: "non-finite coordinate")
+        case .outOfRange: return String(localized: "coordinate out of range")
+        case .partialCoordinates: return String(localized: "partial coordinates")
+        case .invalidPressure: return String(localized: "invalid pressure")
+        case .invalidTool: return String(localized: "invalid tool")
+        case .invalidState: return String(localized: "invalid state")
         }
     }
 }
@@ -558,7 +558,7 @@ private struct InputSharingCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Input sharing")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("Input Sharing plugin is disabled for \(device.name). Enable it in the plugin list to share keyboard and mouse.")
+                    Text(String(format: String(localized: "Input Sharing plugin is disabled for %@. Enable it in the plugin list to share keyboard and mouse."), device.name))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -583,27 +583,27 @@ private struct InputSharingObservedContent: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Input sharing")
                             .font(.system(size: 13, weight: .semibold))
-                        Text("Share this Mac's keyboard and mouse with \(device.name)")
+                        Text(String(format: String(localized: "Share this Mac's keyboard and mouse with %@"), device.name))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
                     StatusBadge(
-                        text: plugin.isCapturing ? "Sharing" : (plugin.isSharingEnabled ? "Active" : (plugin.isRemoteControlActive ? "Remote control" : "Off")),
+                        text: plugin.isCapturing ? String(localized: "Sharing") : (plugin.isSharingEnabled ? String(localized: "Active") : (plugin.isRemoteControlActive ? String(localized: "Remote control") : String(localized: "Off"))),
                         color: plugin.isSharingEnabled || plugin.isRemoteControlActive ? .green : .secondary
                     )
                 }
 
                 if !isOnline {
-                    Text("Connect \(device.name) before enabling input sharing.")
+                    Text(String(format: String(localized: "Connect %@ before enabling input sharing."), device.name))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
                 if !permissions.accessibility.canPostEvents {
                     BannerView(
                         icon: "exclamationmark.triangle.fill",
-                        title: "Accessibility + Input Monitoring required",
-                        message: "Input sharing needs both Accessibility and Input Monitoring. No events are captured until both are granted.",
+                        title: String(localized: "Accessibility + Input Monitoring required"),
+                        message: String(localized: "Input sharing needs both Accessibility and Input Monitoring. No events are captured until both are granted."),
                         tint: AppTheme.amber
                     )
                     HStack(spacing: 8) {
@@ -616,8 +616,8 @@ private struct InputSharingObservedContent: View {
                 } else if !permissions.inputMonitoringGranted {
                     BannerView(
                         icon: "keyboard",
-                        title: "Input Monitoring required",
-                        message: "The listen-only event tap needs Input Monitoring permission. \(InputCapturePermission.listenAccessRequired.message)",
+                        title: String(localized: "Input Monitoring required"),
+                        message: String(format: String(localized: "The listen-only event tap needs Input Monitoring permission. %@"), InputCapturePermission.listenAccessRequired.message),
                         tint: AppTheme.amber
                     )
                     HStack(spacing: 8) {
@@ -638,7 +638,7 @@ private struct InputSharingObservedContent: View {
                         localError = nil
                         plugin.setSharingEnabled(enabled)
                         if !enabled {
-                            killSwitchMessage = "Input sharing disabled."
+                            killSwitchMessage = String(localized: "Input sharing disabled.")
                         }
                         permissions.refreshAll()
                     }
@@ -646,7 +646,7 @@ private struct InputSharingObservedContent: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
                 .disabled(!isOnline)
-                .accessibilityLabel("Share keyboard and mouse with \(device.name)")
+                .accessibilityLabel(String(format: String(localized: "Share keyboard and mouse with %@"), device.name))
 
                 if let error = plugin.lastError ?? localError {
                     Text(error)
@@ -666,7 +666,7 @@ private struct InputSharingObservedContent: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if let activity = plugin.lastActivityAt {
-                    Text("Last shared input \(activity, style: .relative)")
+                    Text(String(format: String(localized: "Last shared input %@"), localizedRelativeDate(activity)))
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
                 }
@@ -698,7 +698,7 @@ private struct InputSharingObservedContent: View {
         plugin.refreshPermissionState()
         permissions.refreshAll()
         localError = nil
-        killSwitchMessage = "Input sharing stopped; control returned to the Mac."
+        killSwitchMessage = String(localized: "Input sharing stopped; control returned to the Mac.")
     }
 }
 
@@ -722,11 +722,11 @@ private struct PresenterSectionCard: View {
                     Spacer()
                     if let plugin = device.plugins["presenter"] as? PresenterPlugin {
                         StatusBadge(
-                            text: plugin.isSessionActive ? "Active" : "Idle",
+                            text: plugin.isSessionActive ? String(localized: "Active") : String(localized: "Idle"),
                             color: plugin.isSessionActive ? .green : .secondary
                         )
                     } else {
-                        StatusBadge(text: "Disabled", color: .secondary)
+                        StatusBadge(text: String(localized: "Disabled"), color: .secondary)
                     }
                 }
 
@@ -753,7 +753,7 @@ private struct PresenterSectionObserved: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     if let action = plugin.lastAction {
-                        Text("Current action: \(action.displayTitle)")
+                        Text(String(format: String(localized: "Current action: %@"), action.displayTitle))
                             .font(.system(size: 11, weight: .medium))
                     } else {
                         Text("No presenter action received yet.")
@@ -761,7 +761,7 @@ private struct PresenterSectionObserved: View {
                             .foregroundStyle(.secondary)
                     }
                     if let date = plugin.lastActionDate, plugin.isSessionActive {
-                        Text("Last action \(date, style: .relative)")
+                        Text(String(format: String(localized: "Last action %@"), localizedRelativeDate(date)))
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
                     }
@@ -772,7 +772,7 @@ private struct PresenterSectionObserved: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if device.connectionState != .paired {
-                        Text("\(device.name) is not connected; the presenter window will explain that controls are unavailable.")
+                        Text(String(format: String(localized: "%@ is not connected; the presenter window will explain that controls are unavailable."), device.name))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
@@ -791,5 +791,12 @@ private struct PresenterSectionObserved: View {
                     .foregroundStyle(AppTheme.amber)
             }
         }
+    }
+}
+
+private func digitizerToolLabel(_ tool: DigitizerTool) -> String {
+    switch tool {
+    case .pen: return String(localized: "Pen")
+    case .rubber: return String(localized: "Rubber")
     }
 }

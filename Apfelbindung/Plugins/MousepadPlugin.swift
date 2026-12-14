@@ -398,7 +398,7 @@ final class MousepadPlugin: PluginProtocol, ObservableObject {
         if status.requiresAction {
             publishPermissionRequired(status)
         } else {
-            let message = input.lastError ?? "Failed to post remote input event"
+            let message = input.lastError ?? String(localized: "Failed to post remote input event")
             lastError = message
             KLog.log("[Mousepad] Remote input event was not delivered", level: .warn)
         }

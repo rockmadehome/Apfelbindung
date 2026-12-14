@@ -21,16 +21,16 @@ enum SFTPProtocol {
 }
 
 enum SFTPMessages {
-    static let sshfsMissing = "SFTP mounts require macFUSE and sshfs. Install sshfs (for example with Homebrew), then try again."
-    static let incomingServerUnsupported = "This Mac cannot act as an SFTP server. Install sshfs on the Mac and request browsing from the Mac instead."
-    static let unpaired = "Pair with this device before using SFTP."
-    static let disabled = "SFTP is disabled for this device."
-    static let noSession = "No SFTP connection details are available. Request browsing first."
-    static let invalidSession = "The SFTP connection details from the device are invalid."
-    static let mountFailed = "Could not mount the SFTP session."
-    static let unmountFailed = "The SFTP mount could not be unmounted cleanly."
-    static let invalidMountPoint = "The SFTP mount directory is not confined to Application Support."
-    static let timeout = "Timed out mounting the SFTP session."
+    static let sshfsMissing = String(localized: "SFTP mounts require macFUSE and sshfs. Install sshfs (for example with Homebrew), then try again.")
+    static let incomingServerUnsupported = String(localized: "This Mac cannot act as an SFTP server. Install sshfs on the Mac and request browsing from the Mac instead.")
+    static let unpaired = String(localized: "Pair with this device before using SFTP.")
+    static let disabled = String(localized: "SFTP is disabled for this device.")
+    static let noSession = String(localized: "No SFTP connection details are available. Request browsing first.")
+    static let invalidSession = String(localized: "The SFTP connection details from the device are invalid.")
+    static let mountFailed = String(localized: "Could not mount the SFTP session.")
+    static let unmountFailed = String(localized: "The SFTP mount could not be unmounted cleanly.")
+    static let invalidMountPoint = String(localized: "The SFTP mount directory is not confined to Application Support.")
+    static let timeout = String(localized: "Timed out mounting the SFTP session.")
 }
 
 enum SFTPRejectReason: Equatable {

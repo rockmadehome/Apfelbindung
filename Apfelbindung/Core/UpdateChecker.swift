@@ -451,24 +451,24 @@ enum UpdateVersionEvaluator {
 // MARK: - Messages and error mapping
 
 enum UpdateMessages {
-    static let networkUnavailable = "No network connection is available. Check your connection and try again."
-    static let timeout = "The update request timed out. Please try again."
-    static let rateLimited = "GitHub's update rate limit was reached. Please try again later."
-    static let notFound = "No published release was found on GitHub."
-    static let unexpectedHTTP = "GitHub returned an unexpected response"
-    static let invalidResponse = "The update information from GitHub was invalid."
-    static let invalidVersion = "The latest release version could not be read."
-    static let invalidURL = "The update download link is not a valid HTTPS URL."
-    static let currentVersionUnknown = "The current app version could not be determined."
-    static let missingPackage = "The latest release does not include a macOS .pkg installer."
-    static let invalidPackageName = "The update package name is invalid."
-    static let packageTooLarge = "The update package is larger than the supported limit."
-    static let checksumMalformed = "The release checksum file is invalid."
-    static let checksumMismatch = "The downloaded update failed SHA-256 verification and was removed."
-    static let downloadFailed = "The update could not be downloaded. Please try again."
-    static let cancelled = "The update download was cancelled."
-    static let insecureRedirect = "The update download was blocked because it redirected to an insecure URL."
-    static let responseTooLarge = "The update response was larger than expected."
+    static let networkUnavailable = String(localized: "No network connection is available. Check your connection and try again.")
+    static let timeout = String(localized: "The update request timed out. Please try again.")
+    static let rateLimited = String(localized: "GitHub's update rate limit was reached. Please try again later.")
+    static let notFound = String(localized: "No published release was found on GitHub.")
+    static let unexpectedHTTP = String(localized: "GitHub returned an unexpected response")
+    static let invalidResponse = String(localized: "The update information from GitHub was invalid.")
+    static let invalidVersion = String(localized: "The latest release version could not be read.")
+    static let invalidURL = String(localized: "The update download link is not a valid HTTPS URL.")
+    static let currentVersionUnknown = String(localized: "The current app version could not be determined.")
+    static let missingPackage = String(localized: "The latest release does not include a macOS .pkg installer.")
+    static let invalidPackageName = String(localized: "The update package name is invalid.")
+    static let packageTooLarge = String(localized: "The update package is larger than the supported limit.")
+    static let checksumMalformed = String(localized: "The release checksum file is invalid.")
+    static let checksumMismatch = String(localized: "The downloaded update failed SHA-256 verification and was removed.")
+    static let downloadFailed = String(localized: "The update could not be downloaded. Please try again.")
+    static let cancelled = String(localized: "The update download was cancelled.")
+    static let insecureRedirect = String(localized: "The update download was blocked because it redirected to an insecure URL.")
+    static let responseTooLarge = String(localized: "The update response was larger than expected.")
 }
 
 enum UpdateTransportError: Error, Equatable {
@@ -499,13 +499,13 @@ enum UpdateErrorMapper {
             if remaining == "0" || retryAfter != nil {
                 return UpdateMessages.rateLimited
             }
-            return "\(UpdateMessages.unexpectedHTTP) (HTTP \(statusCode))."
+            return String(format: String(localized: "GitHub returned an unexpected response (HTTP %@)."), String(statusCode))
         case 404:
             return UpdateMessages.notFound
         case 500...599:
-            return "GitHub is temporarily unavailable (HTTP \(statusCode)). Please try again later."
+            return String(format: String(localized: "GitHub is temporarily unavailable (HTTP %@). Please try again later."), String(statusCode))
         default:
-            return "\(UpdateMessages.unexpectedHTTP) (HTTP \(statusCode))."
+            return String(format: String(localized: "GitHub returned an unexpected response (HTTP %@)."), String(statusCode))
         }
     }
 

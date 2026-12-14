@@ -499,14 +499,14 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
             _ = lifecycle.setUserEnabled(true, decision: decision)
             capture.stop()
             requiresAccessibilityPermission = false
-            lastError = "Pair with this device before sharing input."
+            lastError = String(localized: "Pair with this device before sharing input.")
             publishState()
             KLog.log("[InputSharing] Sharing blocked: device not paired", level: .warn)
         case .rejectDisabled:
             _ = lifecycle.setUserEnabled(true, decision: decision)
             capture.stop()
             requiresAccessibilityPermission = false
-            lastError = "Input sharing is disabled for this device."
+            lastError = String(localized: "Input sharing is disabled for this device.")
             publishState()
             KLog.log("[InputSharing] Sharing blocked: plugin disabled", level: .warn)
         case .permissionRequired(let required):
@@ -530,7 +530,7 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
                 _ = lifecycle.setUserEnabled(false, decision: .stopCapture)
                 permissionState = capture.permissionState
                 requiresAccessibilityPermission = !permissionState.canCapture
-                lastError = capture.lastError ?? "Could not start input capture."
+                lastError = capture.lastError ?? String(localized: "Could not start input capture.")
                 publishState()
                 return
             }
@@ -608,7 +608,7 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
                     KLog.log("[InputSharing] Remote enable request resumed local sharing")
                 } else {
                     _ = lifecycle.incomingDisable()
-                    lastError = capture.lastError ?? "Could not start input capture."
+                    lastError = capture.lastError ?? String(localized: "Could not start input capture.")
                     requiresAccessibilityPermission = !permissionState.canCapture
                     KLog.log("[InputSharing] Remote enable request could not start capture", level: .warn)
                 }
@@ -775,7 +775,7 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
         if status.requiresAction {
             publishPermissionRequired(status)
         } else {
-            let message = input.lastError ?? "Failed to post remote input event"
+            let message = input.lastError ?? String(localized: "Failed to post remote input event")
             lastError = message
             KLog.log("[InputSharing] Remote input event was not delivered", level: .warn)
         }

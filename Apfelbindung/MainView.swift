@@ -17,12 +17,12 @@ enum MainWindowTab: CaseIterable {
 
     var label: String {
         switch self {
-        case .overview: return "Device"
-        case .notifications: return "Notifications"
-        case .messages: return "Messages"
-        case .commands: return "Commands"
-        case .remoteInput: return "Remote Input"
-        case .settings: return "Settings"
+        case .overview: return String(localized: "Device")
+        case .notifications: return String(localized: "Notifications")
+        case .messages: return String(localized: "Messages")
+        case .commands: return String(localized: "Commands")
+        case .remoteInput: return String(localized: "Remote Input")
+        case .settings: return String(localized: "Settings")
         }
     }
 }
@@ -80,7 +80,7 @@ struct MainView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
-                DeviceSwitcherList(manager: manager, title: "Devices")
+                DeviceSwitcherList(manager: manager, title: String(localized: "Devices"))
                     .padding(.horizontal, 8)
                     .padding(.top, 12)
                     .padding(.bottom, 6)
@@ -144,7 +144,7 @@ struct MainView: View {
             .padding(.horizontal, 8)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text("Apfelbindung \(bundleShortVersion())")
+                Text(String(format: String(localized: "Apfelbindung %@"), bundleShortVersion()))
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(.secondary)
                 Text("macOS 14+ · protocol v8")
@@ -207,8 +207,8 @@ struct MainView: View {
     private var noDeviceState: some View {
         EmptyStatePane(
             icon: "antenna.radiowaves.left.and.right.slash",
-            title: "No device selected",
-            message: "Open KDE Connect on your phone on the same Wi-Fi network, pair a device, or select one in the sidebar."
+            title: String(localized: "No device selected"),
+            message: String(localized: "Open KDE Connect on your phone on the same Wi-Fi network, pair a device, or select one in the sidebar.")
         )
     }
 }
@@ -222,20 +222,20 @@ private struct SelectedDeviceQuickActions: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Quick actions · \(device.name)")
+            Text(String(format: String(localized: "Quick actions · %@"), device.name))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)
             HStack(spacing: 6) {
-                QuickActionButton(icon: "bell", label: "Ping") {
+                QuickActionButton(icon: "bell", label: String(localized: "Ping")) {
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
                 }
                 .disabled(!isOnline)
-                QuickActionButton(icon: "location.fill", label: "Find") {
+                QuickActionButton(icon: "location.fill", label: String(localized: "Find")) {
                     (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
                 }
                 .disabled(!isOnline)
-                QuickActionButton(icon: "paperplane.fill", label: "Send") {
+                QuickActionButton(icon: "paperplane.fill", label: String(localized: "Send")) {
                     AppDelegate.instance?.sendFileFor(device: device)
                 }
                 .disabled(!isOnline)
@@ -262,7 +262,7 @@ private struct DeviceNotificationsView: View {
                         Text("Notifications")
                             .font(.system(size: 20, weight: .bold))
                         if !items.isEmpty {
-                            Text("\(items.count)")
+                            Text(String(items.count))
                                 .font(.system(size: 11, weight: .bold))
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 8)
@@ -295,8 +295,8 @@ private struct DeviceNotificationsView: View {
             if items.isEmpty {
                 EmptyStatePane(
                     icon: "bell.slash",
-                    title: "No Notifications",
-                    message: "Notifications from \(device.name) will appear here."
+                    title: String(localized: "No Notifications"),
+                    message: String(format: String(localized: "Notifications from %@ will appear here."), device.name)
                 )
             } else {
                 ScrollView {
@@ -396,7 +396,7 @@ private struct SidebarNavItem: View {
                         .foregroundStyle(isSelected ? .white : .secondary)
                         .frame(width: 20)
                     if let badge, badge > 0 {
-                        Text("\(min(badge, 99))")
+                        Text(String(min(badge, 99)))
                             .font(.system(size: 8, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 3)

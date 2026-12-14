@@ -268,7 +268,7 @@ enum CoreAudioControllerError: Error, Equatable {
     var message: String {
         switch self {
         case .noOutputDevice:
-            return "No audio output device is available"
+            return String(localized: "No audio output device is available")
         case .propertyUnavailable(let detail):
             return detail
         case .writeFailed(let detail):
@@ -290,7 +290,7 @@ final class CoreAudioController {
         1,
         2
     ]
-    private let defaultOutputDescription = "Mac Audio Output"
+    private let defaultOutputDescription = String(localized: "Mac Audio Output")
 
     init() {}
 
@@ -321,7 +321,7 @@ final class CoreAudioController {
         let volume = readVolume(device: device)
         let muted = readMute(device: device)
         guard volume != nil || muted != nil else {
-            return .failure(.propertyUnavailable("Default output has no volume control"))
+            return .failure(.propertyUnavailable(String(localized: "Default output has no volume control")))
         }
         let sink = SystemVolumeSink(
             name: SystemVolumeSink.defaultOutputName,
@@ -354,7 +354,7 @@ final class CoreAudioController {
             }
         }
         guard wrote else {
-            return .failure(.propertyUnavailable("Volume control is not writable"))
+            return .failure(.propertyUnavailable(String(localized: "Volume control is not writable")))
         }
         return currentSink()
     }
@@ -380,7 +380,7 @@ final class CoreAudioController {
             }
         }
         guard wrote else {
-            return .failure(.propertyUnavailable("Mute control is not writable"))
+            return .failure(.propertyUnavailable(String(localized: "Mute control is not writable")))
         }
         return currentSink()
     }

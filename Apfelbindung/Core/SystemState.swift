@@ -384,7 +384,7 @@ final class ScreensaverInhibitController: ObservableObject {
         } else {
             assertionID = 0
             isAssertionActive = false
-            let message = "IOPMAssertionCreateWithName failed (\(result))"
+            let message = String(format: String(localized: "IOPMAssertionCreateWithName failed (%d)"), Int(result))
             lastAssertionError = message
             KLog.log("[Screensaver] \(message) — continuing without assertion", level: .error)
         }

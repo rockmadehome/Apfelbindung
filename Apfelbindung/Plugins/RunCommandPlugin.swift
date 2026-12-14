@@ -240,11 +240,11 @@ enum RunCommandOutputFormatter {
         }
         if truncated {
             if !text.isEmpty && !text.hasSuffix("\n") { text += "\n" }
-            text += "[output truncated]"
+            text += String(localized: "[output truncated]")
         }
         if timedOut {
             if !text.isEmpty && !text.hasSuffix("\n") { text += "\n" }
-            text += "[command timed out after \(timeoutSeconds)s]"
+            text += String(format: String(localized: "[command timed out after %llds]"), timeoutSeconds)
         }
         return text
     }
@@ -385,7 +385,7 @@ struct RunCommandOutcome: Equatable, Sendable {
             commandId: commandId,
             exitCode: RunCommandExitCodes.cancelledByUser,
             stdout: "",
-            stderr: "Command cancelled by user",
+            stderr: String(localized: "Command cancelled by user"),
             truncated: false,
             timedOut: false,
             cancelled: true,
@@ -398,7 +398,7 @@ struct RunCommandOutcome: Equatable, Sendable {
             commandId: commandId,
             exitCode: RunCommandExitCodes.notConfigured,
             stdout: "",
-            stderr: "Command is no longer configured",
+            stderr: String(localized: "Command is no longer configured"),
             truncated: false,
             timedOut: false,
             cancelled: false,
@@ -767,7 +767,7 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
         guard let spec = RunCommandProcessSpec.make(for: command) else {
             finish(RunCommandOutcome.launchFailed(
                 commandId: command.id,
-                message: "Invalid executable path"
+                message: String(localized: "Invalid executable path")
             ))
             return
         }

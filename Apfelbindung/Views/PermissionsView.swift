@@ -134,9 +134,9 @@ final class PermissionCenter: ObservableObject {
 
 func accessibilityDisplayText(_ status: AccessibilityPermissionStatus) -> String {
     switch status {
-    case .granted: return "Granted"
-    case .denied: return "Denied"
-    case .notDetermined: return "Not granted"
+    case .granted: return String(localized: "Granted")
+    case .denied: return String(localized: "Denied")
+    case .notDetermined: return String(localized: "Not granted")
     }
 }
 
@@ -146,10 +146,10 @@ func accessibilityDisplayColor(_ status: AccessibilityPermissionStatus) -> Color
 
 func contactsDisplayText(_ state: ContactsAuthorizationState) -> String {
     switch state {
-    case .authorized: return "Granted"
-    case .denied: return "Denied"
-    case .restricted: return "Restricted"
-    case .notDetermined: return "Optional · not granted"
+    case .authorized: return String(localized: "Granted")
+    case .denied: return String(localized: "Denied")
+    case .restricted: return String(localized: "Restricted")
+    case .notDetermined: return String(localized: "Optional · not granted")
     }
 }
 
@@ -159,10 +159,10 @@ func contactsDisplayColor(_ state: ContactsAuthorizationState) -> Color {
 
 func notificationDisplayText(_ status: UNAuthorizationStatus) -> String {
     switch status {
-    case .authorized, .provisional, .ephemeral: return "Granted"
-    case .denied: return "Denied"
-    case .notDetermined: return "Not requested"
-    @unknown default: return "Unknown"
+    case .authorized, .provisional, .ephemeral: return String(localized: "Granted")
+    case .denied: return String(localized: "Denied")
+    case .notDetermined: return String(localized: "Not requested")
+    @unknown default: return String(localized: "Unknown")
     }
 }
 
@@ -197,10 +197,10 @@ struct PermissionsPanelView: View {
 
                 PermissionCard(
                     icon: "bell.badge.fill",
-                    title: "Notifications",
+                    title: String(localized: "Notifications"),
                     statusText: notificationDisplayText(permissions.notificationStatus),
                     statusColor: notificationDisplayColor(permissions.notificationStatus),
-                    why: "Shows mirrored phone notifications and call alerts on this Mac. Onboarding covers OTP/SMS visibility on Android 15+.",
+                    why: String(localized: "Shows mirrored phone notifications and call alerts on this Mac. Onboarding covers OTP/SMS visibility on Android 15+."),
                     actions: {
                         AnyView(HStack(spacing: 8) {
                             if permissions.notificationStatus == .notDetermined {
@@ -214,10 +214,10 @@ struct PermissionsPanelView: View {
 
                 PermissionCard(
                     icon: "cursorarrow.rays",
-                    title: "Accessibility",
+                    title: String(localized: "Accessibility"),
                     statusText: accessibilityDisplayText(permissions.accessibility),
                     statusColor: accessibilityDisplayColor(permissions.accessibility),
-                    why: "Required for remote mousepad and keyboard input, presenter keys, digitizer input, and input sharing. Without this permission events are not posted and no success is simulated.",
+                    why: String(localized: "Required for remote mousepad and keyboard input, presenter keys, digitizer input, and input sharing. Without this permission events are not posted and no success is simulated."),
                     actions: {
                         AnyView(HStack(spacing: 8) {
                             if !permissions.accessibility.canPostEvents {
@@ -231,10 +231,10 @@ struct PermissionsPanelView: View {
 
                 PermissionCard(
                     icon: "keyboard.fill",
-                    title: "Input Monitoring",
-                    statusText: permissions.inputMonitoringGranted ? "Granted" : "Not granted",
+                    title: String(localized: "Input Monitoring"),
+                    statusText: permissions.inputMonitoringGranted ? String(localized: "Granted") : String(localized: "Not granted"),
                     statusColor: permissions.inputMonitoringGranted ? .green : AppTheme.amber,
-                    why: "Required only for Input Sharing (forwarding this Mac's keyboard and mouse to a paired device using a listen-only event tap). Remote mousepad, keyboard, presenter, and digitizer do not need it.",
+                    why: String(localized: "Required only for Input Sharing (forwarding this Mac's keyboard and mouse to a paired device using a listen-only event tap). Remote mousepad, keyboard, presenter, and digitizer do not need it."),
                     actions: {
                         AnyView(HStack(spacing: 8) {
                             if !permissions.inputMonitoringGranted {
@@ -248,10 +248,10 @@ struct PermissionsPanelView: View {
 
                 PermissionCard(
                     icon: "person.crop.circle.fill",
-                    title: "Contacts",
+                    title: String(localized: "Contacts"),
                     statusText: contactsDisplayText(permissions.contacts),
                     statusColor: contactsDisplayColor(permissions.contacts),
-                    why: "Optional. Lets paired devices request your Mac contacts and resolves contact names in SMS and notifications. Without access the app keeps working and shows phone numbers.",
+                    why: String(localized: "Optional. Lets paired devices request your Mac contacts and resolves contact names in SMS and notifications. Without access the app keeps working and shows phone numbers."),
                     actions: {
                         AnyView(HStack(spacing: 8) {
                             if permissions.contacts == .notDetermined {
@@ -265,10 +265,10 @@ struct PermissionsPanelView: View {
 
                 PermissionCard(
                     icon: "display",
-                    title: "Screen Recording",
-                    statusText: permissions.screenRecordingGranted ? "Granted" : "Optional · not granted",
+                    title: String(localized: "Screen Recording"),
+                    statusText: permissions.screenRecordingGranted ? String(localized: "Granted") : String(localized: "Optional · not granted"),
                     statusColor: permissions.screenRecordingGranted ? .green : .secondary,
-                    why: "Only needed if presenter screen preview is enabled. Core presenter control sends slide/navigation key events and uses a status window, so it works without Screen Recording.",
+                    why: String(localized: "Only needed if presenter screen preview is enabled. Core presenter control sends slide/navigation key events and uses a status window, so it works without Screen Recording."),
                     actions: {
                         AnyView(HStack(spacing: 8) {
                             Button("Open System Settings") { permissions.openScreenRecordingSettings() }

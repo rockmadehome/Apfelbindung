@@ -145,7 +145,7 @@ final class RemoteSystemVolumePlugin: PluginProtocol, ObservableObject {
     @discardableResult
     func requestStreams() -> Bool {
         guard let handler = handler else {
-            markUnavailable("System volume plugin is disabled")
+            markUnavailable(String(localized: "System volume plugin is disabled"))
             return false
         }
         return handler.requestRemoteStreams()
@@ -154,7 +154,7 @@ final class RemoteSystemVolumePlugin: PluginProtocol, ObservableObject {
     @discardableResult
     func setVolume(name: String, volume: Int) -> Bool {
         guard let handler = handler else {
-            markUnavailable("System volume plugin is disabled")
+            markUnavailable(String(localized: "System volume plugin is disabled"))
             return false
         }
         return handler.setRemoteVolume(name: name, volume: volume)
@@ -163,7 +163,7 @@ final class RemoteSystemVolumePlugin: PluginProtocol, ObservableObject {
     @discardableResult
     func setMuted(name: String, muted: Bool) -> Bool {
         guard let handler = handler else {
-            markUnavailable("System volume plugin is disabled")
+            markUnavailable(String(localized: "System volume plugin is disabled"))
             return false
         }
         return handler.setRemoteMuted(name: name, muted: muted)
@@ -184,7 +184,7 @@ final class RemoteSystemVolumePlugin: PluginProtocol, ObservableObject {
         if let handler {
             remoteState = handler.remoteState
         } else {
-            markUnavailable("System volume plugin is disabled")
+            markUnavailable(String(localized: "System volume plugin is disabled"))
         }
     }
 

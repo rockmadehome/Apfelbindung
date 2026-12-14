@@ -8,6 +8,8 @@
     <string>Apfelbindung</string>
     <key>CFBundleIdentifier</key>
     <string>com.apfelbindung.app</string>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
     <key>CFBundleVersion</key>
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleShortVersionString</key>
@@ -24,6 +26,11 @@
     <string>AppIcon</string>
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>es</string>
+    </array>
     <key>NSContactsUsageDescription</key>
     <string>Apfelbindung uses your contacts only to share them with paired KDE Connect devices and to show contact names in SMS and notifications on this Mac. Contact data stays with your paired devices and is never logged.</string>
     <key>NSAppTransportSecurity</key>

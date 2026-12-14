@@ -46,8 +46,8 @@ enum PluginManifests {
     static let all: [PluginManifest] = [
         PluginManifest(
             id: "ping",
-            displayName: "Ping",
-            description: "Send and receive pings",
+            displayName: String(localized: "Ping"),
+            description: String(localized: "Send and receive pings"),
             iconName: "bell.fill",
             incomingCapabilities: ["kdeconnect.ping"],
             outgoingCapabilities: ["kdeconnect.ping"],
@@ -55,8 +55,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "battery",
-            displayName: "Battery",
-            description: "Show phone battery level",
+            displayName: String(localized: "Battery"),
+            description: String(localized: "Show phone battery level"),
             iconName: "battery.100",
             incomingCapabilities: ["kdeconnect.battery"],
             outgoingCapabilities: ["kdeconnect.battery.request"],
@@ -64,8 +64,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "notification",
-            displayName: "Notifications",
-            description: "Mirror phone notifications",
+            displayName: String(localized: "Notifications"),
+            description: String(localized: "Mirror phone notifications"),
             iconName: "app.badge.fill",
             incomingCapabilities: ["kdeconnect.notification"],
             outgoingCapabilities: [
@@ -77,8 +77,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "telephony",
-            displayName: "Telephony",
-            description: "Call alerts, media pause",
+            displayName: String(localized: "Telephony"),
+            description: String(localized: "Call alerts, media pause"),
             iconName: "phone.fill",
             incomingCapabilities: ["kdeconnect.telephony"],
             outgoingCapabilities: ["kdeconnect.telephony.request_mute"],
@@ -86,8 +86,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "clipboard",
-            displayName: "Clipboard Sync",
-            description: "Share clipboard content",
+            displayName: String(localized: "Clipboard Sync"),
+            description: String(localized: "Share clipboard content"),
             iconName: "doc.on.clipboard.fill",
             incomingCapabilities: [
                 "kdeconnect.clipboard",
@@ -103,8 +103,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "findmyphone",
-            displayName: "Find My Phone",
-            description: "Ring your phone or find this Mac",
+            displayName: String(localized: "Find My Phone"),
+            description: String(localized: "Ring your phone or find this Mac"),
             iconName: "location.fill",
             incomingCapabilities: ["kdeconnect.findmyphone.request"],
             outgoingCapabilities: ["kdeconnect.findmyphone.request"],
@@ -112,8 +112,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "share",
-            displayName: "File Transfer",
-            description: "Send and receive files",
+            displayName: String(localized: "File Transfer"),
+            description: String(localized: "Send and receive files"),
             iconName: "paperplane.fill",
             incomingCapabilities: ["kdeconnect.share.request"],
             outgoingCapabilities: ["kdeconnect.share.request"],
@@ -121,8 +121,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "sms",
-            displayName: "SMS Messages",
-            description: "Read and send messages",
+            displayName: String(localized: "SMS Messages"),
+            description: String(localized: "Read and send messages"),
             iconName: "message.fill",
             incomingCapabilities: [
                 "kdeconnect.sms.messages",
@@ -139,8 +139,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "contacts",
-            displayName: "Contacts",
-            description: "Share contacts with paired devices",
+            displayName: String(localized: "Contacts"),
+            description: String(localized: "Share contacts with paired devices"),
             iconName: "person.crop.circle.fill",
             incomingCapabilities: [
                 "kdeconnect.contacts.request_all_uids_timestamps",
@@ -154,8 +154,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "lockdevice",
-            displayName: "Lock Device",
-            description: "Lock this Mac and your phone",
+            displayName: String(localized: "Lock Device"),
+            description: String(localized: "Lock this Mac and your phone"),
             iconName: "lock.fill",
             incomingCapabilities: ["kdeconnect.lock"],
             outgoingCapabilities: ["kdeconnect.lock.request"],
@@ -163,8 +163,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "connectivity-report",
-            displayName: "Connectivity Report",
-            description: "Show phone network type and signal strength",
+            displayName: String(localized: "Connectivity Report"),
+            description: String(localized: "Show phone network type and signal strength"),
             iconName: "wifi",
             incomingCapabilities: ["kdeconnect.connectivity_report"],
             outgoingCapabilities: ["kdeconnect.connectivity_report.request"],
@@ -172,8 +172,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "runcommand",
-            displayName: "Run Commands",
-            description: "Run configured commands from paired devices",
+            displayName: String(localized: "Run Commands"),
+            description: String(localized: "Run configured commands from paired devices"),
             iconName: "terminal.fill",
             incomingCapabilities: ["kdeconnect.runcommand.request"],
             outgoingCapabilities: [
@@ -184,8 +184,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "mpriscontrol",
-            displayName: "Media Control",
-            description: "Control Mac media playback from paired devices",
+            displayName: String(localized: "Media Control"),
+            description: String(localized: "Control Mac media playback from paired devices"),
             iconName: "play.circle.fill",
             incomingCapabilities: ["kdeconnect.mpris.request"],
             outgoingCapabilities: ["kdeconnect.mpris"],
@@ -193,8 +193,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "mprisremote",
-            displayName: "Media Remote",
-            description: "Show and control your phone's media player",
+            displayName: String(localized: "Media Remote"),
+            description: String(localized: "Show and control your phone's media player"),
             iconName: "music.note.list",
             incomingCapabilities: ["kdeconnect.mpris"],
             outgoingCapabilities: ["kdeconnect.mpris.request"],
@@ -202,8 +202,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "systemvolume",
-            displayName: "System Volume",
-            description: "Control Mac system volume and phone streams",
+            displayName: String(localized: "System Volume"),
+            description: String(localized: "Control Mac system volume and phone streams"),
             iconName: "speaker.wave.2.fill",
             incomingCapabilities: [
                 "kdeconnect.systemvolume.request",
@@ -217,8 +217,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "remotesystemvolume",
-            displayName: "Remote System Volume",
-            description: "Show and adjust phone volume from the Mac",
+            displayName: String(localized: "Remote System Volume"),
+            description: String(localized: "Show and adjust phone volume from the Mac"),
             iconName: "slider.horizontal.3",
             incomingCapabilities: [],
             outgoingCapabilities: [],
@@ -227,8 +227,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "screensaver-inhibit",
-            displayName: "Screensaver Inhibit",
-            description: "Keep the display awake during remote input",
+            displayName: String(localized: "Screensaver Inhibit"),
+            description: String(localized: "Keep the display awake during remote input"),
             iconName: "display",
             incomingCapabilities: [],
             outgoingCapabilities: [],
@@ -237,8 +237,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "mousepad",
-            displayName: "Mousepad",
-            description: "Use a paired phone as a trackpad",
+            displayName: String(localized: "Mousepad"),
+            description: String(localized: "Use a paired phone as a trackpad"),
             iconName: "cursorarrow.rays",
             incomingCapabilities: ["kdeconnect.mousepad.request"],
             outgoingCapabilities: [],
@@ -246,8 +246,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "remotekeyboard",
-            displayName: "Remote Keyboard",
-            description: "Type on this Mac from a paired phone",
+            displayName: String(localized: "Remote Keyboard"),
+            description: String(localized: "Type on this Mac from a paired phone"),
             iconName: "keyboard.fill",
             incomingCapabilities: [
                 "kdeconnect.remotekeyboard",
@@ -259,8 +259,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "presenter",
-            displayName: "Presenter",
-            description: "Control presentations from a paired phone",
+            displayName: String(localized: "Presenter"),
+            description: String(localized: "Control presentations from a paired phone"),
             iconName: "play.rectangle.fill",
             incomingCapabilities: ["kdeconnect.presenter"],
             outgoingCapabilities: [],
@@ -268,8 +268,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "digitizer",
-            displayName: "Digitizer",
-            description: "Use a paired phone as a drawing tablet",
+            displayName: String(localized: "Digitizer"),
+            description: String(localized: "Use a paired phone as a drawing tablet"),
             iconName: "pencil.tip.crop.circle",
             incomingCapabilities: [
                 "kdeconnect.digitizer",
@@ -280,8 +280,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "inputsharing",
-            displayName: "Input Sharing",
-            description: "Share keyboard and mouse with a paired device",
+            displayName: String(localized: "Input Sharing"),
+            description: String(localized: "Share keyboard and mouse with a paired device"),
             iconName: "arrow.left.arrow.right",
             incomingCapabilities: [
                 "kdeconnect.shareinputdevices",
@@ -295,8 +295,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "sftp",
-            displayName: "SFTP",
-            description: "Browse files over SFTP with optional sshfs",
+            displayName: String(localized: "SFTP"),
+            description: String(localized: "Browse files over SFTP with optional sshfs"),
             iconName: "folder.fill",
             incomingCapabilities: [
                 "kdeconnect.sftp.request",
@@ -309,8 +309,8 @@ enum PluginManifests {
         ),
         PluginManifest(
             id: "sendnotifications",
-            displayName: "Send Notifications",
-            description: "Experimental: send Apfelbindung notifications to a paired device",
+            displayName: String(localized: "Send Notifications"),
+            description: String(localized: "Experimental: send Apfelbindung notifications to a paired device"),
             iconName: "paperplane.fill",
             incomingCapabilities: [],
             outgoingCapabilities: [

@@ -112,12 +112,12 @@ final class FindThisDevicePlugin: FindMyPhonePlugin {
             window.ignoresMouseEvents = true
 
             let content = NSView(frame: NSRect(origin: .zero, size: frame.size))
-            let title = NSTextField(labelWithString: "Find My Mac")
+            let title = NSTextField(labelWithString: String(localized: "Find My Mac"))
             title.font = NSFont.systemFont(ofSize: 64, weight: .bold)
             title.textColor = .white
             title.alignment = .center
             title.frame = NSRect(x: 0, y: frame.height / 2 - 40, width: frame.width, height: 80)
-            let subtitle = NSTextField(labelWithString: "Send another request from your phone to stop")
+            let subtitle = NSTextField(labelWithString: String(localized: "Send another request from your phone to stop"))
             subtitle.font = NSFont.systemFont(ofSize: 22, weight: .medium)
             subtitle.textColor = .white
             subtitle.alignment = .center

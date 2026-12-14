@@ -161,7 +161,7 @@ struct SMSAttachment: Identifiable, Equatable, Codable {
     mutating func markFailed(_ message: String) -> Bool {
         guard state == .downloading else { return false }
         state = .failed
-        errorMessage = message.isEmpty ? "Download failed" : message
+        errorMessage = message.isEmpty ? String(localized: "Download failed") : message
         return true
     }
 
@@ -434,11 +434,11 @@ struct SMSDeviceState: Equatable {
                 var message = original
                 if message.deliveryState == .sending {
                     message.deliveryState = .unconfirmed
-                    message.deliveryError = "Not confirmed by phone"
+                    message.deliveryError = String(localized: "Not confirmed by phone")
                 }
                 for index in message.attachments.indices where message.attachments[index].state == .downloading {
                     message.attachments[index].state = .failed
-                    message.attachments[index].errorMessage = "Download interrupted"
+                    message.attachments[index].errorMessage = String(localized: "Download interrupted")
                     message.attachments[index].transferId = nil
                 }
                 return message
@@ -795,7 +795,7 @@ struct SMSDataStore {
     mutating func markDeliveryUnconfirmed(
         deviceId: String,
         localID: String,
-        reason: String = "Phone did not confirm"
+        reason: String = String(localized: "Phone did not confirm")
     ) -> Bool {
         guard var state = states[deviceId], let located = locateMessage(in: state, localID: localID) else {
             return false
@@ -803,7 +803,7 @@ struct SMSDataStore {
         var message = state.messages[located.threadId]![located.index]
         guard message.deliveryState == .sending else { return false }
         message.deliveryState = .unconfirmed
-        message.deliveryError = reason.isEmpty ? "Phone did not confirm" : reason
+        message.deliveryError = reason.isEmpty ? String(localized: "Phone did not confirm") : reason
         state.messages[located.threadId]![located.index] = message
         states[deviceId] = state
         return true
@@ -821,7 +821,7 @@ struct SMSDataStore {
         var message = state.messages[located.threadId]![located.index]
         guard message.deliveryState == .sending else { return false }
         message.deliveryState = .failed
-        message.deliveryError = reason.isEmpty ? "Send failed" : reason
+        message.deliveryError = reason.isEmpty ? String(localized: "Send failed") : reason
         state.messages[located.threadId]![located.index] = message
         states[deviceId] = state
         return true
@@ -876,7 +876,7 @@ struct SMSDataStore {
     @discardableResult
     mutating func handleDisconnect(
         deviceId: String,
-        reason: String = "Device disconnected before confirmation"
+        reason: String = String(localized: "Device disconnected before confirmation")
     ) -> [String] {
         guard var state = states[deviceId] else { return [] }
         var unconfirmedLocalIDs: [String] = []
@@ -894,7 +894,7 @@ struct SMSDataStore {
                 for attachmentIndex in threadMessages[index].attachments.indices
                     where threadMessages[index].attachments[attachmentIndex].state == .downloading {
                     threadMessages[index].attachments[attachmentIndex].state = .failed
-                    threadMessages[index].attachments[attachmentIndex].errorMessage = "Download interrupted"
+                    threadMessages[index].attachments[attachmentIndex].errorMessage = String(localized: "Download interrupted")
                     threadMessages[index].attachments[attachmentIndex].transferId = nil
                     changed = true
                 }
@@ -1116,7 +1116,7 @@ struct SMSDataStore {
         }
         let words = body.prefix(30).components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
         if let first = words.first, first.count >= 2 { return first }
-        return "Unknown"
+        return String(localized: "Unknown")
     }
 }
 
@@ -1378,7 +1378,7 @@ class SMSStore: ObservableObject {
     }
 
     @discardableResult
-    func markDeliveryUnconfirmed(deviceId: String, localID: String, reason: String = "Phone did not confirm") -> Bool {
+    func markDeliveryUnconfirmed(deviceId: String, localID: String, reason: String = String(localized: "Phone did not confirm")) -> Bool {
         let result = dataStore.markDeliveryUnconfirmed(deviceId: deviceId, localID: localID, reason: reason)
         if result {
             objectWillChange.send()

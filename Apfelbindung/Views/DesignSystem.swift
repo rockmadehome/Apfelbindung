@@ -24,17 +24,32 @@ func bundleShortVersion() -> String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 }
 
+func localizedRelativeDate(_ date: Date, relativeTo now: Date = Date()) -> String {
+    let formatter = RelativeDateTimeFormatter()
+    formatter.locale = Locale.current
+    formatter.unitsStyle = .full
+    return formatter.localizedString(for: date, relativeTo: now)
+}
+
+func localizedDate(_ date: Date) -> String {
+    let formatter = DateFormatter()
+    formatter.locale = Locale.current
+    formatter.dateStyle = .medium
+    formatter.timeStyle = .none
+    return formatter.string(from: date)
+}
+
 @MainActor
 func connectionStateLabel(for device: Device) -> String {
-    if device.connectionState == .paired { return "Connected" }
+    if device.connectionState == .paired { return String(localized: "Connected") }
     if Config.shared.isPaired(deviceId: device.id) {
         switch device.connectionState {
-        case .discovered: return "Connecting…"
-        default: return "Paired · disconnected"
+        case .discovered: return String(localized: "Connecting…")
+        default: return String(localized: "Paired · disconnected")
         }
     }
-    if device.connectionState == .discovered { return "Available · not paired" }
-    return "Disconnected"
+    if device.connectionState == .discovered { return String(localized: "Available · not paired") }
+    return String(localized: "Disconnected")
 }
 
 @MainActor

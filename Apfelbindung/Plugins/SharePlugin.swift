@@ -118,7 +118,7 @@ class SharePlugin: PluginProtocol {
             KLog.log("[Share] File send failed: \(record.errorMessage ?? "unknown")")
             showFileSendFailedNotification(
                 filename: record.filename,
-                message: record.errorMessage ?? "Phone did not connect. Check firewall settings."
+                message: record.errorMessage ?? String(localized: "Phone did not connect. Check firewall settings.")
             )
         case .cancelled:
             KLog.log("[Share] File send cancelled: \(record.filename)")
@@ -150,7 +150,7 @@ class SharePlugin: PluginProtocol {
 
     private func showFileReceivedNotification(filename: String, path: String) {
         let content = UNMutableNotificationContent()
-        content.title = "File Received"
+        content.title = String(localized: "File Received")
         content.body = filename
         content.sound = .default
         content.categoryIdentifier = "FILE_RECEIVED"
@@ -162,7 +162,7 @@ class SharePlugin: PluginProtocol {
 
     private func showFileFailedNotification(filename: String) {
         let content = UNMutableNotificationContent()
-        content.title = "File Transfer Failed"
+        content.title = String(localized: "File Transfer Failed")
         content.body = filename
         content.sound = .default
 
@@ -172,7 +172,7 @@ class SharePlugin: PluginProtocol {
 
     private func showFileSentNotification(filename: String) {
         let content = UNMutableNotificationContent()
-        content.title = "File Sent"
+        content.title = String(localized: "File Sent")
         content.body = filename
         content.sound = .default
 
@@ -182,7 +182,7 @@ class SharePlugin: PluginProtocol {
 
     private func showFileSendFailedNotification(filename: String, message: String) {
         let content = UNMutableNotificationContent()
-        content.title = "File Send Failed"
+        content.title = String(localized: "File Send Failed")
         content.body = "\(filename) — \(message)"
         content.sound = .default
 

@@ -7,12 +7,12 @@ class PairingHandler {
         let verificationKey = VerificationKeyHelper.computeFromConnection(conn: connection, pairTimestamp: pairTimestamp)
 
         let alert = NSAlert()
-        alert.messageText = "Pairing Request"
-        alert.informativeText = "\(device.name) wants to pair.\n\nVerification key: \(verificationKey)\n\nMake sure this matches the key shown on \(device.name)."
+        alert.messageText = String(localized: "Pairing Request")
+        alert.informativeText = String(format: String(localized: "%1$@ wants to pair.\n\nVerification key: %2$@\n\nMake sure this matches the key shown on %1$@."), device.name, verificationKey)
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "Accept")
-        alert.addButton(withTitle: "Reject")
-        alert.icon = NSImage(systemSymbolName: "link.badge.plus", accessibilityDescription: "Pairing")
+        alert.addButton(withTitle: String(localized: "Accept"))
+        alert.addButton(withTitle: String(localized: "Reject"))
+        alert.icon = NSImage(systemSymbolName: "link.badge.plus", accessibilityDescription: String(localized: "Pairing"))
 
         // Bring app to front so the alert is visible
         NSApp.activate()

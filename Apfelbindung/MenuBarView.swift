@@ -33,7 +33,7 @@ struct MenuBarView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 10))
                         .foregroundStyle(AppTheme.green)
-                    Text("Active: \(selected.name)")
+                    Text(String(format: String(localized: "Active: %@"), selected.name))
                         .font(.system(size: 11, weight: .medium))
                     Spacer()
                     Text(connectionStateLabel(for: selected))
@@ -59,7 +59,7 @@ struct MenuBarView: View {
                 if !paired.isEmpty {
                     Divider().padding(.vertical, 6).padding(.horizontal, 12)
                 }
-                SectionLabel("Available")
+                SectionLabel(String(localized: "Available"))
                 ForEach(discovered, id: \.id) { device in
                     DiscoveredDeviceRow(device: device)
                 }
@@ -104,25 +104,25 @@ struct MenuBarView: View {
 
             Divider().padding(.vertical, 6).padding(.horizontal, 12)
 
-            MenuItem("Open Apfelbindung", icon: "rectangle.3.group") {
+            MenuItem(String(localized: "Open Apfelbindung"), icon: "rectangle.3.group") {
                 AppDelegate.instance?.openMainWindow(tab: .overview)
             }
-            MenuItem("Notifications", icon: "bell") {
+            MenuItem(String(localized: "Notifications"), icon: "bell") {
                 AppDelegate.instance?.openMainWindow(tab: .notifications)
             }
-            MenuItem("Messages", icon: "message") {
+            MenuItem(String(localized: "Messages"), icon: "message") {
                 AppDelegate.instance?.openMainWindow(tab: .messages)
             }
-            MenuItem("Remote Commands", icon: "terminal") {
+            MenuItem(String(localized: "Remote Commands"), icon: "terminal") {
                 AppDelegate.instance?.openMainWindow(tab: .commands)
             }
-            MenuItem("Remote Input & Presenter", icon: "keyboard") {
+            MenuItem(String(localized: "Remote Input & Presenter"), icon: "keyboard") {
                 AppDelegate.instance?.openMainWindow(tab: .remoteInput)
             }
-            MenuItem("Settings…", icon: "gearshape") {
+            MenuItem(String(localized: "Settings…"), icon: "gearshape") {
                 AppDelegate.instance?.openMainWindow(tab: .settings)
             }
-            MenuItem("Quit Apfelbindung", icon: "power") {
+            MenuItem(String(localized: "Quit Apfelbindung"), icon: "power") {
                 NSApp.terminate(nil)
             }
         }
@@ -195,21 +195,25 @@ private struct DeviceCard: View {
                 AppDelegate.instance?.openMainWindow(tab: .overview)
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(device.name), \(connectionStateLabel(for: device))\(isSelected ? ", active device" : "")")
+            .accessibilityLabel({
+                var parts = [device.name, connectionStateLabel(for: device)]
+                if isSelected { parts.append(String(localized: "active device")) }
+                return parts.joined(separator: ", ")
+            }())
             .accessibilityAddTraits(.isButton)
 
             HStack(spacing: 6) {
-                ActionChip("Ping", icon: "bell", disabled: !isOnline) {
+                ActionChip(String(localized: "Ping"), icon: "bell", disabled: !isOnline) {
                     manager.selectDevice(device.id)
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip("Find", icon: "location", disabled: !isOnline) {
+                ActionChip(String(localized: "Find"), icon: "location", disabled: !isOnline) {
                     manager.selectDevice(device.id)
                     (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip("Send", icon: "paperplane", disabled: !isOnline) {
+                ActionChip(String(localized: "Send"), icon: "paperplane", disabled: !isOnline) {
                     manager.selectDevice(device.id)
                     AppDelegate.instance?.sendFileFor(device: device)
                 }
@@ -320,7 +324,7 @@ private struct DiscoveredDeviceRow: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Pair with \(device.name)")
+            .accessibilityLabel(String(format: String(localized: "Pair with %@"), device.name))
             .accessibilityAddTraits(.isButton)
 
             if isPairing {
@@ -330,7 +334,7 @@ private struct DiscoveredDeviceRow: View {
                         HStack(spacing: 4) {
                             Image(systemName: "key.fill")
                                 .font(.system(size: 9))
-                            Text("Verify: \(key)")
+                            Text(String(format: String(localized: "Verify: %@"), key))
                                 .font(.system(size: 11, weight: .medium).monospaced())
                         }
                         .foregroundColor(.orange)
@@ -348,7 +352,7 @@ private struct DiscoveredDeviceRow: View {
                         .buttonStyle(.plain)
                         .font(.system(size: 10))
                         .foregroundColor(.red.opacity(0.7))
-                        .accessibilityLabel("Cancel pairing with \(device.name)")
+                        .accessibilityLabel(String(format: String(localized: "Cancel pairing with %@"), device.name))
                     }
                 }
                 .padding(.horizontal, 16)
@@ -380,11 +384,13 @@ private struct BatteryBadge: View {
             HStack(spacing: 2) {
                 Image(systemName: icon)
                     .font(.system(size: 10))
-                Text("\(min(max(level, 0), 100))%")
+                Text(String(format: "%lld%%", min(max(level, 0), 100)))
                     .font(.system(size: 11).monospacedDigit())
             }
             .foregroundColor(color)
-            .accessibilityLabel("Battery at \(level)%\(charging ? ", charging" : "")")
+            .accessibilityLabel(charging
+                ? String(format: String(localized: "Battery at %lld%%, charging"), level)
+                : String(format: String(localized: "Battery at %lld%%"), level))
         }
     }
 }

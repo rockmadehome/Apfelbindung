@@ -24,8 +24,8 @@ struct CommandsView: View {
                     if plugin == nil {
                         BannerView(
                             icon: "exclamationmark.triangle.fill",
-                            title: "Run Commands plugin disabled",
-                            message: "Commands can still be managed here, but they are not announced to \(device.name) until the Run Commands plugin is enabled in Settings > Plugins.",
+                            title: String(localized: "Run Commands plugin disabled"),
+                            message: String(format: String(localized: "Commands can still be managed here, but they are not announced to %@ until the Run Commands plugin is enabled in Settings > Plugins."), device.name),
                             tint: AppTheme.amber
                         )
                     }
@@ -35,8 +35,8 @@ struct CommandsView: View {
                     }
                     BannerView(
                         icon: "info.circle",
-                        title: "Confirmation and safety",
-                        message: "Commands marked with confirmation never run until you explicitly allow them on the Mac. A command sent from the phone runs the executable directly with its arguments, without shell interpolation; unknown commands are rejected.",
+                        title: String(localized: "Confirmation and safety"),
+                        message: String(localized: "Commands marked with confirmation never run until you explicitly allow them on the Mac. A command sent from the phone runs the executable directly with its arguments, without shell interpolation; unknown commands are rejected."),
                         tint: AppTheme.green
                     )
                     if let statusMessage {
@@ -57,7 +57,7 @@ struct CommandsView: View {
         .sheet(item: $editorRequest) { request in
             CommandEditorView(existing: request.existing) { saved in
                 commands = RunCommandStore.shared.all
-                statusMessage = request.existing == nil ? "Added command “\(saved.name)”." : "Updated command “\(saved.name)”."
+                statusMessage = request.existing == nil ? String(format: String(localized: "Added command “%@”."), saved.name) : String(format: String(localized: "Updated command “%@”."), saved.name)
                 isStatusError = false
             }
         }
@@ -73,7 +73,7 @@ struct CommandsView: View {
             }
             Button("Cancel", role: .cancel) { pendingDeletion = nil }
         } message: {
-            Text("“\(pendingDeletion?.name ?? "")” will no longer be announced to paired devices.")
+            Text(String(format: String(localized: "“%@” will no longer be announced to paired devices."), pendingDeletion?.name ?? ""))
         }
     }
 
@@ -82,7 +82,7 @@ struct CommandsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Remote commands")
                     .font(.system(size: 19, weight: .bold))
-                Text("Commands are announced to \(device.name) and executed with Process without shell interpolation.")
+                Text(String(format: String(localized: "Commands are announced to %@ and executed with Process without shell interpolation."), device.name))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -106,7 +106,7 @@ struct CommandsView: View {
                     Text("Configured commands")
                         .font(.system(size: 12, weight: .semibold))
                     if !commands.isEmpty {
-                        StatusBadge(text: "\(commands.count)", color: AppTheme.green)
+                        StatusBadge(text: String(commands.count), color: AppTheme.green)
                     }
                     Spacer()
                 }
@@ -117,8 +117,8 @@ struct CommandsView: View {
                 if commands.isEmpty {
                     EmptyStatePane(
                         icon: "terminal",
-                        title: "No commands yet",
-                        message: "Create a command with its executable path, arguments, and whether Mac confirmation is required."
+                        title: String(localized: "No commands yet"),
+                        message: String(localized: "Create a command with its executable path, arguments, and whether Mac confirmation is required.")
                     )
                     .frame(minHeight: 180)
                 } else {
@@ -146,7 +146,7 @@ struct CommandsView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Last command output")
                         .font(.system(size: 13, weight: .semibold))
-                    Text("Enable Run Commands for \(device.name) to announce the list, receive run requests, and show exit codes, stdout and stderr.")
+                    Text(String(format: String(localized: "Enable Run Commands for %@ to announce the list, receive run requests, and show exit codes, stdout and stderr."), device.name))
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -158,10 +158,10 @@ struct CommandsView: View {
     private func deleteCommand(_ command: RunCommand) {
         if RunCommandStore.shared.remove(id: command.id) {
             commands = RunCommandStore.shared.all
-            statusMessage = "Deleted command “\(command.name)”."
+            statusMessage = String(format: String(localized: "Deleted command “%@”."), command.name)
             isStatusError = false
         } else {
-            statusMessage = "Could not delete command “\(command.name)”."
+            statusMessage = String(format: String(localized: "Could not delete command “%@”."), command.name)
             isStatusError = true
         }
     }
@@ -213,7 +213,7 @@ private struct CommandListRow: View {
             Spacer(minLength: 4)
             VStack(alignment: .trailing, spacing: 5) {
                 StatusBadge(
-                    text: command.requiresConfirmation ? "Confirm" : "Safe",
+                    text: command.requiresConfirmation ? String(localized: "Confirm") : String(localized: "Safe"),
                     color: command.requiresConfirmation ? AppTheme.amber : .green
                 )
                 HStack(spacing: 2) {
@@ -222,14 +222,14 @@ private struct CommandListRow: View {
                             .font(.system(size: 10))
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Edit \(command.name)")
+                    .accessibilityLabel(String(format: String(localized: "Edit %@"), command.name))
                     Button(action: onDelete) {
                         Image(systemName: "trash")
                             .font(.system(size: 10))
                             .foregroundStyle(AppTheme.danger)
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("Delete \(command.name)")
+                    .accessibilityLabel(String(format: String(localized: "Delete %@"), command.name))
                 }
             }
         }
@@ -256,7 +256,9 @@ private struct RunCommandOutputCard: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Last command output")
                             .font(.system(size: 13, weight: .semibold))
-                        Text(result == nil ? "No command has run for \(device.name) yet" : "\(commandName) · \(device.name)")
+                        Text(result == nil
+                             ? String(format: String(localized: "No command has run for %@ yet"), device.name)
+                             : String(format: String(localized: "%@ · %@"), commandName, device.name))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -272,22 +274,22 @@ private struct RunCommandOutputCard: View {
                     } else if let result {
                         exitBadge(result)
                     } else {
-                        StatusBadge(text: "No output", color: .secondary)
+                        StatusBadge(text: String(localized: "No output"), color: .secondary)
                     }
                 }
 
                 if let pending = plugin.pendingConfirmation {
                     BannerView(
                         icon: "exclamationmark.shield.fill",
-                        title: "Awaiting confirmation: “\(pending.commandName)”",
-                        message: "A confirmation dialog is open for this command. It will not execute until you explicitly allow it.",
+                        title: String(format: String(localized: "Awaiting confirmation: “%@”"), pending.commandName),
+                        message: String(localized: "A confirmation dialog is open for this command. It will not execute until you explicitly allow it."),
                         tint: AppTheme.amber
                     )
                 }
 
                 if let result {
                     if result.outputText.isEmpty {
-                        Text(result.succeeded ? "(no output)" : "Command failed with exit code \(result.exitCode).")
+                        Text(result.succeeded ? String(localized: "(no output)") : String(format: String(localized: "Command failed with exit code %d."), Int(result.exitCode)))
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .padding(10)
@@ -312,7 +314,7 @@ private struct RunCommandOutputCard: View {
                             Text("Error output")
                                 .font(.system(size: 11, weight: .semibold))
                             Spacer()
-                            StatusBadge(text: "stderr", color: AppTheme.danger)
+                            StatusBadge(text: String(localized: "stderr"), color: AppTheme.danger)
                         }
                         Text(result.stderr)
                             .font(.system(size: 10, design: .monospaced))
@@ -323,12 +325,12 @@ private struct RunCommandOutputCard: View {
                     }
 
                     if result.truncated {
-                        Text("Output was truncated to \(RunCommandLimits.maxOutputBytesPerStream / 1024) KB per stream.")
+                        Text(String(format: String(localized: "Output was truncated to %lld KB per stream."), RunCommandLimits.maxOutputBytesPerStream / 1024))
                             .font(.system(size: 9.5))
                             .foregroundStyle(AppTheme.amber)
                     }
                     if result.timedOut {
-                        Text("Command timed out after \(result.timeoutSeconds)s and was terminated.")
+                        Text(String(format: String(localized: "Command timed out after %llds and was terminated."), result.timeoutSeconds))
                             .font(.system(size: 9.5))
                             .foregroundStyle(AppTheme.danger)
                     }
@@ -351,13 +353,13 @@ private struct RunCommandOutputCard: View {
     private func exitBadge(_ result: RunCommandOutcome) -> some View {
         Group {
             if result.cancelled {
-                StatusBadge(text: "Cancelled", color: AppTheme.amber)
+                StatusBadge(text: String(localized: "Cancelled"), color: AppTheme.amber)
             } else if result.timedOut {
-                StatusBadge(text: "Timed out · exit \(result.exitCode)", color: AppTheme.danger)
+                StatusBadge(text: String(format: String(localized: "Timed out · exit %d"), Int(result.exitCode)), color: AppTheme.danger)
             } else if result.succeeded {
-                StatusBadge(text: "exit \(result.exitCode)", color: .green)
+                StatusBadge(text: String(format: String(localized: "exit %d"), Int(result.exitCode)), color: .green)
             } else {
-                StatusBadge(text: "exit \(result.exitCode)", color: AppTheme.danger)
+                StatusBadge(text: String(format: String(localized: "exit %d"), Int(result.exitCode)), color: AppTheme.danger)
             }
         }
     }
@@ -380,9 +382,9 @@ struct RunCommandConfirmationSheet: View {
                     .font(.system(size: 20))
                     .foregroundStyle(AppTheme.amber)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Execute “\(pending.commandName)”?")
+                    Text(String(format: String(localized: "Execute “%@”?"), pending.commandName))
                         .font(.system(size: 15, weight: .semibold))
-                    Text("Requested by \(deviceName) \(pending.requestedAt, style: .relative)")
+                    Text(String(format: String(localized: "Requested by %@ %@"), deviceName, localizedRelativeDate(pending.requestedAt)))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -406,8 +408,8 @@ struct RunCommandConfirmationSheet: View {
             } else {
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
-                    title: "Command no longer configured",
-                    message: "Allowing will not execute anything; the request will be reported as not configured.",
+                    title: String(localized: "Command no longer configured"),
+                    message: String(localized: "Allowing will not execute anything; the request will be reported as not configured."),
                     tint: AppTheme.amber
                 )
             }
@@ -564,7 +566,7 @@ private struct CommandEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(existing == nil ? "New command" : "Edit command")
+            Text(existing == nil ? String(localized: "New command") : String(localized: "Edit command"))
                 .font(.system(size: 16, weight: .bold))
 
             VStack(alignment: .leading, spacing: 4) {
@@ -642,7 +644,7 @@ private struct CommandEditorView: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(existing == nil ? "Add Command" : "Save Changes") { save() }
+                Button(existing == nil ? String(localized: "Add Command") : String(localized: "Save Changes")) { save() }
                     .buttonStyle(.borderedProminent)
                     .tint(AppTheme.green)
                     .keyboardShortcut(.defaultAction)
@@ -680,28 +682,28 @@ private struct CommandEditorView: View {
         switch error {
         case .validation(let validation):
             switch validation {
-            case .emptyId: return "Command id is empty."
-            case .invalidId: return "Command id contains invalid characters."
-            case .emptyName: return "Name is required."
-            case .nameTooLong(let limit): return "Name is too long (maximum \(limit) bytes)."
-            case .nullByteInName: return "Name cannot contain a null byte."
-            case .emptyExecutable: return "Executable path is required."
-            case .nullByteInExecutable: return "Executable path cannot contain a null byte."
-            case .executableTooLong(let limit): return "Executable path is too long (maximum \(limit) bytes)."
-            case .invalidExecutablePath: return "Executable must be an absolute path (for example /usr/bin/osascript) or start with ~/."
-            case .tooManyArguments(let limit): return "Too many arguments (maximum \(limit))."
-            case .nullByteInArgument(let index): return "Argument \(index + 1) cannot contain a null byte."
-            case .argumentTooLong(let index, let limit): return "Argument \(index + 1) is too long (maximum \(limit) bytes)."
-            case .argumentsTooLarge(let limit): return "Arguments are too large in total (maximum \(limit) bytes)."
+            case .emptyId: return String(localized: "Command id is empty.")
+            case .invalidId: return String(localized: "Command id contains invalid characters.")
+            case .emptyName: return String(localized: "Name is required.")
+            case .nameTooLong(let limit): return String(format: String(localized: "Name is too long (maximum %lld bytes)."), limit)
+            case .nullByteInName: return String(localized: "Name cannot contain a null byte.")
+            case .emptyExecutable: return String(localized: "Executable path is required.")
+            case .nullByteInExecutable: return String(localized: "Executable path cannot contain a null byte.")
+            case .executableTooLong(let limit): return String(format: String(localized: "Executable path is too long (maximum %lld bytes)."), limit)
+            case .invalidExecutablePath: return String(localized: "Executable must be an absolute path (for example /usr/bin/osascript) or start with ~/.")
+            case .tooManyArguments(let limit): return String(format: String(localized: "Too many arguments (maximum %lld)."), limit)
+            case .nullByteInArgument(let index): return String(format: String(localized: "Argument %lld cannot contain a null byte."), index + 1)
+            case .argumentTooLong(let index, let limit): return String(format: String(localized: "Argument %lld is too long (maximum %lld bytes)."), index + 1, limit)
+            case .argumentsTooLarge(let limit): return String(format: String(localized: "Arguments are too large in total (maximum %lld bytes)."), limit)
             }
         case .duplicateId:
-            return "A command with this id already exists."
+            return String(localized: "A command with this id already exists.")
         case .notFound:
-            return "This command no longer exists in the list."
+            return String(localized: "This command no longer exists in the list.")
         case .tooManyCommands(let limit):
-            return "Too many commands (maximum \(limit))."
+            return String(format: String(localized: "Too many commands (maximum %lld)."), limit)
         case .persistenceFailed(let message):
-            return "Could not save commands: \(message)"
+            return String(format: String(localized: "Could not save commands: %@"), message)
         }
     }
 }

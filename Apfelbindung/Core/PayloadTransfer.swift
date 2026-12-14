@@ -126,7 +126,7 @@ struct PayloadTransferRecord: Identifiable, Equatable, Codable {
     mutating func markFailed(_ message: String, at now: Date = Date()) -> Bool {
         guard state == .queued || state == .active else { return false }
         state = .failed
-        errorMessage = message.isEmpty ? "Transfer failed" : message
+        errorMessage = message.isEmpty ? String(localized: "Transfer failed") : message
         updatedAt = now
         return true
     }
@@ -169,11 +169,11 @@ enum PayloadSizeValidation: Equatable {
     var errorMessage: String? {
         switch self {
         case .valid: return nil
-        case .missing: return "Missing payload size"
-        case .nonPositive: return "Invalid payload size"
+        case .missing: return String(localized: "Missing payload size")
+        case .nonPositive: return String(localized: "Invalid payload size")
         case .tooLarge(let limit):
             let gib = Double(limit) / 1_073_741_824
-            return gib >= 1 ? String(format: "File too large (max %.0f GB)", gib) : "File too large"
+            return gib >= 1 ? String(format: String(localized: "File too large (max %.0f GB)"), gib) : String(localized: "File too large")
         }
     }
 }
@@ -416,24 +416,24 @@ enum PayloadTransferError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .notPaired: return "Device is not paired"
-        case .missingPinnedCertificate: return "Missing pinned certificate for device"
-        case .noConnection: return "No connection to device"
-        case .invalidPort: return "Invalid transfer port"
-        case .invalidSize: return "Invalid payload size"
+        case .notPaired: return String(localized: "Device is not paired")
+        case .missingPinnedCertificate: return String(localized: "Missing pinned certificate for device")
+        case .noConnection: return String(localized: "No connection to device")
+        case .invalidPort: return String(localized: "Invalid transfer port")
+        case .invalidSize: return String(localized: "Invalid payload size")
         case .tooLarge(let limit): return PayloadSizeValidation.tooLarge(limit: limit).errorMessage
-        case .invalidFilename: return "Invalid filename"
-        case .invalidPeerAddress: return "Invalid peer address"
-        case .sourceNotFound: return "File not found or unreadable"
-        case .destinationNotWritable: return "Destination folder is not writable"
-        case .listenerFailed: return "Failed to open transfer port"
-        case .peerNeverConnected: return "Phone did not connect. Check firewall settings."
-        case .tlsHandshakeFailed: return "TLS handshake failed"
-        case .certificateMismatch: return "Peer certificate verification failed"
-        case .streamFailed: return "Transfer interrupted"
+        case .invalidFilename: return String(localized: "Invalid filename")
+        case .invalidPeerAddress: return String(localized: "Invalid peer address")
+        case .sourceNotFound: return String(localized: "File not found or unreadable")
+        case .destinationNotWritable: return String(localized: "Destination folder is not writable")
+        case .listenerFailed: return String(localized: "Failed to open transfer port")
+        case .peerNeverConnected: return String(localized: "Phone did not connect. Check firewall settings.")
+        case .tlsHandshakeFailed: return String(localized: "TLS handshake failed")
+        case .certificateMismatch: return String(localized: "Peer certificate verification failed")
+        case .streamFailed: return String(localized: "Transfer interrupted")
         case .incomplete(let expected, let received):
-            return "Transfer incomplete (\(received)/\(expected) bytes)"
-        case .fileFinalizeFailed: return "Failed to save received file"
+            return String(format: String(localized: "Transfer incomplete (%lld/%lld bytes)"), received, expected)
+        case .fileFinalizeFailed: return String(localized: "Failed to save received file")
         }
     }
 }

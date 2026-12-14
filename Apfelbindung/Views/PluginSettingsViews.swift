@@ -57,10 +57,10 @@ struct PluginListView: View {
                         Text(manifest.displayName)
                             .font(.system(size: 12, weight: .medium))
                         if manifest.id == "sendnotifications" {
-                            StatusBadge(text: "Experimental", color: AppTheme.amber)
+                            StatusBadge(text: String(localized: "Experimental"), color: AppTheme.amber)
                         }
                         if !manifest.defaultEnabled && manifest.id != "sendnotifications" {
-                            StatusBadge(text: "Default off", color: .secondary)
+                            StatusBadge(text: String(localized: "Default off"), color: .secondary)
                         }
                     }
                     Text(manifest.description)
@@ -82,7 +82,7 @@ struct PluginListView: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
-                .accessibilityLabel(Text("\(manifest.displayName) for \(device.name)"))
+                .accessibilityLabel(Text(String(format: String(localized: "%@ for %@"), manifest.displayName, device.name)))
             }
             .padding(.vertical, 4)
 
@@ -148,8 +148,8 @@ struct SFTPPanelView: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    StatusBadge(text: "Disabled", color: .secondary)
-                    Text("SFTP plugin is disabled for \(device.name).")
+                    StatusBadge(text: String(localized: "Disabled"), color: .secondary)
+                    Text(String(format: String(localized: "SFTP plugin is disabled for %@."), device.name))
                         .font(.system(size: 11))
                 }
                 if !compact {
@@ -174,11 +174,11 @@ private struct SFTPPluginPanel: View {
         case .unavailable(let reason):
             return reason
         case .ready:
-            return plugin.hasSession ? "Session details received; ready to mount." : "Ready. Request browsing from the device."
+            return plugin.hasSession ? String(localized: "Session details received; ready to mount.") : String(localized: "Ready. Request browsing from the device.")
         case .mounting:
-            return "Mounting SFTP session…"
+            return String(localized: "Mounting SFTP session…")
         case .mounted(let path):
-            return "Mounted at \(path)"
+            return String(format: String(localized: "Mounted at %@"), path)
         case .failed(let reason):
             return reason
         }
@@ -195,11 +195,11 @@ private struct SFTPPluginPanel: View {
 
     private var stateBadge: String {
         switch plugin.state {
-        case .unavailable: return "Unavailable"
-        case .ready: return plugin.hasSession ? "Session ready" : "Ready"
-        case .mounting: return "Mounting"
-        case .mounted: return "Mounted"
-        case .failed: return "Failed"
+        case .unavailable: return String(localized: "Unavailable")
+        case .ready: return plugin.hasSession ? String(localized: "Session ready") : String(localized: "Ready")
+        case .mounting: return String(localized: "Mounting")
+        case .mounted: return String(localized: "Mounted")
+        case .failed: return String(localized: "Failed")
         }
     }
 
@@ -218,7 +218,7 @@ private struct SFTPPluginPanel: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("SFTP browsing")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(compact ? "Request/mount state" : "Mount the phone's SFTP session with optional sshfs/macFUSE")
+                    Text(compact ? String(localized: "Request/mount state") : String(localized: "Mount the phone's SFTP session with optional sshfs/macFUSE"))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                 }
@@ -234,8 +234,8 @@ private struct SFTPPluginPanel: View {
             if plugin.sshfsPath == nil {
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
-                    title: "sshfs / macFUSE not found",
-                    message: "SFTP mounts require macFUSE and sshfs. \(SFTPMessages.sshfsMissing)",
+                    title: String(localized: "sshfs / macFUSE not found"),
+                    message: String(format: String(localized: "SFTP mounts require macFUSE and sshfs. %@"), SFTPMessages.sshfsMissing),
                     tint: AppTheme.amber
                 )
             }
@@ -257,13 +257,13 @@ private struct SFTPPluginPanel: View {
                     .foregroundStyle(AppTheme.danger)
             }
             if let summary = plugin.sessionSummary, !compact {
-                Text("Session: \(summary)")
+                Text(String(format: String(localized: "Session: %@"), summary))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
             if !connected {
-                Text("Connect \(device.name) to request or mount SFTP browsing.")
+                Text(String(format: String(localized: "Connect %@ to request or mount SFTP browsing."), device.name))
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
             }
@@ -271,7 +271,7 @@ private struct SFTPPluginPanel: View {
             HStack(spacing: 8) {
                 Button("Re-check sshfs") {
                     plugin.refreshState()
-                    localMessage = plugin.sshfsPath != nil ? "sshfs is available." : nil
+                    localMessage = plugin.sshfsPath != nil ? String(localized: "sshfs is available.") : nil
                     localError = nil
                 }
                 .controlSize(.small)
@@ -280,14 +280,14 @@ private struct SFTPPluginPanel: View {
                     localMessage = nil
                     localError = nil
                     if !connected {
-                        localError = "Connect \(device.name) before requesting SFTP browsing."
+                        localError = String(format: String(localized: "Connect %@ before requesting SFTP browsing."), device.name)
                         return
                     }
                     plugin.requestBrowsing()
                     if plugin.sshfsPath == nil {
                         localError = SFTPMessages.sshfsMissing
                     } else {
-                        localMessage = "Browsing request sent to \(device.name)."
+                        localMessage = String(format: String(localized: "Browsing request sent to %@."), device.name)
                     }
                 }
                 .controlSize(.small)
@@ -297,7 +297,7 @@ private struct SFTPPluginPanel: View {
                     localMessage = nil
                     localError = nil
                     guard connected else {
-                        localError = "Connect \(device.name) before mounting."
+                        localError = String(format: String(localized: "Connect %@ before mounting."), device.name)
                         return
                     }
                     plugin.mountSession()
@@ -319,7 +319,7 @@ private struct SFTPPluginPanel: View {
                         if FileManager.default.fileExists(atPath: path) {
                             NSWorkspace.shared.open(url)
                         } else {
-                            localError = "Mount folder is not accessible yet."
+                            localError = String(localized: "Mount folder is not accessible yet.")
                         }
                     }
                     .controlSize(.small)
@@ -370,9 +370,9 @@ struct SendNotificationsPanelView: View {
                         HStack(spacing: 6) {
                             Text("Send Mac notifications to phone")
                                 .font(.system(size: 13, weight: .semibold))
-                            StatusBadge(text: "Experimental", color: AppTheme.amber)
+                            StatusBadge(text: String(localized: "Experimental"), color: AppTheme.amber)
                         }
-                        Text("For \(device.name) · disabled by default")
+                        Text(String(format: String(localized: "For %@ · disabled by default"), device.name))
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
@@ -383,7 +383,7 @@ struct SendNotificationsPanelView: View {
                 }
 
                 if plugin == nil {
-                    Text("The Send Notifications plugin is disabled for \(device.name). Enable it in the plugin list above to send notifications.")
+                    Text(String(format: String(localized: "The Send Notifications plugin is disabled for %@. Enable it in the plugin list above to send notifications."), device.name))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -403,11 +403,11 @@ struct SendNotificationsPanelView: View {
                 ))
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .accessibilityLabel("Enable experimental Mac-to-phone notifications for \(device.name)")
+                .accessibilityLabel(String(format: String(localized: "Enable experimental Mac-to-phone notifications for %@"), device.name))
 
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
-                    title: "Experimental",
+                    title: String(localized: "Experimental"),
                     message: OutgoingNotificationCodec.supportedSourcesExplanation,
                     tint: AppTheme.amber
                 )
@@ -444,30 +444,30 @@ struct SendNotificationsPanelView: View {
     }
 
     private var testDisabledReason: String {
-        if plugin == nil { return "Plugin disabled for this device." }
-        if !config.sendNotificationsEnabled(for: device.id) { return "Turn on the experimental toggle first." }
+        if plugin == nil { return String(localized: "Plugin disabled for this device.") }
+        if !config.sendNotificationsEnabled(for: device.id) { return String(localized: "Turn on the experimental toggle first.") }
         if device.connectionState != .paired || device.kdeConn?.running != true {
-            return "Connect this device to send a test."
+            return String(localized: "Connect this device to send a test.")
         }
         return ""
     }
 
     private func sendTestNotification() {
         guard let plugin else {
-            outcomeMessage = "The Send Notifications plugin is disabled for this device."
+            outcomeMessage = String(localized: "The Send Notifications plugin is disabled for this device.")
             outcomeIsError = true
             return
         }
         let outcome = plugin.postTestNotification()
         switch outcome {
         case .sent:
-            outcomeMessage = "Test notification sent to \(device.name)."
+            outcomeMessage = String(format: String(localized: "Test notification sent to %@."), device.name)
             outcomeIsError = false
         case .suppressed(let reason):
             outcomeMessage = Self.message(for: reason)
             outcomeIsError = true
         case .failed(let reason):
-            outcomeMessage = "Could not send test notification: \(reason)"
+            outcomeMessage = String(format: String(localized: "Could not send test notification: %@"), reason)
             outcomeIsError = true
         }
     }
@@ -475,15 +475,15 @@ struct SendNotificationsPanelView: View {
     private static func message(for reason: SendNotificationsSuppressionReason) -> String {
         switch reason {
         case .unpaired:
-            return "Pair and connect this device before sending notifications."
+            return String(localized: "Pair and connect this device before sending notifications.")
         case .disabled:
             return OutgoingNotificationCodec.disabledExplanation
         case .incomingEcho:
-            return "Refusing to echo an incoming phone notification back to the phone."
+            return String(localized: "Refusing to echo an incoming phone notification back to the phone.")
         case .duplicate:
-            return "This notification was already sent."
+            return String(localized: "This notification was already sent.")
         case .invalid(let reason):
-            return "The test notification was invalid: \(OutgoingNotificationCodec.outcomeMessage(for: reason))"
+            return String(format: String(localized: "The test notification was invalid: %@"), OutgoingNotificationCodec.outcomeMessage(for: reason))
         }
     }
 }
@@ -494,11 +494,11 @@ private struct SendNotificationsPluginStatus: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
             StatusBadge(
-                text: plugin.isAvailable ? "Ready" : (plugin.isEnabled ? "Waiting" : "Off"),
+                text: plugin.isAvailable ? String(localized: "Ready") : (plugin.isEnabled ? String(localized: "Waiting") : String(localized: "Off")),
                 color: plugin.isAvailable ? .green : (plugin.isEnabled ? AppTheme.amber : .secondary)
             )
             if let lastSent = plugin.lastSentAt {
-                Text("Last sent \(lastSent, style: .relative)")
+                Text(String(format: String(localized: "Last sent %@"), localizedRelativeDate(lastSent)))
                     .font(.system(size: 9))
                     .foregroundStyle(.secondary)
             }
@@ -528,7 +528,7 @@ struct NotificationAppsSettings: View {
             return comparison == .orderedSame ? $0 < $1 : comparison == .orderedAscending
         }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Notification apps — \(device.name)").font(.headline)
+            Text(String(format: String(localized: "Notification apps — %@"), device.name)).font(.headline)
             Text("Choose which apps can show notifications on this Mac. Apps appear here once they send a notification.")
             Text("To stop an app before it sends anything, change the notification plugin settings in KDE Connect on Android. macOS does not let Apfelbindung forward notifications from other Mac apps.")
             if packages.isEmpty {

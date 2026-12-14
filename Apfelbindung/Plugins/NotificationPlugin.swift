@@ -93,7 +93,7 @@ class NotificationPlugin: PluginProtocol {
         let notificationId = isCancel && remoteId.hasPrefix(androidPrefix)
             ? String(remoteId.dropFirst(androidPrefix.count)) : remoteId
         let id = NotificationItem.ID(deviceId: device.id, remoteId: notificationId)
-        let appName = packet.body["appName"]?.value as? String ?? "Unknown"
+        let appName = packet.body["appName"]?.value as? String ?? String(localized: "Unknown")
         let parts = notificationId.split(separator: "|", omittingEmptySubsequences: false)
         let packageName = packet.body["packageName"]?.value as? String
             ?? (parts.count >= 2 && !parts[1].isEmpty ? String(parts[1]) : "app:\(appName)")
@@ -379,10 +379,10 @@ class NotificationPlugin: PluginProtocol {
     }
 
     static func registerNotificationCategories() {
-        let reply = UNTextInputNotificationAction(identifier: "REPLY_ACTION", title: "Reply", options: [])
-        let mute = UNNotificationAction(identifier: "MUTE_RINGER", title: "Mute Ringer", options: [])
-        let finder = UNNotificationAction(identifier: "SHOW_IN_FINDER", title: "Show in Finder", options: [.foreground])
-        let copy = UNNotificationAction(identifier: "COPY_OTP", title: "Copy Code", options: [])
+        let reply = UNTextInputNotificationAction(identifier: "REPLY_ACTION", title: String(localized: "Reply"), options: [])
+        let mute = UNNotificationAction(identifier: "MUTE_RINGER", title: String(localized: "Mute Ringer"), options: [])
+        let finder = UNNotificationAction(identifier: "SHOW_IN_FINDER", title: String(localized: "Show in Finder"), options: [.foreground])
+        let copy = UNNotificationAction(identifier: "COPY_OTP", title: String(localized: "Copy Code"), options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
             UNNotificationCategory(identifier: "NOTIFICATION_REPLY", actions: [reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: "CALL_ACTIONS", actions: [mute], intentIdentifiers: []),

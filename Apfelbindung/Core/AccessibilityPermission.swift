@@ -21,9 +21,9 @@ enum AccessibilityPermissionStatus: String, Equatable {
         case .granted:
             return ""
         case .notDetermined:
-            return "Accessibility permission is required. Open System Settings > Privacy & Security > Accessibility and enable Apfelbindung to allow remote input."
+            return String(localized: "Accessibility permission is required. Open System Settings > Privacy & Security > Accessibility and enable Apfelbindung to allow remote input.")
         case .denied:
-            return "Accessibility permission is denied. Enable Apfelbindung in System Settings > Privacy & Security > Accessibility, then try again."
+            return String(localized: "Accessibility permission is denied. Enable Apfelbindung in System Settings > Privacy & Security > Accessibility, then try again.")
         }
     }
 }

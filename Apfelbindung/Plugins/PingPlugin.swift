@@ -12,8 +12,8 @@ class PingPlugin: PluginProtocol {
     func handle(packet: NetworkPacket) {
         KLog.log("[Ping] Received from \(device.name)")
         let content = UNMutableNotificationContent()
-        content.title = "Ping"
-        content.body = "Ping from \(device.name)"
+        content.title = String(localized: "Ping")
+        content.body = String(format: String(localized: "Ping from %@"), device.name)
         content.sound = .default
         let request = UNNotificationRequest(identifier: "ping-\(UUID().uuidString)", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)

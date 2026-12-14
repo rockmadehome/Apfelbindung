@@ -251,7 +251,7 @@ final class MediaRemoteController {
     private var refreshHandler: ((MediaNowPlayingInfo?) -> Void)?
 
     init(
-        availability: MediaRemoteAvailability = .unavailable(reason: "MediaRemote framework is unavailable"),
+        availability: MediaRemoteAvailability = .unavailable(reason: String(localized: "MediaRemote framework is unavailable")),
         send: ((MediaRemoteCommand) -> Bool)? = nil,
         fetch: ((@escaping (MediaNowPlayingInfo?) -> Void) -> Void)? = nil
     ) {
@@ -365,13 +365,13 @@ extension MediaRemoteController {
         }
 
         if !openedFramework {
-            return .failure("MediaRemote framework not found")
+            return .failure(String(localized: "MediaRemote framework not found"))
         }
         if !missingSymbols.isEmpty {
             let unique = Array(Set(missingSymbols)).sorted().joined(separator: ", ")
-            return .failure("MediaRemote symbols unavailable: \(unique)")
+            return .failure(String(format: String(localized: "MediaRemote symbols unavailable: %@"), unique))
         }
-        return .failure("MediaRemote framework unavailable")
+        return .failure(String(localized: "MediaRemote framework unavailable"))
     }()
 
     static func live() -> MediaRemoteController {

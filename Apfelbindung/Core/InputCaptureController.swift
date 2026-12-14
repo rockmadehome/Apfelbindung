@@ -23,9 +23,9 @@ enum InputCapturePermission: Equatable {
         case .accessibilityRequired(let status):
             return status.actionMessage
         case .listenAccessRequired:
-            return "Input Monitoring permission is required. Enable Apfelbindung in System Settings > Privacy & Security > Input Monitoring, then try again."
+            return String(localized: "Input Monitoring permission is required. Enable Apfelbindung in System Settings > Privacy & Security > Input Monitoring, then try again.")
         case .denied:
-            return "Input capture permission is denied. Enable Apfelbindung in System Settings > Privacy & Security > Accessibility and Input Monitoring, then try again."
+            return String(localized: "Input capture permission is denied. Enable Apfelbindung in System Settings > Privacy & Security > Accessibility and Input Monitoring, then try again.")
         }
     }
 }
@@ -619,14 +619,14 @@ final class InputCaptureController: ObservableObject {
                 callback: inputCaptureTapCallback,
                 userInfo: Unmanaged.passUnretained(box).toOpaque()
             ) else {
-                box.failStart("Could not create input capture tap. Check Accessibility and Input Monitoring permissions.")
+                box.failStart(String(localized: "Could not create input capture tap. Check Accessibility and Input Monitoring permissions."))
                 return
             }
             let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
             guard let runLoop = CFRunLoopGetCurrent() else {
                 CGEvent.tapEnable(tap: tap, enable: false)
                 CFMachPortInvalidate(tap)
-                box.failStart("Could not get input capture run loop.")
+                box.failStart(String(localized: "Could not get input capture run loop."))
                 return
             }
             box.attach(machPort: tap, source: source, runLoop: runLoop)
@@ -652,7 +652,7 @@ final class InputCaptureController: ObservableObject {
 
         let ready = box.readySemaphore.wait(timeout: .now() + 2.0)
         if ready == .timedOut || box.failure != nil || !box.isActive {
-            let message = box.failure ?? (ready == .timedOut ? "Input capture timed out starting" : "Input capture could not start")
+            let message = box.failure ?? (ready == .timedOut ? String(localized: "Input capture timed out starting") : String(localized: "Input capture could not start"))
             box.deactivate()
             box.requestStop()
             _ = box.finishedSemaphore.wait(timeout: .now() + 1.0)
