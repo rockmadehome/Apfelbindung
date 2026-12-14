@@ -86,11 +86,13 @@ enum PluginManifests {
             iconName: "doc.on.clipboard.fill",
             incomingCapabilities: [
                 "kdeconnect.clipboard",
-                "kdeconnect.clipboard.connect"
+                "kdeconnect.clipboard.connect",
+                "kdeconnect.clipboard.file"
             ],
             outgoingCapabilities: [
                 "kdeconnect.clipboard",
-                "kdeconnect.clipboard.connect"
+                "kdeconnect.clipboard.connect",
+                "kdeconnect.clipboard.file"
             ],
             defaultEnabled: true
         ),
@@ -117,11 +119,15 @@ enum PluginManifests {
             displayName: "SMS Messages",
             description: "Read and send messages",
             iconName: "message.fill",
-            incomingCapabilities: ["kdeconnect.sms.messages"],
+            incomingCapabilities: [
+                "kdeconnect.sms.messages",
+                "kdeconnect.sms.attachment_file"
+            ],
             outgoingCapabilities: [
                 "kdeconnect.sms.request",
                 "kdeconnect.sms.request_conversations",
-                "kdeconnect.sms.request_conversation"
+                "kdeconnect.sms.request_conversation",
+                "kdeconnect.sms.request_attachment"
             ],
             // Preserve the pre-4.0 default: SMS is opt-in per device.
             defaultEnabled: false

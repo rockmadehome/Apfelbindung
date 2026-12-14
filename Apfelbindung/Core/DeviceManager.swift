@@ -913,6 +913,7 @@ class DeviceManager: ObservableObject {
         // up to 300s and the device looks permanently stuck.
         reconnectPolicies.removeAll()
         for device in devices.values {
+            TransferManager.shared.cancelTransfers(forDevice: device.id)
             stopAllPlugins(for: device, disconnecting: true)
             if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
                 if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
@@ -1024,6 +1025,7 @@ class DeviceManager: ObservableObject {
                 if let device = devices[id] {
                     if wasTLSEstablished || device.connectionState == .paired {
                         // Real connection drop — stop plugins and update device state.
+                        TransferManager.shared.cancelTransfers(forDevice: id)
                         stopAllPlugins(for: device, disconnecting: true)
                         if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
                             if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
@@ -1254,6 +1256,7 @@ class DeviceManager: ObservableObject {
         lastPairRequestTime.removeValue(forKey: deviceId)
         syncPendingPairRequests()
         self.updateDeviceState(device, to: .discovered)
+        TransferManager.shared.cancelTransfers(forDevice: deviceId)
         stopAllPlugins(for: device)
         device.plugins.removeAll()
         KLog.log("[Pairing] Unpaired from \(device.name)")
@@ -1376,6 +1379,7 @@ class DeviceManager: ObservableObject {
                 Config.shared.removePairedDevice(id: deviceId)
                 NotificationStore.shared.hideNotifications(for: deviceId)
                 self.updateDeviceState(device, to: .discovered)
+                TransferManager.shared.cancelTransfers(forDevice: deviceId)
                 stopAllPlugins(for: device)
                 device.plugins.removeAll()
                 pairingState.clearForUnpair(deviceId: deviceId)

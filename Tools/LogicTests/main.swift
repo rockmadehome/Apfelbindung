@@ -10,8 +10,11 @@ import Foundation
 //     Apfelbindung/Core/ReconnectPolicy.swift \
 //     Apfelbindung/Core/KeepAliveProfile.swift \
 //     Apfelbindung/Core/ConnectionPacket.swift \
+//     -D APFELBINDUNG_LOGIC_TESTS \
 //     Apfelbindung/Core/PluginManifest.swift \
 //     Apfelbindung/Core/PairingPolicy.swift \
+//     Apfelbindung/Core/PayloadTransfer.swift \
+//     Apfelbindung/Core/SMSStore.swift \
 //     Tools/LogicTests/main.swift
 //   /tmp/apfelbindung-logic-tests
 
@@ -365,9 +368,11 @@ private func testPluginManifests() {
         "kdeconnect.telephony",
         "kdeconnect.clipboard",
         "kdeconnect.clipboard.connect",
+        "kdeconnect.clipboard.file",
         "kdeconnect.findmyphone.request",
         "kdeconnect.share.request",
         "kdeconnect.sms.messages",
+        "kdeconnect.sms.attachment_file",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -379,11 +384,13 @@ private func testPluginManifests() {
         "kdeconnect.telephony.request_mute",
         "kdeconnect.clipboard",
         "kdeconnect.clipboard.connect",
+        "kdeconnect.clipboard.file",
         "kdeconnect.findmyphone.request",
         "kdeconnect.share.request",
         "kdeconnect.sms.request",
         "kdeconnect.sms.request_conversations",
         "kdeconnect.sms.request_conversation",
+        "kdeconnect.sms.request_attachment",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -416,6 +423,19 @@ private func testPluginManifests() {
             $0.incomingCapabilities.contains("kdeconnect.pair")
                 || $0.outgoingCapabilities.contains("kdeconnect.pair")
         }
+    )
+
+    let clipboardManifest = manifests.first { $0.id == "clipboard" }
+    check(
+        "T7 clipboard declares clipboard.file in both directions",
+        clipboardManifest?.incomingCapabilities.contains("kdeconnect.clipboard.file") == true
+            && clipboardManifest?.outgoingCapabilities.contains("kdeconnect.clipboard.file") == true
+    )
+    let smsManifest = manifests.first { $0.id == "sms" }
+    check(
+        "T7 sms declares attachment file and request capabilities",
+        smsManifest?.incomingCapabilities.contains("kdeconnect.sms.attachment_file") == true
+            && smsManifest?.outgoingCapabilities.contains("kdeconnect.sms.request_attachment") == true
     )
 
     let expectedDefaults: Set<String> = [
@@ -844,6 +864,912 @@ private func testConnectionSecurityPolicy() {
     )
 }
 
+// MARK: - T12: payload path, filename, port and size validation
+
+private func testPayloadValidation() {
+    print("\nT12 — payload validation, path sanitization, ports and size caps")
+    checkEqual("T12 ordinary filename is preserved", PayloadTransferValidation.sanitizeFilename("photo.jpg"), "photo.jpg")
+    checkEqual("T12 empty filename falls back to download", PayloadTransferValidation.sanitizeFilename(""), "download")
+    checkEqual("T12 single dot filename falls back to download", PayloadTransferValidation.sanitizeFilename("."), "download")
+    checkEqual("T12 double dot filename is neutralized", PayloadTransferValidation.sanitizeFilename(".."), "_")
+    checkEqual("T12 leading dot is stripped", PayloadTransferValidation.sanitizeFilename(".hidden.png"), "hidden.png")
+    checkEqual("T12 separators and colon are replaced", PayloadTransferValidation.sanitizeFilename("a/b\\c:d"), "a_b_c_d")
+    checkEqual("T12 null bytes are removed", PayloadTransferValidation.sanitizeFilename("a\0b.txt"), "ab.txt")
+
+    let traversal = PayloadTransferValidation.sanitizeFilename("../../etc/passwd")
+    check(
+        "T12 traversal filename has no separators or parent components",
+        !traversal.contains("/") && !traversal.contains("\\") && !traversal.contains("..")
+            && !traversal.hasPrefix(".") && !traversal.isEmpty,
+        traversal
+    )
+    check("T12 traversal filename keeps safe leaf text", traversal.contains("etc_passwd"), traversal)
+
+    let longName = String(repeating: "a", count: 400) + ".png"
+    let truncated = PayloadTransferValidation.sanitizeFilename(longName)
+    check("T12 long filename is capped at 250 UTF-8 bytes", truncated.utf8.count <= 250, "\(truncated.utf8.count)")
+    check("T12 long filename preserves extension", truncated.hasSuffix(".png"), truncated)
+    let multibyteLong = String(repeating: "é", count: 300) + ".txt"
+    let truncatedMultibyte = PayloadTransferValidation.sanitizeFilename(multibyteLong)
+    check("T12 multibyte filename stays within byte cap", truncatedMultibyte.utf8.count <= 250, "\(truncatedMultibyte.utf8.count)")
+    check("T12 multibyte filename preserves extension", truncatedMultibyte.hasSuffix(".txt"))
+
+    let component = PayloadTransferValidation.safePathComponent("../../evil", fallback: "device")
+    check(
+        "T12 safe path component removes traversal",
+        !component.contains("/") && !component.contains("\\") && !component.contains("..") && !component.hasPrefix("."),
+        component
+    )
+    checkEqual("T12 empty path component uses fallback", PayloadTransferValidation.safePathComponent("", fallback: "device"), "device")
+    check(
+        "T12 path component respects byte cap",
+        PayloadTransferValidation.safePathComponent(String(repeating: "x", count: 400)).utf8.count <= 120
+    )
+
+    let existing: Set<String> = ["a.txt", "a (1).txt"]
+    let unique = PayloadTransferValidation.uniqueFilename("a.txt") { existing.contains($0) }
+    checkEqual("T12 duplicate filename picks next suffix", unique, "a (2).txt")
+    let uniqueNoExt = PayloadTransferValidation.uniqueFilename("b") { $0 == "b" }
+    checkEqual("T12 duplicate extensionless filename picks next suffix", uniqueNoExt, "b (1)")
+    checkEqual("T12 unused filename is not changed", PayloadTransferValidation.uniqueFilename("fresh.txt") { _ in false }, "fresh.txt")
+
+    let destination = URL(fileURLWithPath: "/tmp/apfelbindung-downloads/final.bin")
+    let partialA = PayloadTransferValidation.partialURL(for: destination, token: UUID())
+    let partialB = PayloadTransferValidation.partialURL(for: destination, token: UUID())
+    check("T12 partial file stays in destination directory", partialA.deletingLastPathComponent().path == destination.deletingLastPathComponent().path)
+    check("T12 partial file is hidden and marked partial", partialA.lastPathComponent.hasPrefix(".") && partialA.lastPathComponent.hasSuffix(".partial"))
+    check("T12 retry partial names are unique per attempt", partialA.path != partialB.path)
+    check("T12 partial file never replaces destination name", partialA.path != destination.path)
+
+    let directory = URL(fileURLWithPath: "/tmp/apfelbindung-downloads", isDirectory: true)
+    let resolved = PayloadTransferValidation.resolveDestination(directory: directory, filename: "../../etc/passwd")
+    check("T12 destination stays inside directory", resolved != nil && PayloadTransferValidation.isPath(resolved!.path, containedIn: directory.path))
+    check("T12 sibling prefix is not treated as inside", !PayloadTransferValidation.isPath("/tmp/apfelbindung-downloads2/x", containedIn: directory.path))
+    check("T12 directory itself is not a contained file", !PayloadTransferValidation.isPath(directory.path, containedIn: directory.path))
+    check("T12 valid child path is inside", PayloadTransferValidation.isPath("/tmp/apfelbindung-downloads/file.txt", containedIn: directory.path))
+
+    checkEqual("T12 port parses Int", PayloadTransferValidation.parsePort(1739), 1739)
+    checkEqual("T12 port parses Int64", PayloadTransferValidation.parsePort(Int64(1740)), 1740)
+    checkEqual("T12 port parses Double", PayloadTransferValidation.parsePort(Double(1741)), 1741)
+    checkEqual("T12 port parses String", PayloadTransferValidation.parsePort(" 1742 "), 1742)
+    checkEqual("T12 port parses boundary 1", PayloadTransferValidation.parsePort(1), 1)
+    checkEqual("T12 port parses boundary 65535", PayloadTransferValidation.parsePort(65_535), 65_535)
+    check("T12 port zero is rejected", PayloadTransferValidation.parsePort(0) == nil)
+    check("T12 negative port is rejected", PayloadTransferValidation.parsePort(-1) == nil)
+    check("T12 port above 65535 is rejected", PayloadTransferValidation.parsePort(65_536) == nil)
+    check("T12 fractional port is rejected", PayloadTransferValidation.parsePort(1739.5) == nil)
+    check("T12 boolean port is rejected", PayloadTransferValidation.parsePort(true) == nil)
+    check("T12 non-numeric port is rejected", PayloadTransferValidation.parsePort("abc") == nil)
+    check("T12 missing port is rejected", PayloadTransferValidation.parsePort(nil) == nil)
+    check("T12 nil port is invalid", !PayloadTransferValidation.validatePort(nil))
+    check("T12 zero port is invalid", !PayloadTransferValidation.validatePort(0))
+    check("T12 port 1 is valid", PayloadTransferValidation.validatePort(1))
+
+    checkEqual("T12 missing payload size rejected", PayloadTransferValidation.validateSize(nil), .missing)
+    checkEqual("T12 zero payload size rejected", PayloadTransferValidation.validateSize(0), .nonPositive)
+    checkEqual("T12 negative payload size rejected", PayloadTransferValidation.validateSize(-5), .nonPositive)
+    checkEqual("T12 one-byte payload accepted", PayloadTransferValidation.validateSize(1), .valid)
+    checkEqual("T12 max payload size accepted", PayloadTransferValidation.validateSize(PayloadTransferLimits.maxFileSizeBytes), .valid)
+    checkEqual(
+        "T12 size above cap rejected",
+        PayloadTransferValidation.validateSize(PayloadTransferLimits.maxFileSizeBytes + 1),
+        .tooLarge(limit: PayloadTransferLimits.maxFileSizeBytes)
+    )
+    checkEqual(
+        "T12 custom size cap enforced",
+        PayloadTransferValidation.validateSize(101, maxBytes: 100),
+        .tooLarge(limit: 100)
+    )
+
+    check("T12 valid IPv4 accepted", PayloadTransferValidation.isValidIPv4("192.168.1.20"))
+    check("T12 invalid IPv4 rejected", !PayloadTransferValidation.isValidIPv4("999.1.1.1"))
+    check("T12 hostname rejected for IPv4 socket path", !PayloadTransferValidation.isValidIPv4("localhost"))
+}
+
+// MARK: - T13: transfer state machine, progress, cancel/retry and integrity
+
+private func testPayloadTransferStateAndIntegrity() {
+    print("\nT13 — transfer state transitions, progress, cancel/retry, size and checksum")
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var record = PayloadTransferRecord(
+        id: "t1",
+        deviceId: "dev-a",
+        direction: .receive,
+        purpose: .share,
+        filename: "file.bin",
+        expectedBytes: 100,
+        localURL: URL(fileURLWithPath: "/tmp/file.bin"),
+        createdAt: t0
+    )
+    checkEqual("T13 new record starts queued", record.state, .queued)
+    checkEqual("T13 queued progress is zero", record.progressPercent, 0)
+    checkEqual("T13 queued fraction is zero", record.progressFraction, 0)
+    check("T13 queued record can be cancelled", record.canCancel)
+    check("T13 queued record cannot be retried", !record.canRetry)
+    check("T13 progress update ignored while queued", !record.updateProgress(10))
+
+    check("T13 queued record becomes active", record.markActive(at: t0.addingTimeInterval(1)))
+    checkEqual("T13 active state", record.state, .active)
+    check("T13 active record can be cancelled", record.canCancel)
+    check("T13 active record cannot be retried", !record.canRetry)
+    check("T13 progress updates while active", record.updateProgress(50, at: t0.addingTimeInterval(2)))
+    checkEqual("T13 transferred bytes tracked", record.transferredBytes, 50)
+    checkEqual("T13 progress fraction is half", record.progressFraction, 0.5)
+    checkEqual("T13 progress percent is 50", record.progressPercent, 50)
+    check("T13 progress clamps bytes beyond expected", record.updateProgress(250))
+    checkEqual("T13 clamped transferred bytes", record.transferredBytes, 100)
+    checkEqual("T13 clamped percent is 100", record.progressPercent, 100)
+    checkEqual("T13 still active until marked complete", record.state, .active)
+
+    let abcHash = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    checkEqual("T13 SHA-256 of abc matches known vector", PayloadChecksum.sha256Hex(Data("abc".utf8)), abcHash)
+    checkEqual(
+        "T13 SHA-256 of empty data matches known vector",
+        PayloadChecksum.sha256Hex(Data()),
+        "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    )
+    check("T13 valid SHA-256 accepted", PayloadIntegrity.isValidSHA256(abcHash))
+    check("T13 short SHA-256 rejected", !PayloadIntegrity.isValidSHA256("abc"))
+    check("T13 non-hex SHA-256 rejected", !PayloadIntegrity.isValidSHA256(String(repeating: "z", count: 64)))
+
+    check("T13 invalid checksum does not complete transfer", !record.markCompleted(sha256: "bad"))
+    checkEqual("T13 record remains active after rejected completion", record.state, .active)
+
+    var incomplete = PayloadTransferRecord(
+        id: "t2",
+        deviceId: "dev-a",
+        direction: .send,
+        purpose: .share,
+        filename: "short.bin",
+        expectedBytes: 100,
+        createdAt: t0
+    )
+    _ = incomplete.markActive()
+    _ = incomplete.updateProgress(99)
+    check("T13 exact byte count required for completion", !incomplete.markCompleted(sha256: abcHash))
+    checkEqual("T13 short transfer stays active", incomplete.state, .active)
+    check("T13 short transfer can fail with message", incomplete.markFailed("incomplete"))
+    checkEqual("T13 failed state after incomplete", incomplete.state, .failed)
+    checkEqual("T13 failed error message preserved", incomplete.errorMessage, "incomplete")
+    check("T13 failed record can be retried", incomplete.canRetry)
+    check("T13 failed record can no longer be cancelled", !incomplete.markCancelled())
+    check("T13 failed record reset for retry", incomplete.markQueuedForRetry())
+    checkEqual("T13 retry state queued", incomplete.state, .queued)
+    checkEqual("T13 retry clears progress", incomplete.transferredBytes, 0)
+    checkEqual("T13 retry clears checksum", incomplete.sha256, nil)
+    checkEqual("T13 retry clears error", incomplete.errorMessage, nil)
+    checkEqual("T13 retry increments count", incomplete.retryCount, 1)
+
+    check("T13 exact-size transfer completes with checksum", record.markCompleted(sha256: abcHash))
+    checkEqual("T13 completed state", record.state, .completed)
+    checkEqual("T13 completed checksum stored", record.sha256, abcHash)
+    checkEqual("T13 completed percent is 100", record.progressPercent, 100)
+    check("T13 completed record cannot be cancelled", !record.canCancel)
+    check("T13 completed record cannot be retried", !record.canRetry)
+    check("T13 completed retry reset rejected", !record.markQueuedForRetry())
+    check("T13 completed progress updates rejected", !record.updateProgress(0))
+    check("T13 completed failure rejected", !record.markFailed("late"))
+
+    var cancelled = PayloadTransferRecord(
+        id: "t3",
+        deviceId: "dev-b",
+        direction: .receive,
+        purpose: .smsAttachment,
+        filename: "photo.jpg",
+        expectedBytes: 500,
+        localURL: URL(fileURLWithPath: "/tmp/photo.jpg"),
+        createdAt: t0
+    )
+    _ = cancelled.markActive()
+    _ = cancelled.updateProgress(200)
+    check("T13 active record can be cancelled", cancelled.markCancelled())
+    checkEqual("T13 cancelled state", cancelled.state, .cancelled)
+    checkEqual("T13 cancel clears error", cancelled.errorMessage, nil)
+    check("T13 cancelled record can be retried", cancelled.canRetry)
+    check("T13 cancelled retry reset succeeds", cancelled.markQueuedForRetry())
+    checkEqual("T13 retry after cancel queues", cancelled.state, .queued)
+    checkEqual("T13 retry after cancel resets bytes", cancelled.transferredBytes, 0)
+    checkEqual("T13 retry after cancel increments count", cancelled.retryCount, 1)
+    checkEqual("T13 retry reuses same destination without duplicate name", cancelled.localURL?.path, "/tmp/photo.jpg")
+    checkEqual("T13 retry keeps expected byte count", cancelled.expectedBytes, 500)
+    check("T13 queued retry becomes active", cancelled.markActive())
+    checkEqual("T13 reactivated state", cancelled.state, .active)
+
+    let cleanupDir = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apfelbindung-cleanup-\(UUID().uuidString)", isDirectory: true)
+    let destinationFile = cleanupDir.appendingPathComponent("keep.bin")
+    let partialFile = cleanupDir.appendingPathComponent(".keep.bin.partial")
+    defer { try? FileManager.default.removeItem(at: cleanupDir) }
+    do {
+        try FileManager.default.createDirectory(at: cleanupDir, withIntermediateDirectories: true)
+        try Data("partial".utf8).write(to: partialFile)
+        try Data("complete".utf8).write(to: destinationFile)
+        check("T13 cancel cleanup removes partial file", PayloadTransferCleanup.removePartial(at: partialFile))
+        check("T13 cancel cleanup leaves destination untouched", FileManager.default.fileExists(atPath: destinationFile.path))
+        check(
+            "T13 destination content intact after partial cleanup",
+            PayloadChecksum.sha256Hex(fileURL: destinationFile) == PayloadChecksum.sha256Hex(Data("complete".utf8))
+        )
+        check("T13 cleanup of missing partial succeeds", PayloadTransferCleanup.removePartial(at: partialFile))
+    } catch {
+        check("T13 cleanup fixture prepared", false, "\(error)")
+    }
+
+    var queuedFailure = PayloadTransferRecord(
+        id: "t4",
+        deviceId: "dev-c",
+        direction: .send,
+        purpose: .clipboardFile,
+        filename: "doc.pdf",
+        expectedBytes: 10,
+        createdAt: t0
+    )
+    check("T13 queued validation failure permitted", queuedFailure.markFailed("File too large"))
+    checkEqual("T13 failed before start state", queuedFailure.state, .failed)
+    checkEqual("T13 failed before start error", queuedFailure.errorMessage, "File too large")
+    check("T13 failed-before-start retry allowed", queuedFailure.markQueuedForRetry())
+
+    checkEqual(
+        "T13 integrity accepts exact size and hash",
+        PayloadIntegrity.evaluate(expectedBytes: 100, receivedBytes: 100, computedSHA256: abcHash),
+        .complete(sha256: abcHash)
+    )
+    checkEqual(
+        "T13 integrity rejects short read",
+        PayloadIntegrity.evaluate(expectedBytes: 100, receivedBytes: 99, computedSHA256: abcHash),
+        .sizeMismatch(expected: 100, received: 99)
+    )
+    checkEqual(
+        "T13 integrity rejects long read",
+        PayloadIntegrity.evaluate(expectedBytes: 100, receivedBytes: 101, computedSHA256: abcHash),
+        .sizeMismatch(expected: 100, received: 101)
+    )
+    checkEqual(
+        "T13 integrity rejects missing hash",
+        PayloadIntegrity.evaluate(expectedBytes: 100, receivedBytes: 100, computedSHA256: nil),
+        .invalidChecksum
+    )
+    checkEqual(
+        "T13 integrity rejects malformed hash",
+        PayloadIntegrity.evaluate(expectedBytes: 100, receivedBytes: 100, computedSHA256: "nope"),
+        .invalidChecksum
+    )
+    checkEqual(
+        "T13 integrity rejects non-positive expected size",
+        PayloadIntegrity.evaluate(expectedBytes: 0, receivedBytes: 0, computedSHA256: abcHash),
+        .sizeMismatch(expected: 0, received: 0)
+    )
+
+    let tempURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("apfelbindung-logic-tests-\(UUID().uuidString).bin")
+    defer { try? FileManager.default.removeItem(at: tempURL) }
+    do {
+        try Data("abc".utf8).write(to: tempURL)
+        checkEqual("T13 streaming file checksum matches", PayloadChecksum.sha256Hex(fileURL: tempURL), abcHash)
+        check("T13 missing file checksum returns nil", PayloadChecksum.sha256Hex(fileURL: tempURL.appendingPathExtension("missing")) == nil)
+    } catch {
+        check("T13 file checksum fixture written", false, "\(error)")
+    }
+}
+
+// MARK: - T14: SMS attachment parsing and state transitions
+
+private func testSMSAttachments() {
+    print("\nT14 — SMS attachment parsing and state transitions")
+    let rawSnake: [[String: Any]] = [[
+        "part_id": 7,
+        "mime_type": "image/jpeg",
+        "encoded_thumbnail": "AAAA",
+        "unique_identifier": "photo.jpg"
+    ]]
+    let snakeParsed = SMSAttachment.parseList(rawSnake, messageId: 42)
+    checkEqual("T14 snake_case attachment parsed", snakeParsed.count, 1)
+    if let attachment = snakeParsed.first {
+        checkEqual("T14 snake_case id uses unique_identifier", attachment.id, "photo.jpg")
+        checkEqual("T14 snake_case part id parsed", attachment.partId, 7)
+        checkEqual("T14 snake_case mime type parsed", attachment.mimeType, "image/jpeg")
+        checkEqual("T14 parsed attachment starts remote", attachment.state, .remote)
+        checkEqual("T14 parsed attachment progress is zero", attachment.progress, 0)
+        checkEqual("T14 parsed attachment has no local path", attachment.localPath, nil)
+        check("T14 remote attachment can be retried/downloaded", attachment.canRetry)
+    }
+
+    let rawCamel: [[String: Any]] = [[
+        "partId": "8",
+        "mimeType": "video/mp4",
+        "uniqueIdentifier": "clip.mp4",
+        "fileName": "Holiday Clip.mp4",
+        "size": "12345"
+    ]]
+    let camelParsed = SMSAttachment.parseList(rawCamel, messageId: 42)
+    checkEqual("T14 camelCase attachment parsed", camelParsed.count, 1)
+    if let attachment = camelParsed.first {
+        checkEqual("T14 camelCase unique id parsed", attachment.id, "clip.mp4")
+        checkEqual("T14 camelCase part id parses string", attachment.partId, 8)
+        checkEqual("T14 camelCase mime parsed", attachment.mimeType, "video/mp4")
+        checkEqual("T14 camelCase filename parsed", attachment.name, "Holiday Clip.mp4")
+        checkEqual("T14 camelCase size parsed", attachment.sizeBytes, 12_345)
+    }
+
+    let mixed = SMSAttachment.parseList([
+        ["partID": Int64(9), "mime_type": "application/pdf", "name": "doc.pdf"],
+        123,
+        "bad",
+        ["nothing": 1]
+    ] as [Any], messageId: 5)
+    checkEqual("T14 malformed attachment entries are skipped", mixed.count, 1)
+    checkEqual("T14 attachment without unique id falls back to part id", mixed.first?.id, "9")
+    checkEqual("T14 mixed spelling name parsed", mixed.first?.name, "doc.pdf")
+
+    let singular = SMSAttachment.parseList(
+        ["unique_identifier": "single.bin", "mime_type": "application/octet-stream"],
+        messageId: 5
+    )
+    checkEqual("T14 singular attachment object tolerated", singular.count, 1)
+    checkEqual("T14 singular attachment id parsed", singular.first?.id, "single.bin")
+
+    checkEqual("T14 nil attachment list yields none", SMSAttachment.parseList(nil, messageId: 1).count, 0)
+    checkEqual("T14 string attachment list yields none", SMSAttachment.parseList("bad", messageId: 1).count, 0)
+    checkEqual("T14 empty attachment dict is skipped", SMSAttachment.parseList([["unknown": "x"]], messageId: 1).count, 0)
+
+    var attachment = SMSAttachment(
+        id: "a1",
+        partId: 1,
+        uniqueIdentifier: "f.bin",
+        mimeType: "application/octet-stream",
+        name: "f.bin",
+        sizeBytes: 1000
+    )
+    check("T14 begin download transitions remote to downloading", attachment.beginDownload(transferId: "tr1"))
+    checkEqual("T14 downloading state", attachment.state, .downloading)
+    checkEqual("T14 transfer id recorded", attachment.transferId, "tr1")
+    checkEqual("T14 download progress reset", attachment.progress, 0)
+    check("T14 progress updates while downloading", attachment.updateProgress(downloadedBytes: 500, expectedBytes: 1000))
+    checkEqual("T14 download progress fraction", attachment.progress, 0.5)
+    checkEqual("T14 downloaded bytes tracked", attachment.downloadedBytes, 500)
+    check("T14 progress clamps beyond expected", attachment.updateProgress(downloadedBytes: 5000, expectedBytes: 1000))
+    checkEqual("T14 clamped progress fraction", attachment.progress, 1)
+    checkEqual("T14 clamped downloaded bytes", attachment.downloadedBytes, 1000)
+    check("T14 mark downloaded from downloading", attachment.markDownloaded(localPath: "/tmp/f.bin", name: "file.bin"))
+    checkEqual("T14 downloaded state", attachment.state, .downloaded)
+    checkEqual("T14 downloaded progress is one", attachment.progress, 1)
+    checkEqual("T14 downloaded local path stored", attachment.localPath, "/tmp/f.bin")
+    checkEqual("T14 downloaded name updated", attachment.name, "file.bin")
+    check("T14 downloaded attachment cannot begin download again", !attachment.beginDownload())
+    check("T14 downloaded attachment cannot fail", !attachment.markFailed("late"))
+    check("T14 downloaded attachment cannot be cancelled", !attachment.markCancelled())
+    check("T14 downloaded attachment is not retryable", !attachment.canRetry)
+
+    var failing = SMSAttachment(id: "a2", partId: 2, uniqueIdentifier: "g.bin")
+    check("T14 second attachment begins download", failing.beginDownload())
+    check("T14 second attachment progress updates", failing.updateProgress(downloadedBytes: 250, expectedBytes: 1000))
+    checkEqual("T14 second attachment progress is 25%", failing.progress, 0.25)
+    check("T14 attachment can fail while downloading", failing.markFailed("expired"))
+    checkEqual("T14 failed attachment state", failing.state, .failed)
+    checkEqual("T14 failed attachment error stored", failing.errorMessage, "expired")
+    check("T14 failed attachment can be retried", failing.canRetry)
+    check("T14 failed attachment can begin download again", failing.beginDownload())
+    checkEqual("T14 retry resets state downloading", failing.state, .downloading)
+    checkEqual("T14 retry clears error", failing.errorMessage, nil)
+    checkEqual("T14 retry clears progress", failing.progress, 0)
+    check("T14 downloading attachment can be cancelled", failing.markCancelled())
+    checkEqual("T14 cancelled attachment state", failing.state, .cancelled)
+    check("T14 cancelled attachment can be retried", failing.canRetry)
+    check("T14 cancelled attachment begins download with transfer", failing.beginDownload(transferId: "tr2"))
+    checkEqual("T14 retried transfer id recorded", failing.transferId, "tr2")
+    check("T14 retried attachment marks downloaded", failing.markDownloaded(localPath: "/tmp/g.bin"))
+    checkEqual("T14 retried attachment local path", failing.localPath, "/tmp/g.bin")
+
+    let existing = [
+        SMSAttachment(
+            id: "photo.jpg",
+            partId: 7,
+            uniqueIdentifier: "photo.jpg",
+            mimeType: "image/jpeg",
+            state: .downloaded,
+            localPath: "/tmp/photo.jpg",
+            progress: 1,
+            downloadedBytes: 123,
+            transferId: "tr7"
+        )
+    ]
+    let incoming = [
+        SMSAttachment(
+            id: "photo.jpg",
+            partId: 7,
+            uniqueIdentifier: "photo.jpg",
+            mimeType: "image/png",
+            name: "Photo.jpg",
+            sizeBytes: 999,
+            state: .remote,
+            progress: 0
+        ),
+        SMSAttachment(id: "new.jpg", partId: 8, uniqueIdentifier: "new.jpg", mimeType: "image/png")
+    ]
+    let merged = SMSAttachment.merge(existing: existing, incoming: incoming)
+    checkEqual("T14 merge keeps existing and adds new attachment", merged.count, 2)
+    if let preserved = merged.first(where: { $0.id == "photo.jpg" }) {
+        checkEqual("T14 merge preserves downloaded state", preserved.state, .downloaded)
+        checkEqual("T14 merge preserves local path", preserved.localPath, "/tmp/photo.jpg")
+        checkEqual("T14 merge preserves progress", preserved.progress, 1)
+        checkEqual("T14 merge updates metadata", preserved.mimeType, "image/png")
+        checkEqual("T14 merge fills missing name", preserved.name, "Photo.jpg")
+    }
+}
+
+// MARK: - T15: SMS delivery state and confirmation
+
+private func testSMSDeliveryState() {
+    print("\nT15 — SMS optimistic delivery state and phone confirmation")
+    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var store = SMSDataStore()
+    let sent = store.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+1 (555) 0100",
+        body: "Hello",
+        now: t0
+    )
+    check("T15 optimistic message gets a negative local id", sent.id < 0)
+    check("T15 optimistic message has local id", sent.localID != nil)
+    checkEqual("T15 optimistic message starts sending", sent.deliveryState, .sending)
+    check("T15 optimistic message is outgoing", sent.isFromMe)
+    checkEqual("T15 outgoing message stored once", store.messages(for: "A", threadId: 1).count, 1)
+
+    let incomingOther: [String: Any] = [
+        "id": 10,
+        "thread_id": 1,
+        "address": "+15550100",
+        "body": "Hello",
+        "date": t0.addingTimeInterval(5).timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": false
+    ]
+    var result = store.processMessages([incomingOther], deviceId: "A", now: t0.addingTimeInterval(6))
+    check("T15 incoming message does not confirm outgoing", result.confirmedLocalIDs.isEmpty)
+    checkEqual(
+        "T15 optimistic message still sending after inbound sync",
+        store.messages(for: "A", threadId: 1).first(where: { $0.localID == sent.localID })?.deliveryState,
+        .sending
+    )
+
+    let oldOutgoing: [String: Any] = [
+        "id": 11,
+        "thread_id": 1,
+        "address": "+15550100",
+        "body": "Hello",
+        "date": t0.addingTimeInterval(-600).timeIntervalSince1970 * 1000,
+        "type": 2,
+        "read": true
+    ]
+    result = store.processMessages([oldOutgoing], deviceId: "A", now: t0.addingTimeInterval(7))
+    check("T15 old outgoing history does not confirm optimistic message", result.confirmedLocalIDs.isEmpty)
+
+    check(
+        "T15 timeout marks sending message unconfirmed",
+        store.markDeliveryUnconfirmed(deviceId: "A", localID: sent.localID!, reason: "Phone did not confirm")
+    )
+    let optimistic = store.messages(for: "A", threadId: 1).first(where: { $0.id == sent.id })
+    checkEqual("T15 unconfirmed state", optimistic?.deliveryState, .unconfirmed)
+    checkEqual("T15 unconfirmed error stored", optimistic?.deliveryError, "Phone did not confirm")
+    checkEqual("T15 unconfirmed effective state is not sent", optimistic?.effectiveDeliveryState, .unconfirmed)
+    check("T15 second timeout of non-sending message rejected", !store.markDeliveryUnconfirmed(deviceId: "A", localID: sent.localID!))
+    check("T15 unconfirmed message is retryable", optimistic?.localID != nil && SMSDeliveryPolicy.canRetry(optimistic?.deliveryState))
+    checkEqual("T15 retryable lookup finds unconfirmed message", store.retryableMessage(deviceId: "A", messageID: sent.id)?.id, sent.id)
+
+    let retried = store.markDeliverySending(deviceId: "A", messageID: sent.id)
+    checkEqual("T15 retry moves unconfirmed back to sending", retried?.deliveryState, .sending)
+    checkEqual("T15 retry clears delivery error", retried?.deliveryError, nil)
+
+    let failing = store.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+15550100",
+        body: "Fail me",
+        now: t0.addingTimeInterval(10)
+    )
+    check("T15 failure marks sending message failed", store.markDeliveryFailed(deviceId: "A", localID: failing.localID!, reason: "Not connected"))
+    var failed = store.messages(for: "A", threadId: 1).first(where: { $0.id == failing.id })
+    checkEqual("T15 failed state", failed?.deliveryState, .failed)
+    checkEqual("T15 failed error stored", failed?.deliveryError, "Not connected")
+    check("T15 failed message not reported as sent", failed?.effectiveDeliveryState != .sent)
+    checkEqual("T15 failed message is retryable", store.retryableMessage(deviceId: "A", messageID: failing.id)?.id, failing.id)
+    check("T15 failed message can be discarded", store.discardMessage(deviceId: "A", messageID: failing.id))
+    failed = store.messages(for: "A", threadId: 1).first(where: { $0.id == failing.id })
+    check("T15 discarded message removed", failed == nil)
+
+    let confirmation: [String: Any] = [
+        "id": 20,
+        "thread_id": 1,
+        "address": "+15550100",
+        "body": "Hello",
+        "date": t0.addingTimeInterval(20).timeIntervalSince1970 * 1000,
+        "type": 2,
+        "read": true
+    ]
+    result = store.processMessages([confirmation], deviceId: "A", now: t0.addingTimeInterval(21))
+    checkEqual("T15 phone sync confirms optimistic message", result.confirmedLocalIDs, [sent.localID!])
+    let afterConfirm = store.messages(for: "A", threadId: 1)
+    check("T15 optimistic message removed after confirmation", !afterConfirm.contains(where: { $0.id == sent.id }))
+    if let synced = afterConfirm.first(where: { $0.id == 20 }) {
+        checkEqual("T15 synced sent message marked sent", synced.deliveryState, .sent)
+        checkEqual("T15 synced sent message effective state sent", synced.effectiveDeliveryState, .sent)
+    } else {
+        check("T15 synced sent message inserted", false)
+    }
+    let countAfterConfirm = afterConfirm.count
+    result = store.processMessages([confirmation], deviceId: "A", now: t0.addingTimeInterval(22))
+    check("T15 repeated sync confirmation not re-matched", result.confirmedLocalIDs.isEmpty)
+    checkEqual("T15 repeated sync does not duplicate message", store.messages(for: "A", threadId: 1).count, countAfterConfirm)
+
+    let pendingTimeout = store.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+15550100",
+        body: "Never confirmed",
+        now: t0.addingTimeInterval(30)
+    )
+    _ = store.markDeliveryUnconfirmed(deviceId: "A", localID: pendingTimeout.localID!, reason: "Phone did not confirm")
+    let timeoutMessage = store.messages(for: "A", threadId: 1).first(where: { $0.id == pendingTimeout.id })
+    check("T15 timed-out message never becomes sent", timeoutMessage?.deliveryState == .unconfirmed && timeoutMessage?.effectiveDeliveryState != .sent)
+    check("T15 unconfirmed message can be discarded on explicit user action", store.discardMessage(deviceId: "A", messageID: pendingTimeout.id))
+
+    let retryable = store.addOutgoingMessage(
+        deviceId: "A",
+        threadId: 1,
+        phoneNumber: "+15550100",
+        body: "Retry succeeds",
+        now: t0.addingTimeInterval(40)
+    )
+    _ = store.markDeliverySending(deviceId: "A", messageID: retryable.id)
+    let retryConfirmation: [String: Any] = [
+        "id": 21,
+        "thread_id": 1,
+        "address": "+15550100",
+        "body": "Retry succeeds",
+        "date": t0.addingTimeInterval(45).timeIntervalSince1970 * 1000,
+        "type": 2,
+        "read": true
+    ]
+    result = store.processMessages([retryConfirmation], deviceId: "A", now: t0.addingTimeInterval(46))
+    checkEqual("T15 retry confirmation matches optimistic message", result.confirmedLocalIDs, [retryable.localID!])
+    check("T15 retried optimistic message removed", !store.messages(for: "A", threadId: 1).contains(where: { $0.id == retryable.id }))
+
+    // Sent messages are not retryable or discardable.
+    check("T15 sent message is not retryable", store.retryableMessage(deviceId: "A", messageID: 20) == nil)
+    check("T15 sent message cannot be discarded", !store.discardMessage(deviceId: "A", messageID: 20))
+}
+
+// MARK: - T16: SMS per-device isolation, read persistence, attachments and legacy cache
+
+private func testSMSIsolationPersistenceAndLegacyCache() {
+    print("\nT16 — SMS per-device isolation, read persistence, attachments and legacy cache")
+    let t0 = Date(timeIntervalSince1970: 1_800_001_000)
+    var data = SMSDataStore()
+    let rawA: [String: Any] = [
+        "id": 100,
+        "thread_id": 10,
+        "address": "+15550001",
+        "body": "From A",
+        "date": t0.timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": false,
+        "attachments": [
+            ["part_id": 1, "mime_type": "image/png", "unique_identifier": "a.png"]
+        ]
+    ]
+    let rawB: [String: Any] = [
+        "id": 200,
+        "threadId": 20,
+        "address": "+15550002",
+        "body": "From B",
+        "date": t0.addingTimeInterval(1).timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": false
+    ]
+    let resultA = data.processMessages([rawA], deviceId: "deviceA", now: t0)
+    let resultB = data.processMessages([rawB], deviceId: "deviceB", now: t0)
+    checkEqual("T16 deviceA message parsed", resultA.parsed, 1)
+    checkEqual("T16 deviceB message parsed", resultB.parsed, 1)
+    checkEqual("T16 deviceA has only its thread", data.conversations(for: "deviceA").map { $0.id }, [Int64(10)])
+    checkEqual("T16 deviceB has only its thread", data.conversations(for: "deviceB").map { $0.id }, [Int64(20)])
+    check("T16 deviceA has no deviceB messages", data.messages(for: "deviceA", threadId: 20).isEmpty)
+    check("T16 deviceB has no deviceA messages", data.messages(for: "deviceB", threadId: 10).isEmpty)
+    checkEqual("T16 deviceA unread count starts at one", data.conversations(for: "deviceA").first?.unreadCount, 1)
+    checkEqual("T16 deviceB unread count starts at one", data.conversations(for: "deviceB").first?.unreadCount, 1)
+
+    let messageA = data.messages(for: "deviceA", threadId: 10).first!
+    checkEqual("T16 message parsed with attachment", messageA.attachments.count, 1)
+    checkEqual("T16 parsed attachment id", messageA.attachments.first?.id, "a.png")
+    checkEqual("T16 parsed attachment state", messageA.attachments.first?.state, .remote)
+
+    check("T16 mark thread read on deviceA", data.markThreadRead(deviceId: "deviceA", threadId: 10, now: t0.addingTimeInterval(5)))
+    checkEqual("T16 deviceA unread cleared", data.conversations(for: "deviceA").first?.unreadCount, 0)
+    checkEqual("T16 deviceA message marked read", data.messages(for: "deviceA", threadId: 10).first?.read, true)
+    checkEqual("T16 deviceB unread unaffected by deviceA mark read", data.conversations(for: "deviceB").first?.unreadCount, 1)
+
+    check(
+        "T16 attachment starts downloading on deviceA",
+        data.setAttachmentDownloading(
+            deviceId: "deviceA",
+            threadId: 10,
+            messageId: 100,
+            attachmentId: "a.png",
+            transferId: "trA"
+        ) != nil
+    )
+    checkEqual(
+        "T16 attachment progress updates",
+        data.updateAttachmentProgress(
+            deviceId: "deviceA",
+            threadId: 10,
+            messageId: 100,
+            attachmentId: "a.png",
+            transferredBytes: 50,
+            expectedBytes: 100
+        )?.progress,
+        0.5
+    )
+    check("T16 deviceB attachment lookup does not see deviceA data", data.attachment(
+        deviceId: "deviceB",
+        threadId: 10,
+        messageId: 100,
+        attachmentId: "a.png"
+    ) == nil)
+
+    let encodedA = data.encodeCache(deviceId: "deviceA")
+    check("T16 deviceA cache encodes", encodedA != nil)
+    guard let encodedA, let decodedCacheA = SMSDataStore.decodeCache(encodedA) else {
+        check("T16 deviceA cache decodes", false)
+        return
+    }
+    var reloaded = SMSDataStore()
+    reloaded.setState(from: decodedCacheA, for: "deviceA")
+    checkEqual("T16 persisted read state keeps unread zero", reloaded.conversations(for: "deviceA").first?.unreadCount, 0)
+    checkEqual("T16 persisted message keeps read true", reloaded.messages(for: "deviceA", threadId: 10).first?.read, true)
+    let reloadedAttachment = reloaded.attachment(
+        deviceId: "deviceA",
+        threadId: 10,
+        messageId: 100,
+        attachmentId: "a.png"
+    )
+    checkEqual("T16 interrupted downloading attachment normalizes to failed", reloadedAttachment?.state, .failed)
+    checkEqual("T16 interrupted attachment keeps error", reloadedAttachment?.errorMessage, "Download interrupted")
+    checkEqual("T16 interrupted attachment clears transfer id", reloadedAttachment?.transferId, nil)
+    checkEqual("T16 interrupted attachment keeps partial progress", reloadedAttachment?.progress, 0.5)
+
+    var olderRaw = rawA
+    olderRaw["id"] = 101
+    olderRaw["attachments"] = [Any]()
+    _ = reloaded.processMessages([olderRaw], deviceId: "deviceA", now: t0.addingTimeInterval(6))
+    checkEqual("T16 older unread sync does not resurrect unread after mark read", reloaded.conversations(for: "deviceA").first?.unreadCount, 0)
+    checkEqual("T16 older synced message treated read by watermark", reloaded.messages(for: "deviceA", threadId: 10).first(where: { $0.id == 101 })?.read, true)
+
+    var newerRaw = rawA
+    newerRaw["id"] = 102
+    newerRaw["body"] = "Newer"
+    newerRaw["date"] = t0.addingTimeInterval(10).timeIntervalSince1970 * 1000
+    newerRaw["attachments"] = [Any]()
+    _ = reloaded.processMessages([newerRaw], deviceId: "deviceA", now: t0.addingTimeInterval(11))
+    checkEqual("T16 newer unread message after watermark increments unread", reloaded.conversations(for: "deviceA").first?.unreadCount, 1)
+    checkEqual("T16 newer message remains unread", reloaded.messages(for: "deviceA", threadId: 10).first(where: { $0.id == 102 })?.read, false)
+
+    check(
+        "T16 downloaded attachment updates state/path/progress",
+        data.markAttachmentDownloaded(
+            deviceId: "deviceA",
+            threadId: 10,
+            messageId: 100,
+            attachmentId: "a.png",
+            localPath: "/tmp/a.png"
+        ) != nil
+    )
+    let downloaded = data.attachment(deviceId: "deviceA", threadId: 10, messageId: 100, attachmentId: "a.png")
+    checkEqual("T16 downloaded state", downloaded?.state, .downloaded)
+    checkEqual("T16 downloaded progress one", downloaded?.progress, 1)
+    checkEqual("T16 downloaded local path", downloaded?.localPath, "/tmp/a.png")
+    check("T16 downloaded attachment no longer retryable", downloaded?.canRetry == false)
+
+    let rawBAttachment: [String: Any] = [
+        "id": 201,
+        "thread_id": 20,
+        "address": "+15550002",
+        "body": "B attachment",
+        "date": t0.addingTimeInterval(2).timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": true,
+        "attachments": [
+            ["part_id": 2, "mime_type": "image/jpeg", "unique_identifier": "b.jpg"]
+        ]
+    ]
+    _ = data.processMessages([rawBAttachment], deviceId: "deviceB", now: t0)
+    let bAttachment = data.attachment(deviceId: "deviceB", threadId: 20, messageId: 201, attachmentId: "b.jpg")
+    checkEqual("T16 deviceB attachment parsed remote", bAttachment?.state, .remote)
+    check("T16 deviceB attachment begins download", data.setAttachmentDownloading(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg"
+    ) != nil)
+    checkEqual("T16 deviceB attachment fails with error", data.markAttachmentFailed(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg",
+        error: "expired"
+    )?.errorMessage, "expired")
+    checkEqual("T16 deviceB attachment is retryable after failure", data.attachment(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg"
+    )?.canRetry, true)
+    check("T16 deviceB attachment retries", data.setAttachmentDownloading(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg",
+        transferId: "trB"
+    ) != nil)
+    checkEqual("T16 deviceB attachment progress", data.updateAttachmentProgress(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg",
+        transferredBytes: 25,
+        expectedBytes: 100
+    )?.progress, 0.25)
+    let bDone = data.markAttachmentDownloaded(
+        deviceId: "deviceB",
+        threadId: 20,
+        messageId: 201,
+        attachmentId: "b.jpg",
+        localPath: "/tmp/b.jpg",
+        name: "b.jpg"
+    )
+    checkEqual("T16 deviceB attachment downloaded", bDone?.state, .downloaded)
+    checkEqual("T16 deviceB attachment local path", bDone?.localPath, "/tmp/b.jpg")
+
+    // Legacy cache written before 4.0 (no attachment/delivery/watermark fields) must load.
+    struct LegacyMessage: Codable {
+        let id: Int64
+        let threadId: Int64
+        let address: String
+        let body: String
+        let date: Date
+        let type: Int
+        let read: Bool
+    }
+    struct LegacyConversation: Codable {
+        let id: Int64
+        let name: String
+        let phoneNumber: String
+        let lastMessage: String
+        let lastMessageDate: Date
+        let unreadCount: Int
+    }
+    struct LegacyCache: Codable {
+        let conversations: [LegacyConversation]
+        let messages: [Int64: [LegacyMessage]]
+    }
+    let legacyConversation = LegacyConversation(
+        id: 77,
+        name: "Legacy",
+        phoneNumber: "+15557777",
+        lastMessage: "Old body",
+        lastMessageDate: t0,
+        unreadCount: 0
+    )
+    let legacyMessage = LegacyMessage(
+        id: 770,
+        threadId: 77,
+        address: "+15557777",
+        body: "Old body",
+        date: t0,
+        type: 1,
+        read: true
+    )
+    do {
+        let legacyData = try JSONEncoder().encode(LegacyCache(
+            conversations: [legacyConversation],
+            messages: [77: [legacyMessage]]
+        ))
+        guard let legacyCache = SMSDataStore.decodeCache(legacyData) else {
+            check("T16 legacy cache decodes", false)
+            return
+        }
+        checkEqual("T16 legacy cache conversations load", legacyCache.conversations.count, 1)
+        checkEqual("T16 legacy cache messages load", legacyCache.messages[77]?.count, 1)
+        let loadedLegacy = legacyCache.messages[77]?.first
+        checkEqual("T16 legacy message body preserved", loadedLegacy?.body, "Old body")
+        check("T16 legacy message decodes with empty attachments", loadedLegacy?.attachments.isEmpty == true)
+        checkEqual("T16 legacy message has nil delivery state", loadedLegacy?.deliveryState, nil)
+        var legacyStore = SMSDataStore()
+        legacyStore.setState(from: legacyCache, for: "legacy")
+        checkEqual("T16 legacy store exposes conversation", legacyStore.conversations(for: "legacy").count, 1)
+        checkEqual("T16 legacy store exposes message", legacyStore.messages(for: "legacy", threadId: 77).count, 1)
+    } catch {
+        check("T16 legacy cache fixture encodes", false, "\(error)")
+    }
+
+    // Loading a cache with in-flight states must never fake success.
+    let sendingMessage = SMSMessage(
+        id: -50,
+        threadId: 5,
+        address: "+1",
+        body: "pending",
+        date: t0,
+        type: 2,
+        read: true,
+        attachments: [
+            SMSAttachment(id: "x", state: .downloading, progress: 0.4)
+        ],
+        deliveryState: .sending,
+        deliveryError: nil,
+        localID: "lid"
+    )
+    let inFlightCache = SMSCache(
+        conversations: [
+            SMSConversation(
+                id: 5,
+                name: "+1",
+                phoneNumber: "+1",
+                lastMessage: "pending",
+                lastMessageDate: t0,
+                unreadCount: 0
+            )
+        ],
+        messages: [5: [sendingMessage]],
+        readWatermarks: nil
+    )
+    var normalizedStore = SMSDataStore()
+    normalizedStore.setState(from: inFlightCache, for: "norm")
+    let normalizedMessage = normalizedStore.messages(for: "norm", threadId: 5).first
+    checkEqual("T16 in-flight sending message normalizes to unconfirmed", normalizedMessage?.deliveryState, .unconfirmed)
+    checkEqual("T16 normalized message error explains missing confirmation", normalizedMessage?.deliveryError, "Not confirmed by phone")
+    check("T16 normalized message is not sent", normalizedMessage?.effectiveDeliveryState != .sent)
+    checkEqual("T16 in-flight attachment normalizes to failed", normalizedMessage?.attachments.first?.state, .failed)
+    checkEqual("T16 normalized attachment error", normalizedMessage?.attachments.first?.errorMessage, "Download interrupted")
+    checkEqual("T16 normalized attachment keeps progress", normalizedMessage?.attachments.first?.progress, 0.4)
+
+    // Disconnect/tardown marks in-flight sends unconfirmed and downloads failed.
+    var disconnectStore = SMSDataStore()
+    let waiting = disconnectStore.addOutgoingMessage(
+        deviceId: "D",
+        threadId: 1,
+        phoneNumber: "+2999",
+        body: "Wait",
+        now: t0
+    )
+    _ = disconnectStore.processMessages([[
+        "id": 900,
+        "thread_id": 1,
+        "address": "+2999",
+        "body": "mm",
+        "date": t0.timeIntervalSince1970 * 1000,
+        "type": 1,
+        "read": true,
+        "attachments": [["part_id": 3, "unique_identifier": "d.bin"]]
+    ] as [String: Any]], deviceId: "D", now: t0)
+    _ = disconnectStore.setAttachmentDownloading(
+        deviceId: "D",
+        threadId: 1,
+        messageId: 900,
+        attachmentId: "d.bin"
+    )
+    let unconfirmedIDs = disconnectStore.handleDisconnect(deviceId: "D", reason: "Device disconnected before confirmation")
+    checkEqual("T16 disconnect returns unconfirmed local id", unconfirmedIDs, [waiting.localID!])
+    let waitingAfter = disconnectStore.messages(for: "D", threadId: 1).first(where: { $0.id == waiting.id })
+    checkEqual("T16 disconnect marks sending message unconfirmed", waitingAfter?.deliveryState, .unconfirmed)
+    checkEqual("T16 disconnect error recorded", waitingAfter?.deliveryError, "Device disconnected before confirmation")
+    check("T16 disconnect never marks message sent", waitingAfter?.effectiveDeliveryState != .sent)
+    checkEqual(
+        "T16 disconnect marks downloading attachment failed",
+        disconnectStore.attachment(deviceId: "D", threadId: 1, messageId: 900, attachmentId: "d.bin")?.state,
+        .failed
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -857,6 +1783,11 @@ testPairingTimestampsAndDialogs()
 testPairingAttemptTokens()
 testUnpairPolicy()
 testConnectionSecurityPolicy()
+testPayloadValidation()
+testPayloadTransferStateAndIntegrity()
+testSMSAttachments()
+testSMSDeliveryState()
+testSMSIsolationPersistenceAndLegacyCache()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {
