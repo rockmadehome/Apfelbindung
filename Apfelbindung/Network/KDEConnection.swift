@@ -20,6 +20,10 @@ class KDEConnection {
     let port: UInt16
     let isIncoming: Bool
     var remoteDeviceId: String?
+    /// Local device id used to validate incoming v8 connection packets.
+    var localDeviceId: String?
+    /// Peer device id written as `targetDeviceId` in the pre-TLS packet.
+    var connectionTargetDeviceId: String?
     private var _running = false
     private var _tlsEstablished = false
     private var _lastPacketTime = Date()
@@ -235,20 +239,30 @@ class KDEConnection {
                 disconnect()
                 return
             }
-            _ = rawWrite(data)
-            KLog.log("[KDEConn] Sent identity to \(host):\(port)")
+            let preTLSData: Data
+            if let targetDeviceId = connectionTargetDeviceId, !targetDeviceId.isEmpty,
+               let targeted = ConnectionPacket.attaching(to: data, targetDeviceId: targetDeviceId) {
+                preTLSData = targeted
+            } else {
+                preTLSData = data
+            }
+            _ = rawWrite(preTLSData)
+            KLog.log("[KDEConn] Sent pre-TLS identity to \(host):\(port)")
         } else {
-            var rawTimeout = timeval(tv_sec: 5, tv_usec: 0)
-            setsockopt(_fd, SOL_SOCKET, SO_RCVTIMEO, &rawTimeout, socklen_t(MemoryLayout<timeval>.size))
-            if let identityData = readRawLine() {
-                if let packet = NetworkPacket.deserialize(from: identityData) {
-                    remoteDeviceId = packet.body["deviceId"]?.value as? String
-                    KLog.log("[KDEConn] Received identity from \(remoteDeviceId ?? "unknown") at \(host)")
-                    DispatchQueue.main.async { [weak self] in
-                        guard let self = self else { return }
-                        self.onIdentityReceived?(packet)
-                    }
+            switch readPreTLSLine() {
+            case .none:
+                KLog.log("[KDEConn] No pre-TLS connection packet from \(host) — starting TLS directly")
+            case .line(let line):
+                if !processPreTLSLine(line) {
+                    abortIncoming(reason: "invalid pre-TLS connection packet")
+                    return
                 }
+            case .oversized:
+                abortIncoming(reason: "oversized pre-TLS connection packet")
+                return
+            case .invalid:
+                abortIncoming(reason: "malformed or truncated pre-TLS connection packet")
+                return
             }
         }
 
@@ -526,24 +540,156 @@ class KDEConnection {
     }
 
     private func rawWrite(_ data: Data) -> Int {
-        return data.withUnsafeBytes { buf in
-            Darwin.write(_fd, buf.baseAddress, data.count)
+        var totalWritten = 0
+        data.withUnsafeBytes { buf in
+            guard let baseAddress = buf.baseAddress else { return }
+            while totalWritten < data.count {
+                let n = Darwin.write(_fd, baseAddress + totalWritten, data.count - totalWritten)
+                if n > 0 {
+                    totalWritten += n
+                    continue
+                }
+                if n < 0 && errno == EINTR { continue }
+                break
+            }
+        }
+        return totalWritten
+    }
+
+    private enum PreTLSReadResult {
+        case none
+        case line(Data)
+        case oversized
+        case invalid
+    }
+
+    /// Reads the optional pre-TLS line without consuming TLS ClientHello bytes.
+    /// Size is capped by `ConnectionPacket.maxLineBytes` and time by a 5s
+    /// deadline; a timeout with no bytes is treated as an omitted packet
+    /// (tolerated for legacy/Android peers).
+    private func readPreTLSLine() -> PreTLSReadResult {
+        let deadline = Date().addingTimeInterval(5)
+        var rawTimeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(_fd, SOL_SOCKET, SO_RCVTIMEO, &rawTimeout, socklen_t(MemoryLayout<timeval>.size))
+
+        var firstByte: UInt8 = 0
+        var peeked = 0
+        repeat {
+            peeked = Darwin.recv(_fd, &firstByte, 1, Int32(MSG_PEEK))
+        } while peeked < 0 && errno == EINTR
+
+        if peeked == 0 {
+            return .invalid
+        }
+        if peeked < 0 {
+            let err = errno
+            if err == EAGAIN || err == EWOULDBLOCK {
+                return .none
+            }
+            return .invalid
+        }
+        if firstByte == 0x16 {
+            // TLS ClientHello record: leave it unconsumed for SecureTransport.
+            return .none
+        }
+
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 1)
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            guard remaining > 0 else { return .invalid }
+            var timeout = timeval(
+                tv_sec: Int(remaining),
+                tv_usec: max(1, Int32((remaining - Double(Int(remaining))) * 1_000_000))
+            )
+            setsockopt(_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+
+            let n = Darwin.read(_fd, &buffer, 1)
+            if n == 0 {
+                return .invalid
+            }
+            if n < 0 {
+                if errno == EINTR { continue }
+                return .invalid
+            }
+            if buffer[0] == 0x0A {
+                return .line(result)
+            }
+            result.append(buffer[0])
+            if result.count > ConnectionPacket.maxLineBytes {
+                return .oversized
+            }
         }
     }
 
-    private func readRawLine() -> Data? {
-        var buffer = [UInt8](repeating: 0, count: 1)
-        var result = Data()
-        let deadline = Date().addingTimeInterval(5)
-
-        while Date() < deadline {
-            let n = Darwin.read(_fd, &buffer, 1)
-            if n <= 0 { break }
-            if buffer[0] == 0x0A { return result }
-            result.append(buffer[0])
-            if result.count > 65536 { break }
+    private func processPreTLSLine(_ line: Data) -> Bool {
+        switch ConnectionPacket.parse(line: line) {
+        case .oversized:
+            KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): oversized", level: .error)
+            return false
+        case .malformed:
+            KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): malformed", level: .error)
+            return false
+        case .connection(let packet):
+            guard let localDeviceId = localDeviceId, !localDeviceId.isEmpty else {
+                KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): missing local device id", level: .error)
+                return false
+            }
+            switch packet.validate(expectedTargetDeviceId: localDeviceId) {
+            case .valid:
+                break
+            case .wrongTarget:
+                KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): wrong target device", level: .error)
+                return false
+            case .unsupportedVersion(let version):
+                KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): unsupported target protocol version \(version)", level: .error)
+                return false
+            }
+            if let packet = identityPacketIfPresent(in: line) {
+                deliverPreTLSIdentity(packet)
+            }
+            return true
+        case .omitted:
+            // Legacy plaintext identity packet without target fields.
+            guard let packet = NetworkPacket.deserialize(from: line),
+                  packet.type == "kdeconnect.identity" else {
+                KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): expected connection packet or identity", level: .error)
+                return false
+            }
+            deliverPreTLSIdentity(packet)
+            return true
         }
-        return nil
+    }
+
+    private func identityPacketIfPresent(in line: Data) -> NetworkPacket? {
+        guard let object = try? JSONSerialization.jsonObject(with: line, options: []),
+              let root = object as? [String: Any],
+              root["type"] as? String == "kdeconnect.identity" else {
+            return nil
+        }
+        return NetworkPacket.deserialize(from: line)
+    }
+
+    private func deliverPreTLSIdentity(_ packet: NetworkPacket) {
+        remoteDeviceId = packet.body["deviceId"]?.value as? String
+        KLog.log("[KDEConn] Received identity from \(remoteDeviceId ?? "unknown") at \(host)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            self.onIdentityReceived?(packet)
+        }
+    }
+
+    private func abortIncoming(reason: String) {
+        KLog.log("[KDEConn] \(reason) from \(host) — closing", level: .error)
+        setEndReason(.closed)
+        cleanupSSL()
+        let currentFd = _fd
+        _fd = -1
+        if currentFd >= 0 { Darwin.close(currentFd) }
+        _running = false
+        DispatchQueue.main.async { [weak self] in
+            self?.onDisconnected?()
+        }
     }
 
     func disconnect() {

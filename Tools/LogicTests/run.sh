@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+mkdir -p "$ROOT/.build"
+
+swiftc -o "$ROOT/.build/logic-tests" \
+  "$ROOT/Apfelbindung/Core/DirectConnectTracker.swift" \
+  "$ROOT/Apfelbindung/Core/ReconnectPolicy.swift" \
+  "$ROOT/Apfelbindung/Core/KeepAliveProfile.swift" \
+  "$ROOT/Apfelbindung/Core/ConnectionPacket.swift" \
+  "$ROOT/Apfelbindung/Core/PluginManifest.swift" \
+  "$ROOT/Tools/LogicTests/main.swift"
+
+"$ROOT/.build/logic-tests"

@@ -1,0 +1,198 @@
+import Foundation
+
+/// Static description of a plugin: identity, display metadata, declared packet
+/// directions and default enablement. Pure data so it can be shared by the
+/// runtime registry, the UI and the logic tests without loading plugin code.
+struct PluginManifest: Equatable {
+    let id: String
+    let displayName: String
+    let description: String
+    let iconName: String
+    let incomingCapabilities: [String]
+    let outgoingCapabilities: [String]
+    let defaultEnabled: Bool
+
+    init(
+        id: String,
+        displayName: String,
+        description: String,
+        iconName: String,
+        incomingCapabilities: [String] = [],
+        outgoingCapabilities: [String] = [],
+        defaultEnabled: Bool = true
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.description = description
+        self.iconName = iconName
+        self.incomingCapabilities = incomingCapabilities
+        self.outgoingCapabilities = outgoingCapabilities
+        self.defaultEnabled = defaultEnabled
+    }
+}
+
+/// Single source of truth for plugin manifests and the capability lists
+/// advertised in `kdeconnect.identity`.
+enum PluginManifests {
+    /// Capabilities implemented by core (not a plugin).
+    static let coreIncomingCapabilities: [String] = ["kdeconnect.pair"]
+    static let coreOutgoingCapabilities: [String] = ["kdeconnect.pair"]
+
+    static let all: [PluginManifest] = [
+        PluginManifest(
+            id: "ping",
+            displayName: "Ping",
+            description: "Send and receive pings",
+            iconName: "bell.fill",
+            incomingCapabilities: ["kdeconnect.ping"],
+            outgoingCapabilities: ["kdeconnect.ping"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "battery",
+            displayName: "Battery",
+            description: "Show phone battery level",
+            iconName: "battery.100",
+            incomingCapabilities: ["kdeconnect.battery"],
+            outgoingCapabilities: ["kdeconnect.battery.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "notification",
+            displayName: "Notifications",
+            description: "Mirror phone notifications",
+            iconName: "app.badge.fill",
+            incomingCapabilities: ["kdeconnect.notification"],
+            outgoingCapabilities: [
+                "kdeconnect.notification.request",
+                "kdeconnect.notification.reply",
+                "kdeconnect.notification.action"
+            ],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "telephony",
+            displayName: "Telephony",
+            description: "Call alerts, media pause",
+            iconName: "phone.fill",
+            incomingCapabilities: ["kdeconnect.telephony"],
+            outgoingCapabilities: ["kdeconnect.telephony.request_mute"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "clipboard",
+            displayName: "Clipboard Sync",
+            description: "Share clipboard content",
+            iconName: "doc.on.clipboard.fill",
+            incomingCapabilities: [
+                "kdeconnect.clipboard",
+                "kdeconnect.clipboard.connect"
+            ],
+            outgoingCapabilities: [
+                "kdeconnect.clipboard",
+                "kdeconnect.clipboard.connect"
+            ],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "findmyphone",
+            displayName: "Find My Phone",
+            description: "Ring your phone remotely",
+            iconName: "location.fill",
+            incomingCapabilities: ["kdeconnect.findmyphone.request"],
+            outgoingCapabilities: ["kdeconnect.findmyphone.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "share",
+            displayName: "File Transfer",
+            description: "Send and receive files",
+            iconName: "paperplane.fill",
+            incomingCapabilities: ["kdeconnect.share.request"],
+            outgoingCapabilities: ["kdeconnect.share.request"],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "sms",
+            displayName: "SMS Messages",
+            description: "Read and send messages",
+            iconName: "message.fill",
+            incomingCapabilities: ["kdeconnect.sms.messages"],
+            outgoingCapabilities: [
+                "kdeconnect.sms.request",
+                "kdeconnect.sms.request_conversations",
+                "kdeconnect.sms.request_conversation"
+            ],
+            // Preserve the pre-4.0 default: SMS is opt-in per device.
+            defaultEnabled: false
+        )
+    ]
+
+    static var defaultEnabledPluginIds: Set<String> {
+        Set(all.filter { $0.defaultEnabled }.map { $0.id })
+    }
+
+    static func derivedIncomingCapabilities(from manifests: [PluginManifest]? = nil) -> [String] {
+        let list = manifests ?? all
+        return deduplicated(list.flatMap { $0.incomingCapabilities } + coreIncomingCapabilities)
+    }
+
+    static func derivedOutgoingCapabilities(from manifests: [PluginManifest]? = nil) -> [String] {
+        let list = manifests ?? all
+        return deduplicated(list.flatMap { $0.outgoingCapabilities } + coreOutgoingCapabilities)
+    }
+
+    /// Returns invariant violations for a manifest list. Empty means valid.
+    static func validate(_ manifests: [PluginManifest]? = nil) -> [String] {
+        let list = manifests ?? all
+        var issues: [String] = []
+        var seenIds = Set<String>()
+
+        for manifest in list {
+            if manifest.id.isEmpty {
+                issues.append("empty plugin id")
+            } else if !seenIds.insert(manifest.id).inserted {
+                issues.append("duplicate plugin id: \(manifest.id)")
+            }
+            if manifest.displayName.isEmpty {
+                issues.append("\(manifest.id): empty displayName")
+            }
+            if manifest.description.isEmpty {
+                issues.append("\(manifest.id): empty description")
+            }
+            if manifest.iconName.isEmpty {
+                issues.append("\(manifest.id): empty iconName")
+            }
+            if manifest.incomingCapabilities.isEmpty && manifest.outgoingCapabilities.isEmpty {
+                issues.append("\(manifest.id): no declared capabilities")
+            }
+            for capability in manifest.incomingCapabilities {
+                if !capability.hasPrefix("kdeconnect.") {
+                    issues.append("\(manifest.id): invalid incoming capability \(capability)")
+                }
+            }
+            for capability in manifest.outgoingCapabilities {
+                if !capability.hasPrefix("kdeconnect.") {
+                    issues.append("\(manifest.id): invalid outgoing capability \(capability)")
+                }
+            }
+            if Set(manifest.incomingCapabilities).count != manifest.incomingCapabilities.count {
+                issues.append("\(manifest.id): duplicate incoming capability")
+            }
+            if Set(manifest.outgoingCapabilities).count != manifest.outgoingCapabilities.count {
+                issues.append("\(manifest.id): duplicate outgoing capability")
+            }
+        }
+
+        return issues
+    }
+
+    private static func deduplicated(_ values: [String]) -> [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for value in values where seen.insert(value).inserted {
+            result.append(value)
+        }
+        return result
+    }
+}

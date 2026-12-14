@@ -38,6 +38,9 @@
 		A10000000000000000000045 /* ClipboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000045 /* ClipboardPlugin.swift */; };
 		A10000000000000000000046 /* FindMyPhonePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000046 /* FindMyPhonePlugin.swift */; };
 		A10000000000000000000047 /* SharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000047 /* SharePlugin.swift */; };
+		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
+		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
+		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
 		A10000000000000000000050 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000050 /* Assets.xcassets */; };
 		A10000000000000000000051 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000053 /* AppIcon.icns */; };
 /* End PBXBuildFile section */
@@ -61,6 +64,9 @@
 		B10000000000000000000018 /* DirectConnectTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectConnectTracker.swift; sourceTree = "<group>"; };
 		B10000000000000000000019 /* ReconnectPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReconnectPolicy.swift; sourceTree = "<group>"; };
 		B1000000000000000000001A /* KeepAliveProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepAliveProfile.swift; sourceTree = "<group>"; };
+		B10000000000000000000025 /* ConnectionPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPacket.swift; sourceTree = "<group>"; };
+		B10000000000000000000026 /* PluginManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManifest.swift; sourceTree = "<group>"; };
+		B10000000000000000000027 /* PluginRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRegistry.swift; sourceTree = "<group>"; };
 		B10000000000000000000020 /* UDPDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UDPDiscovery.swift; sourceTree = "<group>"; };
 		B10000000000000000000021 /* LanServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanServer.swift; sourceTree = "<group>"; };
 		B10000000000000000000022 /* KDEConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KDEConnection.swift; sourceTree = "<group>"; };
@@ -143,6 +149,9 @@
 				B10000000000000000000018 /* DirectConnectTracker.swift */,
 				B10000000000000000000019 /* ReconnectPolicy.swift */,
 				B1000000000000000000001A /* KeepAliveProfile.swift */,
+				B10000000000000000000025 /* ConnectionPacket.swift */,
+				B10000000000000000000026 /* PluginManifest.swift */,
+				B10000000000000000000027 /* PluginRegistry.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -269,6 +278,9 @@
 				A10000000000000000000018 /* DirectConnectTracker.swift in Sources */,
 				A10000000000000000000019 /* ReconnectPolicy.swift in Sources */,
 				A1000000000000000000001A /* KeepAliveProfile.swift in Sources */,
+				A10000000000000000000025 /* ConnectionPacket.swift in Sources */,
+				A10000000000000000000026 /* PluginManifest.swift in Sources */,
+				A10000000000000000000027 /* PluginRegistry.swift in Sources */,
 				A10000000000000000000020 /* UDPDiscovery.swift in Sources */,
 				A10000000000000000000021 /* LanServer.swift in Sources */,
 				A10000000000000000000022 /* KDEConnection.swift in Sources */,

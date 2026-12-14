@@ -34,35 +34,11 @@ class Config: ObservableObject {
         didSet { UserDefaults.standard.set(downloadDirectory, forKey: "downloadDirectory") }
     }
 
-    let incomingCapabilities: [String] = [
-        "kdeconnect.ping",
-        "kdeconnect.battery",
-        "kdeconnect.notification",
-        "kdeconnect.telephony",
-        "kdeconnect.clipboard",
-        "kdeconnect.clipboard.connect",
-        "kdeconnect.findmyphone.request",
-        "kdeconnect.share.request",
-        "kdeconnect.sms.messages",
-        "kdeconnect.pair"
-    ]
+    /// Derived from the plugin registry manifests plus core capabilities.
+    let incomingCapabilities: [String] = PluginRegistry.shared.incomingCapabilities
 
-    let outgoingCapabilities: [String] = [
-        "kdeconnect.ping",
-        "kdeconnect.battery.request",
-        "kdeconnect.notification.request",
-        "kdeconnect.notification.reply",
-        "kdeconnect.notification.action",
-        "kdeconnect.telephony.request_mute",
-        "kdeconnect.clipboard",
-        "kdeconnect.clipboard.connect",
-        "kdeconnect.findmyphone.request",
-        "kdeconnect.share.request",
-        "kdeconnect.sms.request",
-        "kdeconnect.sms.request_conversations",
-        "kdeconnect.sms.request_conversation",
-        "kdeconnect.pair"
-    ]
+    /// Derived from the plugin registry manifests plus core capabilities.
+    let outgoingCapabilities: [String] = PluginRegistry.shared.outgoingCapabilities
 
     private init() {
         let defaults = UserDefaults.standard
@@ -181,7 +157,7 @@ class Config: ObservableObject {
         if let arr = UserDefaults.standard.array(forKey: key) as? [String] {
             return Set(arr)
         }
-        return Set(["ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share"])
+        return PluginRegistry.shared.defaultEnabledPluginIds
     }
 
     func setEnabledPlugins(_ plugins: Set<String>, for deviceId: String) {

@@ -1,0 +1,123 @@
+import Foundation
+
+/// Optional descriptor-level lifecycle hooks. They run in addition to the
+/// instance hooks declared by `PluginProtocol`, so future plugins can perform
+/// setup/teardown that is not tied to a single plugin method.
+struct PluginLifecycleHooks {
+    var onStart: (@MainActor (Device, any PluginProtocol) -> Void)?
+    var onStop: (@MainActor (Device, any PluginProtocol) -> Void)?
+    var onDisconnect: (@MainActor (Device, any PluginProtocol) -> Void)?
+    var onDeviceReady: (@MainActor (Device, any PluginProtocol) -> Void)?
+
+    @MainActor func start(device: Device, plugin: any PluginProtocol) {
+        onStart?(device, plugin)
+    }
+
+    @MainActor func stop(device: Device, plugin: any PluginProtocol) {
+        onStop?(device, plugin)
+    }
+
+    @MainActor func disconnect(device: Device, plugin: any PluginProtocol) {
+        onDisconnect?(device, plugin)
+    }
+
+    @MainActor func deviceReady(device: Device, plugin: any PluginProtocol) {
+        onDeviceReady?(device, plugin)
+    }
+}
+
+/// Runtime descriptor for an implemented plugin. The manifest holds pure data;
+/// the factory creates a fresh instance bound to a single device.
+struct PluginDescriptor {
+    let manifest: PluginManifest
+    let lifecycleHooks: PluginLifecycleHooks?
+    let factory: @MainActor (Device) -> any PluginProtocol
+
+    init(
+        manifest: PluginManifest,
+        lifecycleHooks: PluginLifecycleHooks? = nil,
+        factory: @escaping @MainActor (Device) -> any PluginProtocol
+    ) {
+        self.manifest = manifest
+        self.lifecycleHooks = lifecycleHooks
+        self.factory = factory
+    }
+
+    @MainActor func makePlugin(for device: Device) -> any PluginProtocol {
+        factory(device)
+    }
+}
+
+/// Registry of implemented plugins. DeviceManager instantiates plugins and
+/// derives identity capabilities from this registry instead of hard-coding
+/// plugins or packet type lists.
+@MainActor
+final class PluginRegistry {
+    static let shared = PluginRegistry(descriptors: PluginRegistry.builtInDescriptors)
+
+    static let builtInDescriptors: [PluginDescriptor] = [
+        PluginDescriptor(manifest: manifest(for: "ping")) { device in
+            PingPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "battery")) { device in
+            BatteryPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "notification")) { device in
+            NotificationPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "telephony")) { device in
+            TelephonyPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "clipboard")) { device in
+            ClipboardPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "findmyphone")) { device in
+            FindMyPhonePlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "share")) { device in
+            SharePlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "sms")) { device in
+            SMSPlugin(device: device)
+        }
+    ]
+
+    let descriptors: [PluginDescriptor]
+    private let descriptorsById: [String: PluginDescriptor]
+
+    init(descriptors: [PluginDescriptor]) {
+        self.descriptors = descriptors
+        var map: [String: PluginDescriptor] = [:]
+        for descriptor in descriptors {
+            map[descriptor.manifest.id] = descriptor
+        }
+        self.descriptorsById = map
+    }
+
+    func descriptor(for id: String) -> PluginDescriptor? {
+        descriptorsById[id]
+    }
+
+    var manifests: [PluginManifest] {
+        descriptors.map { $0.manifest }
+    }
+
+    var defaultEnabledPluginIds: Set<String> {
+        Set(manifests.filter { $0.defaultEnabled }.map { $0.id })
+    }
+
+    var incomingCapabilities: [String] {
+        PluginManifests.derivedIncomingCapabilities(from: manifests)
+    }
+
+    var outgoingCapabilities: [String] {
+        PluginManifests.derivedOutgoingCapabilities(from: manifests)
+    }
+
+    private static func manifest(for id: String) -> PluginManifest {
+        guard let manifest = PluginManifests.all.first(where: { $0.id == id }) else {
+            preconditionFailure("Missing plugin manifest for id: \(id)")
+        }
+        return manifest
+    }
+}

@@ -443,6 +443,7 @@ class DeviceManager: ObservableObject {
         }
 
         let conn = KDEConnection(fd: fd, host: host, port: 0, isIncoming: true)
+        conn.localDeviceId = Config.shared.deviceId
 
         conn.cachedIdentityData = NetworkPacket.identityPacket().serialize()
         let tempKey = "incoming_\(fd)"
@@ -475,6 +476,12 @@ class DeviceManager: ObservableObject {
 
             if device.connectionState == .disconnected {
                 self.updateDeviceState(device, to: .discovered)
+            }
+
+            // Peers that send only a connection packet before TLS identify
+            // themselves over TLS shortly after the handshake completes.
+            if conn.tlsEstablished && !self.tlsEstablishedDeviceIds.contains(deviceId) {
+                self.finalizeConnection(deviceId: deviceId, conn: conn)
             }
         }
 
@@ -520,6 +527,7 @@ class DeviceManager: ObservableObject {
 
         let conn = KDEConnection(host: host, port: port, isIncoming: false)
         conn.remoteDeviceId = device.id
+        conn.connectionTargetDeviceId = device.id
 
         conn.cachedIdentityData = NetworkPacket.identityPacket().serialize()
         connections[device.id] = conn
@@ -616,6 +624,12 @@ class DeviceManager: ObservableObject {
         KLog.log("[DirectConnect] Initiating full connection to \(host):\(port) (attempt \(attempt.id.uuidString.prefix(8)))")
 
         let conn = KDEConnection(host: host, port: port, isIncoming: false)
+
+        // Address the connection packet to the paired device we are dialing when known.
+        let savedTargetDeviceId = devices.values.first {
+            Config.shared.isPaired(deviceId: $0.id) && Config.shared.savedDeviceIP(for: $0.id) == host
+        }?.id
+        conn.connectionTargetDeviceId = preAssignedDeviceId ?? savedTargetDeviceId
 
         // Pre-assign deviceId if we only have one paired device (Tailscale/VPN)
         if let devId = preAssignedDeviceId {
@@ -799,9 +813,7 @@ class DeviceManager: ObservableObject {
             initializePlugins(for: device)
             let batteryRequest = NetworkPacket(type: "kdeconnect.battery.request", body: ["request": AnyCodable(true)])
             device.send(batteryRequest)
-            if let smsPlugin = device.plugins["sms"] as? SMSPlugin {
-                smsPlugin.onDeviceReady()
-            }
+            notifyPluginsDeviceReady(for: device)
         } else {
             self.updateDeviceState(device, to: .discovered)
         }
@@ -889,9 +901,7 @@ class DeviceManager: ObservableObject {
         // up to 300s and the device looks permanently stuck.
         reconnectPolicies.removeAll()
         for device in devices.values {
-            if let clipPlugin = device.plugins["clipboard"] as? ClipboardPlugin {
-                clipPlugin.stop()
-            }
+            stopAllPlugins(for: device, disconnecting: true)
             if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
                 if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
                 telPlugin.resetOnDisconnect()
@@ -1002,9 +1012,7 @@ class DeviceManager: ObservableObject {
                 if let device = devices[id] {
                     if wasTLSEstablished || device.connectionState == .paired {
                         // Real connection drop — stop plugins and update device state.
-                        if let clipPlugin = device.plugins["clipboard"] as? ClipboardPlugin {
-                            clipPlugin.stop()
-                        }
+                        stopAllPlugins(for: device, disconnecting: true)
                         if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
                             if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
                             telPlugin.resetOnDisconnect()
@@ -1227,6 +1235,7 @@ class DeviceManager: ObservableObject {
         recentlyPairedDevices.removeValue(forKey: deviceId)
         pairTimestamps.removeValue(forKey: deviceId)
         self.updateDeviceState(device, to: .discovered)
+        stopAllPlugins(for: device)
         device.plugins.removeAll()
         KLog.log("[Pairing] Unpaired from \(device.name)")
     }
@@ -1325,6 +1334,7 @@ class DeviceManager: ObservableObject {
                 Config.shared.removePairedDevice(id: deviceId)
                 NotificationStore.shared.hideNotifications(for: deviceId)
                 self.updateDeviceState(device, to: .discovered)
+                stopAllPlugins(for: device)
                 device.plugins.removeAll()
                 recentlyPairedDevices.removeValue(forKey: deviceId)
                 pairTimestamps.removeValue(forKey: deviceId)
@@ -1396,36 +1406,59 @@ class DeviceManager: ObservableObject {
 
     // MARK: - Plugins
 
+    private func stopPlugin(_ id: String, on device: Device, disconnecting: Bool = false) {
+        guard let plugin = device.plugins[id] else { return }
+        let descriptor = PluginRegistry.shared.descriptor(for: id)
+        descriptor?.lifecycleHooks?.stop(device: device, plugin: plugin)
+        plugin.stop()
+        if disconnecting {
+            descriptor?.lifecycleHooks?.disconnect(device: device, plugin: plugin)
+            plugin.onDisconnect()
+        }
+    }
+
+    private func stopAllPlugins(for device: Device, disconnecting: Bool = false) {
+        for id in Array(device.plugins.keys) {
+            stopPlugin(id, on: device, disconnecting: disconnecting)
+        }
+    }
+
+    private func notifyPluginsDeviceReady(for device: Device) {
+        for descriptor in PluginRegistry.shared.descriptors {
+            let id = descriptor.manifest.id
+            guard let plugin = device.plugins[id] else { continue }
+            descriptor.lifecycleHooks?.deviceReady(device: device, plugin: plugin)
+            plugin.onDeviceReady()
+        }
+    }
+
     private func initializePlugins(for device: Device, reset: Bool = true) {
         let enabled = Config.shared.enabledPlugins(for: device.id)
-        if reset || !enabled.contains("clipboard") {
-            (device.plugins["clipboard"] as? ClipboardPlugin)?.stop()
-        }
         if reset {
+            stopAllPlugins(for: device)
             device.plugins.removeAll()
         } else {
+            let disabledIds = device.plugins.keys.filter { !enabled.contains($0) }
+            for id in disabledIds {
+                stopPlugin(id, on: device)
+            }
             device.plugins = device.plugins.filter { enabled.contains($0.key) }
         }
 
-        if enabled.contains("ping"), device.plugins["ping"] == nil { device.plugins["ping"] = PingPlugin(device: device) }
-        if enabled.contains("battery"), device.plugins["battery"] == nil { device.plugins["battery"] = BatteryPlugin(device: device) }
-        if enabled.contains("notification"), device.plugins["notification"] == nil {
-            let plugin = NotificationPlugin(device: device)
-            device.plugins["notification"] = plugin
-            plugin.requestNotifications()
-        }
-        if enabled.contains("telephony"), device.plugins["telephony"] == nil { device.plugins["telephony"] = TelephonyPlugin(device: device) }
-        if enabled.contains("clipboard"), device.plugins["clipboard"] == nil {
-            let clipPlugin = ClipboardPlugin(device: device)
-            device.plugins["clipboard"] = clipPlugin
-            clipPlugin.start()
-        }
-        if enabled.contains("findmyphone"), device.plugins["findmyphone"] == nil { device.plugins["findmyphone"] = FindMyPhonePlugin(device: device) }
-        if enabled.contains("share"), device.plugins["share"] == nil { device.plugins["share"] = SharePlugin(device: device) }
-        if enabled.contains("sms"), device.plugins["sms"] == nil {
-            let plugin = SMSPlugin(device: device)
-            device.plugins["sms"] = plugin
-            if !reset { plugin.onDeviceReady() }
+        for descriptor in PluginRegistry.shared.descriptors {
+            let id = descriptor.manifest.id
+            guard enabled.contains(id), device.plugins[id] == nil else { continue }
+            let plugin = descriptor.makePlugin(for: device)
+            device.plugins[id] = plugin
+            plugin.start()
+            descriptor.lifecycleHooks?.start(device: device, plugin: plugin)
+            if let notification = plugin as? NotificationPlugin {
+                notification.requestNotifications()
+            }
+            if !reset {
+                descriptor.lifecycleHooks?.deviceReady(device: device, plugin: plugin)
+                plugin.onDeviceReady()
+            }
         }
     }
 
@@ -1528,9 +1561,7 @@ class DeviceManager: ObservableObject {
 
         // Stop plugins for all devices
         for (_, device) in devices {
-            if let clipPlugin = device.plugins["clipboard"] as? ClipboardPlugin {
-                clipPlugin.stop()
-            }
+            stopAllPlugins(for: device)
             device.plugins.removeAll()
             device.kdeConn = nil
         }

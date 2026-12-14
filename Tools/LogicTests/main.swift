@@ -3,10 +3,14 @@ import Foundation
 // Logic regression harness for the Tailscale recovery bug slice.
 // Compiled with swiftc alongside the pure logic types — no XCTest target needed.
 //
+//   Tools/LogicTests/run.sh
+// or manually:
 //   swiftc -o /tmp/apfelbindung-logic-tests \
 //     Apfelbindung/Core/DirectConnectTracker.swift \
 //     Apfelbindung/Core/ReconnectPolicy.swift \
 //     Apfelbindung/Core/KeepAliveProfile.swift \
+//     Apfelbindung/Core/ConnectionPacket.swift \
+//     Apfelbindung/Core/PluginManifest.swift \
 //     Tools/LogicTests/main.swift
 //   /tmp/apfelbindung-logic-tests
 
@@ -250,6 +254,200 @@ private func testDirectConnectStatus() {
     checkEqual("T5 connected state survives a click", alreadyConnected.status, .connected(host: "100.64.0.16", deviceName: "Pixel"))
 }
 
+// MARK: - T6 (US-24): v8 pre-TLS connection packet
+
+private func testConnectionPacket() {
+    print("\nT6 — v8 pre-TLS connection packet (US-24)")
+    let packet = ConnectionPacket(targetDeviceId: "peer-device-id")
+    let encoded = packet.encode()
+    let encodedString = String(data: encoded, encoding: .utf8)
+    checkEqual(
+        "T6 encode produces the newline-terminated connection packet",
+        encodedString,
+        "{\"targetDeviceId\":\"peer-device-id\",\"targetProtocolVersion\":8}\n"
+    )
+    checkEqual("T6 encode/parse round-trip", ConnectionPacket.parse(line: encoded), .connection(packet))
+    checkEqual(
+        "T6 parse accepts a line without trailing newline",
+        ConnectionPacket.parse(line: Data(encoded.dropLast())),
+        .connection(packet)
+    )
+
+    let identityWithTargets = #"{"id":0,"type":"kdeconnect.identity","body":{"deviceId":"local","protocolVersion":8,"targetDeviceId":"peer-device-id","targetProtocolVersion":8}}"#
+    checkEqual(
+        "T6 parse reads target fields from an identity body",
+        ConnectionPacket.parse(line: Data(identityWithTargets.utf8)),
+        .connection(packet)
+    )
+
+    checkEqual("T6 matching target and version validates", packet.validate(expectedTargetDeviceId: "peer-device-id"), .valid)
+    checkEqual("T6 wrong target is rejected", packet.validate(expectedTargetDeviceId: "other-device"), .wrongTarget)
+    let oldVersion = ConnectionPacket(targetDeviceId: "peer-device-id", targetProtocolVersion: 7)
+    checkEqual(
+        "T6 unsupported protocol version is rejected",
+        oldVersion.validate(expectedTargetDeviceId: "peer-device-id"),
+        .unsupportedVersion(7)
+    )
+
+    checkEqual("T6 malformed JSON is rejected", ConnectionPacket.parse(line: Data("{not-json".utf8)), .malformed)
+    checkEqual(
+        "T6 malformed target field type is rejected",
+        ConnectionPacket.parse(line: Data(#"{"targetDeviceId":123,"targetProtocolVersion":8}"#.utf8)),
+        .malformed
+    )
+    checkEqual(
+        "T6 boolean version is rejected",
+        ConnectionPacket.parse(line: Data(#"{"targetDeviceId":"peer-device-id","targetProtocolVersion":true}"#.utf8)),
+        .malformed
+    )
+    checkEqual("T6 empty line is rejected", ConnectionPacket.parse(line: Data()), .malformed)
+
+    let legacyIdentity = #"{"id":0,"type":"kdeconnect.identity","body":{"deviceId":"legacy"}}"#
+    checkEqual(
+        "T6 legacy identity omitting target fields is tolerated",
+        ConnectionPacket.parse(line: Data(legacyIdentity.utf8)),
+        .omitted
+    )
+
+    let oversized = Data(repeating: 0x20, count: ConnectionPacket.maxLineBytes + 1)
+    checkEqual("T6 oversized line is rejected", ConnectionPacket.parse(line: oversized), .oversized)
+    checkEqual(
+        "T6 line at the size limit is not rejected as oversized",
+        ConnectionPacket.parse(line: Data(repeating: 0x20, count: ConnectionPacket.maxLineBytes)),
+        .malformed
+    )
+
+    let identityLine = #"{"id":1,"type":"kdeconnect.identity","body":{"deviceId":"local","deviceName":"Mac"}}"#
+    let attached = ConnectionPacket.attaching(to: Data(identityLine.utf8), targetDeviceId: "peer-device-id")
+    check("T6 attaching target fields produces a line", attached != nil)
+    if let attached {
+        checkEqual(
+            "T6 attached identity line parses as a connection packet",
+            ConnectionPacket.parse(line: attached),
+            .connection(packet)
+        )
+        let attachedText = String(data: attached, encoding: .utf8) ?? ""
+        check("T6 attached line keeps identity fields", attachedText.contains("\"deviceName\":\"Mac\""))
+        check("T6 attached line is newline-terminated", attached.last == 0x0A)
+    }
+    check(
+        "T6 attaching target fields rejects input without a body",
+        ConnectionPacket.attaching(to: Data("{}".utf8), targetDeviceId: "peer-device-id") == nil
+    )
+    check(
+        "T6 attaching target fields rejects an empty target",
+        ConnectionPacket.attaching(to: Data(identityLine.utf8), targetDeviceId: "") == nil
+    )
+}
+
+// MARK: - T7 (US-25): plugin manifest invariants
+
+private func testPluginManifests() {
+    print("\nT7 — plugin manifests and capability derivation (US-25)")
+    let manifests = PluginManifests.all
+    let expectedIds: Set<String> = [
+        "ping", "battery", "notification", "telephony",
+        "clipboard", "findmyphone", "share", "sms"
+    ]
+    checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
+    checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
+    check(
+        "T7 manifest invariants pass",
+        PluginManifests.validate().isEmpty,
+        "issues: \(PluginManifests.validate())"
+    )
+
+    let expectedIncoming = [
+        "kdeconnect.ping",
+        "kdeconnect.battery",
+        "kdeconnect.notification",
+        "kdeconnect.telephony",
+        "kdeconnect.clipboard",
+        "kdeconnect.clipboard.connect",
+        "kdeconnect.findmyphone.request",
+        "kdeconnect.share.request",
+        "kdeconnect.sms.messages",
+        "kdeconnect.pair"
+    ]
+    let expectedOutgoing = [
+        "kdeconnect.ping",
+        "kdeconnect.battery.request",
+        "kdeconnect.notification.request",
+        "kdeconnect.notification.reply",
+        "kdeconnect.notification.action",
+        "kdeconnect.telephony.request_mute",
+        "kdeconnect.clipboard",
+        "kdeconnect.clipboard.connect",
+        "kdeconnect.findmyphone.request",
+        "kdeconnect.share.request",
+        "kdeconnect.sms.request",
+        "kdeconnect.sms.request_conversations",
+        "kdeconnect.sms.request_conversation",
+        "kdeconnect.pair"
+    ]
+    let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
+    let derivedOutgoing = PluginManifests.derivedOutgoingCapabilities()
+    checkEqual("T7 derived incoming capabilities preserve implemented packets", derivedIncoming, expectedIncoming)
+    checkEqual("T7 derived outgoing capabilities preserve implemented packets", derivedOutgoing, expectedOutgoing)
+    checkEqual(
+        "T7 incoming capabilities are derived from manifests plus core",
+        derivedIncoming,
+        uniqueInOrder(manifests.flatMap { $0.incomingCapabilities } + PluginManifests.coreIncomingCapabilities)
+    )
+    checkEqual(
+        "T7 outgoing capabilities are derived from manifests plus core",
+        derivedOutgoing,
+        uniqueInOrder(manifests.flatMap { $0.outgoingCapabilities } + PluginManifests.coreOutgoingCapabilities)
+    )
+    checkEqual(
+        "T7 core pair capability is declared once for incoming",
+        derivedIncoming.filter { $0 == "kdeconnect.pair" }.count,
+        1
+    )
+    checkEqual(
+        "T7 core pair capability is declared once for outgoing",
+        derivedOutgoing.filter { $0 == "kdeconnect.pair" }.count,
+        1
+    )
+    check(
+        "T7 plugins do not redeclare the core pair capability",
+        !manifests.contains {
+            $0.incomingCapabilities.contains("kdeconnect.pair")
+                || $0.outgoingCapabilities.contains("kdeconnect.pair")
+        }
+    )
+
+    let expectedDefaults: Set<String> = [
+        "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share"
+    ]
+    checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
+    checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
+
+    for manifest in manifests {
+        check(
+            "T7 \(manifest.id) has display metadata",
+            !manifest.displayName.isEmpty && !manifest.description.isEmpty && !manifest.iconName.isEmpty
+        )
+        check(
+            "T7 \(manifest.id) declares at least one capability",
+            !manifest.incomingCapabilities.isEmpty || !manifest.outgoingCapabilities.isEmpty
+        )
+        check(
+            "T7 \(manifest.id) capabilities use the kdeconnect prefix",
+            (manifest.incomingCapabilities + manifest.outgoingCapabilities).allSatisfy { $0.hasPrefix("kdeconnect.") }
+        )
+    }
+}
+
+private func uniqueInOrder(_ values: [String]) -> [String] {
+    var seen = Set<String>()
+    var result: [String] = []
+    for value in values where seen.insert(value).inserted {
+        result.append(value)
+    }
+    return result
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -257,6 +455,8 @@ testReconnectBackoff()
 testDirectConnectPort()
 testKeepAliveProfile()
 testDirectConnectStatus()
+testConnectionPacket()
+testPluginManifests()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {
