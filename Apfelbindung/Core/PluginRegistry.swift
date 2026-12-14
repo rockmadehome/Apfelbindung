@@ -120,6 +120,12 @@ final class PluginRegistry {
         },
         PluginDescriptor(manifest: manifest(for: "presenter")) { device in
             PresenterPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "digitizer")) { device in
+            DigitizerPlugin(device: device)
+        },
+        PluginDescriptor(manifest: manifest(for: "inputsharing")) { device in
+            InputSharingPlugin(device: device)
         }
     ]
 

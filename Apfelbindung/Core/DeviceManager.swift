@@ -122,6 +122,9 @@ class DeviceManager: ObservableObject {
                 self.broadcastTimer?.invalidate()
                 self.broadcastTimer = nil
                 self.networkDebounceTask?.cancel()
+                // Stop local input capture before sleep so no tap or forwarding
+                // survives the suspend.
+                InputCaptureController.stopAllActiveControllers()
                 self.restartTransportServices(stopOnly: true)
                 for (_, conn) in self.connections {
                     let fd = conn.fd
@@ -934,6 +937,7 @@ class DeviceManager: ObservableObject {
             }
         }
         InputEventController.shared.stopAllRemoteInput()
+        InputCaptureController.stopAllActiveControllers()
     }
 
     /// Recreate UDP and TCP sockets after sleep/wake.
@@ -1616,9 +1620,10 @@ class DeviceManager: ObservableObject {
             device.kdeConn = nil
         }
 
-        // Safety net: never leave remote input, held buttons or a
-        // screensaver/sleep assertion orphaned on quit.
+        // Safety net: never leave remote input, held buttons, input capture or
+        // a screensaver/sleep assertion orphaned on quit.
         InputEventController.shared.shutdown()
+        InputCaptureController.stopAllActiveControllers()
         ScreensaverInhibitController.shared.releaseAll()
 
         KLog.log("[DeviceManager] All services stopped")

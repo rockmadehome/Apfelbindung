@@ -354,7 +354,8 @@ private func testPluginManifests() {
         "clipboard", "findmyphone", "share", "sms", "contacts",
         "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
-        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter"
+        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter",
+        "digitizer", "inputsharing"
     ]
     checkEqual("T7 all implemented plugins are declared", Set(manifests.map { $0.id }), expectedIds)
     checkEqual("T7 plugin ids are unique", manifests.count, Set(manifests.map { $0.id }).count)
@@ -390,6 +391,10 @@ private func testPluginManifests() {
         "kdeconnect.keyboardstate",
         "kdeconnect.mousepad.keyboardstate",
         "kdeconnect.presenter",
+        "kdeconnect.digitizer",
+        "kdeconnect.digitizer.session",
+        "kdeconnect.shareinputdevices",
+        "kdeconnect.shareinputdevices.request",
         "kdeconnect.pair"
     ]
     let expectedOutgoing = [
@@ -418,6 +423,8 @@ private func testPluginManifests() {
         "kdeconnect.mpris.request",
         "kdeconnect.systemvolume",
         "kdeconnect.systemvolume.request",
+        "kdeconnect.mousepad.request",
+        "kdeconnect.shareinputdevices.request",
         "kdeconnect.pair"
     ]
     let derivedIncoming = PluginManifests.derivedIncomingCapabilities()
@@ -469,7 +476,8 @@ private func testPluginManifests() {
         "ping", "battery", "notification", "telephony", "clipboard", "findmyphone", "share",
         "contacts", "lockdevice", "connectivity-report", "runcommand",
         "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
-        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter"
+        "screensaver-inhibit", "mousepad", "remotekeyboard", "presenter",
+        "digitizer", "inputsharing"
     ]
     checkEqual("T7 default enabled plugins preserve existing defaults", PluginManifests.defaultEnabledPluginIds, expectedDefaults)
     checkEqual("T7 SMS remains opt-in by default", manifests.first { $0.id == "sms" }?.defaultEnabled, false)
@@ -641,9 +649,51 @@ private func testPluginManifests() {
         PresenterProtocol.handledTypes,
         presenterManifest?.incomingCapabilities
     )
+    let digitizerManifest = manifests.first { $0.id == "digitizer" }
+    checkEqual("T7 digitizer is default enabled", digitizerManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 digitizer incoming capabilities are exact handlers",
+        digitizerManifest?.incomingCapabilities,
+        ["kdeconnect.digitizer", "kdeconnect.digitizer.session"]
+    )
+    checkEqual("T7 digitizer has no outgoing capabilities", digitizerManifest?.outgoingCapabilities, [])
+    checkEqual(
+        "T7 digitizer handled types match its manifest",
+        DigitizerProtocol.handledTypes,
+        digitizerManifest?.incomingCapabilities
+    )
+    let inputSharingManifest = manifests.first { $0.id == "inputsharing" }
+    checkEqual("T7 inputsharing is default enabled", inputSharingManifest?.defaultEnabled, true)
+    checkEqual(
+        "T7 inputsharing incoming capabilities are exact handlers",
+        inputSharingManifest?.incomingCapabilities,
+        ["kdeconnect.shareinputdevices", "kdeconnect.shareinputdevices.request"]
+    )
+    checkEqual(
+        "T7 inputsharing outgoing capabilities are exact senders",
+        inputSharingManifest?.outgoingCapabilities,
+        ["kdeconnect.mousepad.request", "kdeconnect.shareinputdevices.request"]
+    )
+    checkEqual(
+        "T7 inputsharing handled types match its manifest",
+        InputSharingProtocol.handledTypes,
+        inputSharingManifest?.incomingCapabilities
+    )
+    checkEqual(
+        "T7 inputsharing outgoing types match its manifest",
+        InputSharingProtocol.outgoingTypes,
+        inputSharingManifest?.outgoingCapabilities
+    )
+    let outgoingTypesAcrossManifests = Set(manifests.flatMap { $0.outgoingCapabilities })
+    check(
+        "T7 inputsharing outgoing types are declared",
+        outgoingTypesAcrossManifests.isSuperset(of: InputSharingProtocol.outgoingTypes)
+    )
     let remoteInputHandledTypes = MousepadRequestParser.handledTypes
         + RemoteKeyboardProtocol.handledTypes
         + PresenterProtocol.handledTypes
+        + DigitizerProtocol.handledTypes
+        + InputSharingProtocol.handledTypes
     checkEqual(
         "T7 new remote-input handlers do not overlap",
         remoteInputHandledTypes.count,
@@ -4961,6 +5011,726 @@ private func testRemoteInputActivityState() {
     )
 }
 
+// MARK: - T37 (US-20): digitizer normalization, rejection and session lifecycle
+
+private func testDigitizerProtocol() {
+    print("\nT37 — digitizer normalization, rejection and session lifecycle (US-20)")
+    let start = DigitizerProtocol.parseSession([
+        "action": "start",
+        "width": 4096,
+        "height": 2048,
+        "resolutionX": 10000,
+        "resolutionY": 10000
+    ])
+    guard case .start(let session) = start else {
+        check("T37 valid session start parses", false, "got \(start)")
+        return
+    }
+    check("T37 valid session start parses", true)
+    checkEqual("T37 session width", session.width, 4096)
+    checkEqual("T37 session height", session.height, 2048)
+    checkEqual("T37 session resolutionX", session.resolutionX, 10000)
+    checkEqual("T37 absolute session is not normalized", session.isNormalized, false)
+    checkEqual("T37 session end action", DigitizerProtocol.parseSession(["action": "end"]), .end)
+    checkEqual("T37 session end alias STOP", DigitizerProtocol.parseSession(["action": " STOP "]), .end)
+    checkEqual("T37 session end boolean flag", DigitizerProtocol.parseSession(["stop": true]), .end)
+    checkEqual("T37 session active false ends", DigitizerProtocol.parseSession(["active": false]), .end)
+
+    let normalizedStart = DigitizerProtocol.parseSession(["action": "start"])
+    guard case .start(let normalizedSession) = normalizedStart else {
+        check("T37 normalized session without dimensions parses", false, "got \(normalizedStart)")
+        return
+    }
+    check("T37 normalized session without dimensions parses", true)
+    checkEqual("T37 normalized default width", normalizedSession.width, 1)
+    checkEqual("T37 normalized default height", normalizedSession.height, 1)
+    checkEqual("T37 normalized session flag", normalizedSession.isNormalized, true)
+
+    if case .start(let flaggedSession) = DigitizerProtocol.parseSession([
+        "action": "start", "width": 1000, "height": 1000, "normalized": true
+    ]) {
+        checkEqual("T37 explicit normalized flag is honored", flaggedSession.isNormalized, true)
+    } else {
+        check("T37 explicit normalized flag is honored", false)
+    }
+
+    let invalidSessions = [
+        DigitizerProtocol.parseSession([:]) == .invalid(.missingAction),
+        DigitizerProtocol.parseSession(["action": "dance"]) == .invalid(.unknownAction),
+        DigitizerProtocol.parseSession(["action": 5]) == .invalid(.malformed),
+        DigitizerProtocol.parseSession(["action": "start", "width": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": -1, "height": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": 0, "height": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": Double.nan, "height": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": Double.infinity, "height": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": "wide", "height": 100]) == .invalid(.invalidDimensions),
+        DigitizerProtocol.parseSession(["action": "start", "width": 100, "height": 100, "resolutionX": 0]) == .invalid(.invalidResolution),
+        DigitizerProtocol.parseSession(["action": "start", "width": 100, "height": 100, "resolutionY": -5]) == .invalid(.invalidResolution),
+        DigitizerProtocol.parseSession(["action": "start", "width": 100, "height": 100, "resolutionX": Double.infinity]) == .invalid(.invalidResolution),
+        DigitizerProtocol.parseSession(["active": "maybe"]) == .invalid(.invalidState),
+        DigitizerProtocol.parseSession(["action": "start", "width": 100, "height": 100, "normalized": "maybe"]) == .invalid(.malformed)
+    ]
+    check("T37 malformed/out-of-range session packets are rejected", invalidSessions.allSatisfy { $0 })
+
+    let absSession = DigitizerSession(width: 4096, height: 2048, resolutionX: 10000, resolutionY: 10000, isNormalized: false)
+    let event = DigitizerProtocol.parseEvent([
+        "x": 2048, "y": 1024, "pressure": 0.5, "active": true, "touching": true, "tool": "Pen"
+    ], session: absSession)
+    guard case .event(let parsedEvent) = event else {
+        check("T37 absolute coordinates normalize", false, "got \(event)")
+        return
+    }
+    check("T37 absolute coordinates normalize", true)
+    checkEqual("T37 normalized x", parsedEvent.normalizedX, 0.5)
+    checkEqual("T37 normalized y", parsedEvent.normalizedY, 0.5)
+    checkEqual("T37 pressure preserved", parsedEvent.pressure, 0.5)
+    checkEqual("T37 active preserved", parsedEvent.active, true)
+    checkEqual("T37 touching preserved", parsedEvent.touching, true)
+    checkEqual("T37 tool preserved", parsedEvent.tool, .pen)
+    checkEqual("T37 active touching is not lift", parsedEvent.isLift, false)
+
+    if case .event(let maxEvent) = DigitizerProtocol.parseEvent(["x": 4096, "y": 2048], session: absSession) {
+        checkEqual("T37 x at tablet width maps to 1.0", maxEvent.normalizedX, 1.0)
+        checkEqual("T37 y at tablet height maps to 1.0", maxEvent.normalizedY, 1.0)
+    } else {
+        check("T37 boundary coordinates accepted", false)
+    }
+    if case .event(let stringEvent) = DigitizerProtocol.parseEvent(["x": "2048", "y": "1024"], session: absSession) {
+        checkEqual("T37 numeric strings tolerated", stringEvent.normalizedX, 0.5)
+    } else {
+        check("T37 numeric strings tolerated", false)
+    }
+
+    let normSession = DigitizerSession(width: 1, height: 1, resolutionX: 1, resolutionY: 1, isNormalized: true)
+    if case .event(let normEvent) = DigitizerProtocol.parseEvent(["x": 0.25, "y": 0.75], session: normSession) {
+        checkEqual("T37 normalized x preserved", normEvent.normalizedX, 0.25)
+        checkEqual("T37 normalized y preserved", normEvent.normalizedY, 0.75)
+    } else {
+        check("T37 normalized coordinates accepted", false)
+    }
+
+    let rejectedEvents = [
+        DigitizerProtocol.parseEvent(["x": 1, "y": 1], session: nil) == .ignored(.noSession),
+        DigitizerProtocol.parseEvent([:], session: absSession) == .ignored(.empty),
+        DigitizerProtocol.parseEvent(["x": 1], session: absSession) == .ignored(.partialCoordinates),
+        DigitizerProtocol.parseEvent(["x": 4097, "y": 1], session: absSession) == .ignored(.outOfRange),
+        DigitizerProtocol.parseEvent(["x": -1, "y": 1], session: absSession) == .ignored(.outOfRange),
+        DigitizerProtocol.parseEvent(["x": 1, "y": 2049], session: absSession) == .ignored(.outOfRange),
+        DigitizerProtocol.parseEvent(["x": 1.1, "y": 0.5], session: normSession) == .ignored(.outOfRange),
+        DigitizerProtocol.parseEvent(["x": -0.1, "y": 0.5], session: normSession) == .ignored(.outOfRange),
+        DigitizerProtocol.parseEvent(["x": Double.nan, "y": 1], session: absSession) == .ignored(.nonFinite),
+        DigitizerProtocol.parseEvent(["x": 1, "y": Double.infinity], session: absSession) == .ignored(.nonFinite),
+        DigitizerProtocol.parseEvent(["x": "abc", "y": 1], session: absSession) == .ignored(.malformed),
+        DigitizerProtocol.parseEvent(["x": true, "y": 1], session: absSession) == .ignored(.malformed),
+        DigitizerProtocol.parseEvent(["pressure": -0.1], session: absSession) == .ignored(.invalidPressure),
+        DigitizerProtocol.parseEvent(["pressure": 1.1], session: absSession) == .ignored(.invalidPressure),
+        DigitizerProtocol.parseEvent(["pressure": Double.nan], session: absSession) == .ignored(.invalidPressure),
+        DigitizerProtocol.parseEvent(["active": "maybe"], session: absSession) == .ignored(.invalidState),
+        DigitizerProtocol.parseEvent(["touching": "maybe"], session: absSession) == .ignored(.invalidState),
+        DigitizerProtocol.parseEvent(["tool": "brush"], session: absSession) == .ignored(.invalidTool),
+        DigitizerProtocol.parseEvent(["tool": 5], session: absSession) == .ignored(.invalidTool),
+        DigitizerProtocol.parseEvent(["x": 5000, "y": 100, "touching": false], session: absSession) == .ignored(.outOfRange)
+    ]
+    check("T37 invalid digitizer packets are rejected atomically", rejectedEvents.allSatisfy { $0 })
+
+    if case .event(let liftEvent) = DigitizerProtocol.parseEvent(["touching": false], session: absSession) {
+        check("T37 touching false is lift", liftEvent.isLift)
+    } else {
+        check("T37 touching false is lift", false)
+    }
+    if case .event(let activeLift) = DigitizerProtocol.parseEvent(["active": false], session: absSession) {
+        check("T37 active false is lift", activeLift.isLift)
+    } else {
+        check("T37 active false is lift", false)
+    }
+    if case .event(let rubberEvent) = DigitizerProtocol.parseEvent(["tool": "eraser"], session: absSession) {
+        checkEqual("T37 eraser tool alias maps to rubber", rubberEvent.tool, .rubber)
+    } else {
+        check("T37 eraser tool alias maps to rubber", false)
+    }
+
+    let bounds = RemotePointerBounds(x: 0, y: 0, width: 1000, height: 500)
+    checkEqual(
+        "T37 screen point maps normalized coordinates",
+        DigitizerMath.screenPoint(normalizedX: 0.5, normalizedY: 0.25, in: bounds),
+        RemotePointerPoint(x: 500, y: 125)
+    )
+    let offsetBounds = RemotePointerBounds(x: -1280, y: 25, width: 1280, height: 720)
+    checkEqual(
+        "T37 screen point respects screen origin",
+        DigitizerMath.screenPoint(normalizedX: 1, normalizedY: 1, in: offsetBounds),
+        RemotePointerPoint(x: 0, y: 745)
+    )
+    check(
+        "T37 screen point clamps normalized range",
+        DigitizerMath.screenPoint(normalizedX: 2, normalizedY: -1, in: bounds) == RemotePointerPoint(x: 1000, y: 0)
+    )
+    check(
+        "T37 screen point rejects invalid bounds",
+        DigitizerMath.screenPoint(normalizedX: 0.5, normalizedY: 0.5, in: RemotePointerBounds(x: 0, y: 0, width: 0, height: 100)) == nil
+    )
+    check(
+        "T37 screen point rejects non-finite input",
+        DigitizerMath.screenPoint(normalizedX: .nan, normalizedY: 0.5, in: bounds) == nil
+    )
+
+    var machine = DigitizerStateMachine()
+    check("T37 state machine starts without session", !machine.isSessionActive)
+    checkEqual(
+        "T37 event without session emits nothing",
+        machine.apply(DigitizerEvent(normalizedX: 0.5, normalizedY: 0.5, pressure: nil, active: true, touching: nil, tool: nil)),
+        []
+    )
+    checkEqual("T37 start session emits no actions when idle", machine.startSession(absSession), [])
+    check("T37 machine session active", machine.isSessionActive)
+    let hover = machine.apply(DigitizerEvent(normalizedX: 0.25, normalizedY: 0.25, pressure: nil, active: true, touching: nil, tool: nil))
+    checkEqual(
+        "T37 hover emits hover action",
+        hover,
+        [.hover(DigitizerPoint(normalizedX: 0.25, normalizedY: 0.25), pressure: nil)]
+    )
+    let down = machine.apply(DigitizerEvent(normalizedX: nil, normalizedY: nil, pressure: 0.4, active: nil, touching: true, tool: .pen))
+    checkEqual(
+        "T37 touch emits penDown",
+        down,
+        [.penDown(DigitizerPoint(normalizedX: 0.25, normalizedY: 0.25), pressure: 0.4)]
+    )
+    check("T37 machine touching", machine.isTouching)
+    let drag = machine.apply(DigitizerEvent(normalizedX: 0.5, normalizedY: 0.5, pressure: 0.7, active: nil, touching: nil, tool: nil))
+    checkEqual(
+        "T37 drag emits penDrag",
+        drag,
+        [.penDrag(DigitizerPoint(normalizedX: 0.5, normalizedY: 0.5), pressure: 0.7)]
+    )
+    let lift = machine.apply(DigitizerEvent(normalizedX: nil, normalizedY: nil, pressure: nil, active: nil, touching: false, tool: nil))
+    checkEqual(
+        "T37 lift emits penUp",
+        lift,
+        [.penUp(DigitizerPoint(normalizedX: 0.5, normalizedY: 0.5), pressure: 0.7)]
+    )
+    check("T37 machine not touching after lift", !machine.isTouching)
+    let secondLift = machine.apply(DigitizerEvent(normalizedX: nil, normalizedY: nil, pressure: nil, active: nil, touching: false, tool: nil))
+    checkEqual("T37 repeated lift does not duplicate penUp", secondLift, [])
+    let rubberHover = machine.apply(DigitizerEvent(normalizedX: 0.1, normalizedY: 0.2, pressure: nil, active: true, touching: nil, tool: .rubber))
+    check("T37 rubber tool hover", rubberHover.count == 1 && machine.tool == .rubber)
+    _ = machine.apply(DigitizerEvent(normalizedX: 0.2, normalizedY: 0.2, pressure: 0.5, active: true, touching: true, tool: nil))
+    let ended = machine.endSession()
+    check("T37 end session releases active stroke", ended.count == 1)
+    if case .penUp = ended.first {
+        check("T37 end session release is penUp", true)
+    } else {
+        check("T37 end session release is penUp", false, "\(ended)")
+    }
+    check("T37 end session clears session", !machine.isSessionActive && !machine.isTouching)
+
+    _ = machine.startSession(absSession)
+    _ = machine.apply(DigitizerEvent(normalizedX: 0.3, normalizedY: 0.3, pressure: 1.0, active: true, touching: true, tool: nil))
+    let restartActions = machine.startSession(absSession)
+    check("T37 restart while touching releases old stroke", restartActions.count == 1)
+    if case .penUp = restartActions.first {
+        check("T37 restart release is penUp", true)
+    } else {
+        check("T37 restart release is penUp", false, "\(restartActions)")
+    }
+    _ = machine.apply(DigitizerEvent(normalizedX: 0.4, normalizedY: 0.4, pressure: 0.5, active: true, touching: true, tool: nil))
+    let hoverOut = machine.apply(DigitizerEvent(normalizedX: nil, normalizedY: nil, pressure: nil, active: false, touching: nil, tool: nil))
+    check("T37 active false lifts active stroke", hoverOut.count == 1 && !machine.isTouching && !machine.isToolActive)
+
+    var machineA = DigitizerStateMachine()
+    var machineB = DigitizerStateMachine()
+    _ = machineA.startSession(absSession)
+    _ = machineA.apply(DigitizerEvent(normalizedX: 0.5, normalizedY: 0.5, pressure: 1, active: true, touching: true, tool: nil))
+    check("T37 devices keep independent digitizer sessions", machineA.isTouching && !machineB.isSessionActive)
+}
+
+// MARK: - T38 (US-23): input capture permission, encoding and kill-switch state
+
+private func testInputCapturePolicyAndEncoding() {
+    print("\nT38 — input capture permission, encoding and kill-switch state (US-23)")
+    checkEqual(
+        "T38 granted accessibility + listen grants capture",
+        InputCapturePermissionPolicy.evaluate(accessibility: .granted, listenAccess: true, listenRequested: false),
+        .granted
+    )
+    checkEqual(
+        "T38 missing accessibility reports required",
+        InputCapturePermissionPolicy.evaluate(accessibility: .denied, listenAccess: true, listenRequested: true),
+        .accessibilityRequired(.denied)
+    )
+    checkEqual(
+        "T38 notDetermined accessibility reports required",
+        InputCapturePermissionPolicy.evaluate(accessibility: .notDetermined, listenAccess: true, listenRequested: false),
+        .accessibilityRequired(.notDetermined)
+    )
+    checkEqual(
+        "T38 missing listen access reports actionable required",
+        InputCapturePermissionPolicy.evaluate(accessibility: .granted, listenAccess: false, listenRequested: false),
+        .listenAccessRequired
+    )
+    checkEqual(
+        "T38 denied listen access after request reports denied",
+        InputCapturePermissionPolicy.evaluate(accessibility: .granted, listenAccess: false, listenRequested: true),
+        .denied
+    )
+    check(
+        "T38 only granted permits capture",
+        InputCapturePermission.granted.canCapture
+            && !InputCapturePermission.listenAccessRequired.canCapture
+            && !InputCapturePermission.denied.canCapture
+            && !InputCapturePermission.accessibilityRequired(.denied).canCapture
+    )
+    check(
+        "T38 listen access message is actionable",
+        InputCapturePermission.listenAccessRequired.message.contains("System Settings")
+            && InputCapturePermission.listenAccessRequired.message.contains("Input Monitoring")
+    )
+    check(
+        "T38 denied message is actionable",
+        InputCapturePermission.denied.message.contains("System Settings")
+    )
+
+    let move = InputCaptureEncoder.encode(.mouseMove(dx: 12.5, dy: -4.25))
+    checkEqual("T38 mouse move type", move?.type, "kdeconnect.mousepad.request")
+    checkEqual("T38 mouse move dx", move?.body["dx"], .number(12.5))
+    checkEqual("T38 mouse move dy", move?.body["dy"], .number(-4.25))
+    let clampedMove = InputCaptureEncoder.encode(.mouseMove(dx: 99_999, dy: -99_999))
+    checkEqual("T38 oversized move clamps dx", clampedMove?.body["dx"], .number(4096))
+    checkEqual("T38 oversized move clamps dy", clampedMove?.body["dy"], .number(-4096))
+    check("T38 non-finite move rejected", InputCaptureEncoder.encode(.mouseMove(dx: .nan, dy: 1)) == nil)
+    check("T38 infinite move rejected", InputCaptureEncoder.encode(.mouseMove(dx: 1, dy: -.infinity)) == nil)
+    check("T38 zero move rejected", InputCaptureEncoder.encode(.mouseMove(dx: 0, dy: 0)) == nil)
+
+    let hold = InputCaptureEncoder.encode(.mouseButton(.left, down: true))
+    let release = InputCaptureEncoder.encode(.mouseButton(.left, down: false))
+    checkEqual("T38 left down is singlehold", hold?.body["singlehold"], .bool(true))
+    checkEqual("T38 left up is singlerelease", release?.body["singlerelease"], .bool(true))
+    checkEqual("T38 right down is rightclick", InputCaptureEncoder.encode(.mouseButton(.right, down: true))?.body["rightclick"], .bool(true))
+    check("T38 right up emits no packet", InputCaptureEncoder.encode(.mouseButton(.right, down: false)) == nil)
+    checkEqual("T38 middle down is middleclick", InputCaptureEncoder.encode(.mouseButton(.middle, down: true))?.body["middleclick"], .bool(true))
+    check("T38 middle up emits no packet", InputCaptureEncoder.encode(.mouseButton(.middle, down: false)) == nil)
+
+    let scroll = InputCaptureEncoder.encode(.scroll(horizontal: 2.5, vertical: -3))
+    checkEqual("T38 scroll flag", scroll?.body["scroll"], .bool(true))
+    checkEqual("T38 scroll horizontal", scroll?.body["dx"], .number(2.5))
+    checkEqual("T38 scroll vertical", scroll?.body["dy"], .number(-3))
+    let clampedScroll = InputCaptureEncoder.encode(.scroll(horizontal: 100, vertical: -100))
+    checkEqual("T38 scroll clamps horizontal", clampedScroll?.body["dx"], .number(32))
+    checkEqual("T38 scroll clamps vertical", clampedScroll?.body["dy"], .number(-32))
+    check("T38 zero scroll rejected", InputCaptureEncoder.encode(.scroll(horizontal: 0, vertical: 0)) == nil)
+    check("T38 non-finite scroll rejected", InputCaptureEncoder.encode(.scroll(horizontal: .nan, vertical: 1)) == nil)
+
+    let key = InputCaptureEncoder.encode(.key(text: "a", specialKey: nil, modifiers: [.shift, .command]))
+    checkEqual("T38 key text", key?.body["key"], .string("a"))
+    checkEqual("T38 key shift modifier", key?.body["shift"], .bool(true))
+    checkEqual("T38 key ctrl modifier", key?.body["ctrl"], .bool(false))
+    checkEqual("T38 key alt modifier", key?.body["alt"], .bool(false))
+    checkEqual("T38 key super modifier", key?.body["super"], .bool(true))
+    let special = InputCaptureEncoder.encode(.key(text: nil, specialKey: .backspace, modifiers: []))
+    checkEqual("T38 special key code", special?.body["specialKey"], .integer(1))
+    checkEqual("T38 special key has no text", special?.body["key"], nil)
+    let spaceSpecial = InputCaptureEncoder.encode(.key(text: nil, specialKey: .space, modifiers: []))
+    checkEqual("T38 space special key renders text space", spaceSpecial?.body["key"], .string(" "))
+    checkEqual("T38 space has no specialKey code", spaceSpecial?.body["specialKey"], nil)
+    check("T38 empty key rejected", InputCaptureEncoder.encode(.key(text: "", specialKey: nil, modifiers: [])) == nil)
+    check("T38 missing key payload rejected", InputCaptureEncoder.encode(.key(text: nil, specialKey: nil, modifiers: [])) == nil)
+    check(
+        "T38 control characters rejected",
+        InputCaptureEncoder.encode(.key(text: "a\nb", specialKey: nil, modifiers: [])) == nil
+            && InputCaptureEncoder.encode(.key(text: "a\u{0}b", specialKey: nil, modifiers: [])) == nil
+    )
+    check(
+        "T38 oversized text rejected",
+        InputCaptureEncoder.encode(.key(text: String(repeating: "a", count: 257), specialKey: nil, modifiers: [])) == nil
+    )
+    checkEqual(
+        "T38 256-byte text accepted",
+        InputCaptureEncoder.encode(.key(text: String(repeating: "a", count: 256), specialKey: nil, modifiers: []))?.body["key"],
+        .string(String(repeating: "a", count: 256))
+    )
+
+    let expectedCodes: [(RemoteSpecialKey, Int)] = [
+        (.backspace, 1), (.tab, 2), (.left, 4), (.up, 5), (.right, 6), (.down, 7),
+        (.pageUp, 8), (.pageDown, 9), (.home, 10), (.end, 11), (.returnKey, 12),
+        (.deleteForward, 13), (.escape, 14),
+        (.f1, 21), (.f2, 22), (.f3, 23), (.f4, 24), (.f5, 25), (.f6, 26),
+        (.f7, 27), (.f8, 28), (.f9, 29), (.f10, 30), (.f11, 31), (.f12, 32)
+    ]
+    check("T38 special key codes match KDE map", expectedCodes.allSatisfy { InputCaptureKeyMap.kdeSpecialKeyCode(for: $0.0) == $0.1 })
+    check(
+        "T38 space and letter B have no KDE special code",
+        InputCaptureKeyMap.kdeSpecialKeyCode(for: .space) == nil
+            && InputCaptureKeyMap.kdeSpecialKeyCode(for: .keyB) == nil
+    )
+    checkEqual("T38 virtual key backspace maps", InputCaptureKeyMap.specialKey(forVirtualKeyCode: 0x33), .backspace)
+    checkEqual("T38 virtual key up arrow maps", InputCaptureKeyMap.specialKey(forVirtualKeyCode: 0x7E), .up)
+    checkEqual("T38 virtual key space maps", InputCaptureKeyMap.specialKey(forVirtualKeyCode: 0x31), .space)
+    check("T38 virtual key B is not special", InputCaptureKeyMap.specialKey(forVirtualKeyCode: 0x0B) == nil)
+    check("T38 virtual key A is not special", InputCaptureKeyMap.specialKey(forVirtualKeyCode: 0x00) == nil)
+    var flags = InputCaptureModifierFlags()
+    flags.shift = true
+    flags.option = true
+    checkEqual("T38 modifier flags map to remote modifiers", flags.remoteModifiers, [.shift, .option])
+
+    var state = InputCaptureState()
+    check("T38 initial capture inactive", !state.isCapturing)
+    check("T38 start activates capture", state.start())
+    check("T38 start is idempotent", state.start() && state.isCapturing)
+    state.recordForwarded(hold!)
+    checkEqual("T38 forwarded events counted", state.forwardedEventCount, 1)
+    check("T38 left hold is tracked", state.heldLeftButton)
+    state.recordForwarded(scroll!)
+    checkEqual("T38 second forwarded event counted", state.forwardedEventCount, 2)
+    let releasedOnStop = state.stop()
+    check("T38 stop clears capturing", !state.isCapturing && !state.heldLeftButton)
+    checkEqual("T38 stop releases held left button", releasedOnStop.count, 1)
+    checkEqual("T38 stop release is singlerelease", releasedOnStop.first?.body["singlerelease"], .bool(true))
+    checkEqual("T38 second stop emits no releases", state.stop(), [])
+    state.recordForwarded(hold!)
+    checkEqual("T38 packets ignored after stop", state.forwardedEventCount, 2)
+    state.noteTapReenabled()
+    state.recordDropped()
+    check("T38 tap reenable and drop counters", state.tapReenableCount == 1 && state.droppedEventCount == 1)
+}
+
+// MARK: - T39 (US-23): input sharing protocol, policy and lifecycle
+
+private func testInputSharingProtocolAndPolicy() {
+    print("\nT39 — input sharing protocol, policy and lifecycle (US-23)")
+    checkEqual(
+        "T39 paired enabled granted starts capture",
+        InputSharingPolicy.decision(isPaired: true, isPluginEnabled: true, permission: .granted),
+        .startCapture
+    )
+    checkEqual(
+        "T39 unpaired rejected even with permission",
+        InputSharingPolicy.decision(isPaired: false, isPluginEnabled: true, permission: .granted),
+        .rejectUnpaired
+    )
+    checkEqual(
+        "T39 unpaired wins over disabled and permission",
+        InputSharingPolicy.decision(isPaired: false, isPluginEnabled: false, permission: .denied),
+        .rejectUnpaired
+    )
+    checkEqual(
+        "T39 disabled plugin rejected even with permission",
+        InputSharingPolicy.decision(isPaired: true, isPluginEnabled: false, permission: .granted),
+        .rejectDisabled
+    )
+    checkEqual(
+        "T39 missing accessibility reports permission required",
+        InputSharingPolicy.decision(
+            isPaired: true,
+            isPluginEnabled: true,
+            permission: .accessibilityRequired(.notDetermined)
+        ),
+        .permissionRequired(.accessibilityRequired(.notDetermined))
+    )
+    checkEqual(
+        "T39 missing listen access reports permission required",
+        InputSharingPolicy.decision(isPaired: true, isPluginEnabled: true, permission: .listenAccessRequired),
+        .permissionRequired(.listenAccessRequired)
+    )
+    checkEqual(
+        "T39 denied permission reports permission required",
+        InputSharingPolicy.decision(isPaired: true, isPluginEnabled: true, permission: .denied),
+        .permissionRequired(.denied)
+    )
+
+    var lifecycle = InputSharingLifecycle()
+    check(
+        "T39 lifecycle initially off",
+        !lifecycle.wantsSharing && !lifecycle.isSharingEnabled && !lifecycle.isRemoteControlActive
+    )
+    check(
+        "T39 unpaired enable does not start",
+        !lifecycle.setUserEnabled(true, decision: .rejectUnpaired)
+            && !lifecycle.isSharingEnabled && !lifecycle.wantsSharing
+    )
+    check(
+        "T39 permission-required enable does not start",
+        !lifecycle.setUserEnabled(true, decision: .permissionRequired(.denied))
+            && !lifecycle.isSharingEnabled
+    )
+    check(
+        "T39 granted enable starts sharing",
+        lifecycle.setUserEnabled(true, decision: .startCapture)
+            && lifecycle.wantsSharing && lifecycle.isSharingEnabled
+    )
+    check(
+        "T39 remote enable is no-op when already sharing",
+        !lifecycle.incomingEnable(decision: .startCapture)
+    )
+    check(
+        "T39 local disable stops sharing",
+        !lifecycle.setUserEnabled(false, decision: .stopCapture)
+            && !lifecycle.wantsSharing && !lifecycle.isSharingEnabled
+    )
+    check(
+        "T39 remote enable cannot start without local opt-in",
+        !lifecycle.incomingEnable(decision: .startCapture) && !lifecycle.isSharingEnabled
+    )
+    check(
+        "T39 remote disable clears inactive state",
+        lifecycle.incomingDisable() == false && !lifecycle.isSharingEnabled
+    )
+    _ = lifecycle.setUserEnabled(true, decision: .startCapture)
+    lifecycle.setRemoteControlActive(true)
+    check(
+        "T39 remote disable clears active sharing and control",
+        lifecycle.incomingDisable() && !lifecycle.isSharingEnabled && !lifecycle.isRemoteControlActive
+    )
+    _ = lifecycle.setUserEnabled(true, decision: .startCapture)
+    check(
+        "T39 teardown clears active sharing",
+        lifecycle.teardown() && !lifecycle.wantsSharing
+            && !lifecycle.isSharingEnabled && !lifecycle.isRemoteControlActive
+    )
+    _ = lifecycle.setUserEnabled(true, decision: .startCapture)
+    check(
+        "T39 permission revoke stops active sharing",
+        lifecycle.permissionRevoked() && !lifecycle.isSharingEnabled && !lifecycle.wantsSharing
+    )
+    check("T39 second permission revoke is no-op", !lifecycle.permissionRevoked())
+
+    var deviceA = InputSharingLifecycle()
+    var deviceB = InputSharingLifecycle()
+    _ = deviceA.setUserEnabled(true, decision: .startCapture)
+    check(
+        "T39 device lifecycles are isolated",
+        deviceA.isSharingEnabled && !deviceB.isSharingEnabled && !deviceB.wantsSharing
+    )
+
+    checkEqual(
+        "T39 release packet parsed",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices",
+            body: ["releaseDeltax": 10, "releaseDeltay": -5.5]
+        ),
+        .release(deltaX: 10, deltaY: -5.5)
+    )
+    checkEqual(
+        "T39 partial release delta parsed",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["releaseDeltax": 3]),
+        .release(deltaX: 3, deltaY: nil)
+    )
+    checkEqual(
+        "T39 malformed release delta rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["releaseDeltax": "abc"]),
+        .ignored(.malformed)
+    )
+    checkEqual(
+        "T39 non-finite release delta rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["releaseDeltay": Double.nan]),
+        .ignored(.nonFinite)
+    )
+    checkEqual(
+        "T39 oversized release delta rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["releaseDeltax": 2_000_000]),
+        .ignored(.outOfRange)
+    )
+    checkEqual(
+        "T39 disable flag parsed from share packet",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["enabled": false]),
+        .disableRequested
+    )
+    checkEqual(
+        "T39 stop action parsed from share packet",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["action": "stop"]),
+        .disableRequested
+    )
+    checkEqual(
+        "T39 enable flag parsed from share packet",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices", body: ["enabled": true]),
+        .enableRequested
+    )
+    checkEqual(
+        "T39 start action parsed from request",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["action": "start"]),
+        .enableRequested
+    )
+    checkEqual(
+        "T39 disable request parsed from request",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["enabled": false]),
+        .disableRequested
+    )
+    checkEqual(
+        "T39 stop flag wins over edge",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["stop": true, "exitEdge": 4]
+        ),
+        .disableRequested
+    )
+    checkEqual(
+        "T39 unknown action rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["action": "explode"]),
+        .ignored(.invalidState)
+    )
+    checkEqual(
+        "T39 malformed state flag rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["enabled": "maybe"]),
+        .ignored(.invalidState)
+    )
+    checkEqual(
+        "T39 empty packet ignored",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: [:]),
+        .ignored(.empty)
+    )
+    checkEqual(
+        "T39 unsupported packet type ignored",
+        InputSharingProtocol.parse(type: "kdeconnect.ping", body: [:]),
+        .ignored(.unsupportedType)
+    )
+
+    checkEqual(
+        "T39 right exit edge entry parsed",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["exitEdge": 4, "deltax": 120, "deltay": 300]
+        ),
+        .edgeEntry(InputSharingEntryPoint(edge: .right, deltaX: 120, deltaY: 300))
+    )
+    checkEqual(
+        "T39 startEdge alias parses top edge",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["startEdge": 1]),
+        .edgeEntry(InputSharingEntryPoint(edge: .top, deltaX: 0, deltaY: 0))
+    )
+    checkEqual(
+        "T39 numeric string edge tolerated",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["exitEdge": "8", "deltax": "50"]
+        ),
+        .edgeEntry(InputSharingEntryPoint(edge: .bottom, deltaX: 50, deltaY: 0))
+    )
+    checkEqual(
+        "T39 invalid edge value rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["exitEdge": 3]),
+        .ignored(.unknownEdge)
+    )
+    checkEqual(
+        "T39 zero edge rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["exitEdge": 0]),
+        .ignored(.unknownEdge)
+    )
+    checkEqual(
+        "T39 fractional edge rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["exitEdge": 2.5]),
+        .ignored(.unknownEdge)
+    )
+    checkEqual(
+        "T39 malformed edge rejected",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["exitEdge": "left"]),
+        .ignored(.malformed)
+    )
+    checkEqual(
+        "T39 non-finite edge delta rejected",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["exitEdge": 2, "deltax": Double.infinity]
+        ),
+        .ignored(.nonFinite)
+    )
+    checkEqual(
+        "T39 oversized edge delta rejected",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["exitEdge": 2, "deltay": -2_000_000]
+        ),
+        .ignored(.outOfRange)
+    )
+    checkEqual(
+        "T39 nested malformed values rejected safely",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["exitEdge": ["x": 1], "deltax": [1, 2], "enabled": NSNull()]
+        ),
+        .ignored(.malformed)
+    )
+
+    let pointerMove = InputSharingProtocol.parse(
+        type: "kdeconnect.shareinputdevices.request",
+        body: ["dx": 12, "dy": -8]
+    )
+    if case .pointer(let request) = pointerMove {
+        checkEqual("T39 pointer fallback parses movement", request.movement, PointerDelta(dx: 12, dy: -8))
+    } else {
+        check("T39 pointer fallback parses movement", false, "got \(pointerMove)")
+    }
+    let pointerClick = InputSharingProtocol.parse(
+        type: "kdeconnect.shareinputdevices",
+        body: ["singleclick": true]
+    )
+    if case .pointer(let request) = pointerClick {
+        checkEqual("T39 pointer fallback parses click", request.buttonEvents, [.click(.left, count: 1)])
+    } else {
+        check("T39 pointer fallback parses click", false, "got \(pointerClick)")
+    }
+    checkEqual(
+        "T39 malformed pointer fields ignored safely",
+        InputSharingProtocol.parse(
+            type: "kdeconnect.shareinputdevices.request",
+            body: ["dx": "abc", "dy": true]
+        ),
+        .ignored(.empty)
+    )
+    checkEqual(
+        "T39 numeric non-finite pointer field ignored safely",
+        InputSharingProtocol.parse(type: "kdeconnect.shareinputdevices.request", body: ["dx": Double.nan]),
+        .ignored(.empty)
+    )
+    checkEqual(
+        "T39 session enable encoding",
+        InputSharingProtocol.encodeSessionState(enabled: true),
+        InputCapturePacket(type: "kdeconnect.shareinputdevices.request", body: ["enabled": .bool(true)])
+    )
+    checkEqual(
+        "T39 session disable encoding",
+        InputSharingProtocol.encodeSessionState(enabled: false),
+        InputCapturePacket(type: "kdeconnect.shareinputdevices.request", body: ["enabled": .bool(false)])
+    )
+
+    let bounds = RemotePointerBounds(x: 0, y: 0, width: 1000, height: 500)
+    checkEqual(
+        "T39 bottom exit enters top edge",
+        InputSharingMath.entryPoint(exitEdge: .bottom, deltaX: 50, deltaY: 999, in: bounds),
+        RemotePointerPoint(x: 50, y: 0)
+    )
+    checkEqual(
+        "T39 top exit enters bottom edge",
+        InputSharingMath.entryPoint(exitEdge: .top, deltaX: 50, deltaY: 999, in: bounds),
+        RemotePointerPoint(x: 50, y: 500)
+    )
+    checkEqual(
+        "T39 right exit enters left edge",
+        InputSharingMath.entryPoint(exitEdge: .right, deltaX: 999, deltaY: 100, in: bounds),
+        RemotePointerPoint(x: 0, y: 100)
+    )
+    checkEqual(
+        "T39 left exit enters right edge",
+        InputSharingMath.entryPoint(exitEdge: .left, deltaX: 999, deltaY: 100, in: bounds),
+        RemotePointerPoint(x: 1000, y: 100)
+    )
+    checkEqual(
+        "T39 entry point clamps offsets",
+        InputSharingMath.entryPoint(exitEdge: .bottom, deltaX: 5000, deltaY: 0, in: bounds),
+        RemotePointerPoint(x: 1000, y: 0)
+    )
+    check(
+        "T39 entry point rejects invalid bounds",
+        InputSharingMath.entryPoint(
+            exitEdge: .left,
+            deltaX: 0,
+            deltaY: 0,
+            in: RemotePointerBounds(x: 0, y: 0, width: 0, height: 10)
+        ) == nil
+    )
+    check(
+        "T39 entry point rejects non-finite delta",
+        InputSharingMath.entryPoint(exitEdge: .left, deltaX: 0, deltaY: .nan, in: bounds) == nil
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -4999,6 +5769,9 @@ testMousepadRequestParsing()
 testRemoteKeyboardParsing()
 testPresenterProtocol()
 testRemoteInputActivityState()
+testDigitizerProtocol()
+testInputCapturePolicyAndEncoding()
+testInputSharingProtocolAndPolicy()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

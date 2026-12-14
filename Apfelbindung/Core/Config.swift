@@ -165,13 +165,14 @@ class Config: ObservableObject {
         UserDefaults.standard.set(Array(timestamps), forKey: "consumedPairTimestamps_\(id)")
     }
 
-    private static let currentPluginDefaultsVersion = 5
+    private static let currentPluginDefaultsVersion = 6
     private static let defaultPluginIdsIntroduced: [(version: Int, ids: Set<String>)] = [
         (1, ["contacts"]),
         (2, ["lockdevice", "connectivity-report", "screensaver-inhibit"]),
         (3, ["runcommand"]),
         (4, ["mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume"]),
-        (5, ["mousepad", "remotekeyboard", "presenter"])
+        (5, ["mousepad", "remotekeyboard", "presenter"]),
+        (6, ["digitizer", "inputsharing"])
     ]
 
     func enabledPlugins(for deviceId: String) -> Set<String> {

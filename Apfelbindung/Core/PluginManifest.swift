@@ -265,6 +265,33 @@ enum PluginManifests {
             incomingCapabilities: ["kdeconnect.presenter"],
             outgoingCapabilities: [],
             defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "digitizer",
+            displayName: "Digitizer",
+            description: "Use a paired phone as a drawing tablet",
+            iconName: "pencil.tip.crop.circle",
+            incomingCapabilities: [
+                "kdeconnect.digitizer",
+                "kdeconnect.digitizer.session"
+            ],
+            outgoingCapabilities: [],
+            defaultEnabled: true
+        ),
+        PluginManifest(
+            id: "inputsharing",
+            displayName: "Input Sharing",
+            description: "Share keyboard and mouse with a paired device",
+            iconName: "arrow.left.arrow.right",
+            incomingCapabilities: [
+                "kdeconnect.shareinputdevices",
+                "kdeconnect.shareinputdevices.request"
+            ],
+            outgoingCapabilities: [
+                "kdeconnect.mousepad.request",
+                "kdeconnect.shareinputdevices.request"
+            ],
+            defaultEnabled: true
         )
     ]
 
