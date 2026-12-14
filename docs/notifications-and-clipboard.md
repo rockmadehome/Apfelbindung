@@ -1,28 +1,28 @@
-# Notificaciones y portapapeles
+# Notifications and clipboard
 
-En Apfelbindung, abre **Settings → Plugins** y busca el dispositivo emparejado. Las preferencias se guardan por dispositivo.
+In Apfelbindung, open **Settings → Plugins** and select the paired device. Preferences are stored per device.
 
-## Notificaciones
+## Notifications
 
-- En **Notifications → Notification apps…** puedes elegir qué apps del teléfono aparecen en este Mac. La lista se llena a medida que llegan notificaciones. Desactivar una app también oculta las notificaciones que ya mostró en el Mac, sin borrarlas en el teléfono.
-- Para impedir que una app envíe sus notificaciones, elige las apps permitidas en la configuración del complemento de notificaciones de **KDE Connect en Android**. El filtro del Mac solo controla lo que Apfelbindung muestra después de recibirlo; no controla los avisos del complemento independiente de llamadas.
-- Si Android incluye acciones en una notificación, puedes ejecutarlas desde **Phone actions** en la lista de Apfelbindung.
-- macOS no ofrece una API pública para reenviar las notificaciones de otras apps del Mac a Android. Apfelbindung no admite esa dirección.
+- In **Notifications → Notification apps…** you can choose which phone apps appear on this Mac. The list fills in as notifications arrive. Disabling an app also hides the notifications it already showed on the Mac, without deleting them on the phone.
+- To stop an app from sending its notifications, choose the allowed apps in the notification add-on settings of **KDE Connect on Android**. The Mac filter only controls what Apfelbindung displays after receiving it; it does not control alerts from the separate calls add-on.
+- If Android includes actions in a notification, you can run them from **Phone actions** in the Apfelbindung list.
+- macOS does not provide a public API to forward notifications from other Mac apps to Android. Apfelbindung does not support that direction.
 
-## Portapapeles de texto
+## Text clipboard
 
-En **Clipboard Sync** puedes activar por separado **Send Mac clipboard automatically** y **Receive phone clipboard**. **Send clipboard now** envía el texto actual del Mac una vez, aunque el envío automático esté desactivado.
+In **Clipboard Sync** you can enable **Send Mac clipboard automatically** and **Receive phone clipboard** separately. **Send clipboard now** sends the current Mac text once, even when automatic sending is off.
 
-Desde Android 10, Android normalmente impide que KDE Connect lea el portapapeles en segundo plano. Apfelbindung puede aplicar automáticamente el texto que recibe, pero no puede hacer que el teléfono lo envíe. Si copiar en otra app no envía el texto, abre KDE Connect en el teléfono, selecciona el Mac y usa **Enviar portapapeles**.
+Since Android 10, Android normally prevents KDE Connect from reading the clipboard in the background. Apfelbindung can apply received text automatically, but it cannot make the phone send it. If copying in another app does not send the text, open KDE Connect on the phone, select the Mac, and use **Send clipboard**.
 
-## Verificación en macOS y Android
+## Verification on macOS and Android
 
-| Prueba | Resultado esperado |
+| Test | Expected result |
 | --- | --- |
-| Envía dos notificaciones de la misma app con imágenes distintas, o actualiza una notificación sin cambiar su texto. | Cada una muestra su imagen; una actualización que no trae imagen ni hash no conserva la anterior. |
-| Actualiza o cancela una notificación mientras descarga su imagen. | La descarga anterior no reemplaza la actualización ni restaura la notificación cancelada. |
-| Bloquea una app, envía otra notificación de esa app y reinicia Apfelbindung. | No aparece en el Mac y el filtro se conserva; las demás apps y dispositivos no cambian. |
-| Ejecuta una acción de Android desde **Phone actions** o responde desde un aviso compatible de macOS. | KDE Connect ejecuta la acción o entrega la respuesta para esa notificación. |
-| Envía `A` desde Android, copia `B` en el Mac y vuelve a enviar `A` desde Android. | El Mac vuelve a pegar `A`; recibir texto no lo reenvía a Android ni a otro dispositivo conectado. |
-| Desactiva **Receive phone clipboard** y envía otro texto desde Android. | El portapapeles del Mac no cambia. |
-| Copia texto nuevo en el Mac con el teléfono desconectado y vuelve a conectarlo. | Una sincronización de conexión con una marca de tiempo anterior no reemplaza ese texto. |
+| Send two notifications from the same app with different images, or update a notification without changing its text. | Each one shows its image; an update that carries no image or hash does not keep the previous one. |
+| Update or cancel a notification while its image is downloading. | The earlier download does not replace the update or restore the canceled notification. |
+| Block an app, send another notification from that app, and restart Apfelbindung. | It does not appear on the Mac and the filter is kept; other apps and devices are unchanged. |
+| Run an Android action from **Phone actions** or reply from a compatible macOS alert. | KDE Connect executes the action or delivers the reply for that notification. |
+| Send `A` from Android, copy `B` on the Mac, and send `A` from Android again. | The Mac pastes `A` again; receiving text does not forward it to Android or another connected device. |
+| Disable **Receive phone clipboard** and send other text from Android. | The Mac clipboard does not change. |
+| Copy new text on the Mac while the phone is disconnected and then reconnect it. | A connection sync with an earlier timestamp does not replace that text. |

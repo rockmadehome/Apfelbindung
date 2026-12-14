@@ -1,9 +1,9 @@
 # Apfelbindung — Full Technical Specification
 ## A Native macOS KDE Connect Client
 
-> **Nota (fork):** este documento es la especificación original de KonnectMac,
-> conservada como referencia histórica. Describe el protocolo v7; el fork ya habla
-> protocolo v8 (ver `Apfelbindung/Core/NetworkPacket.swift`).
+> **Note (fork):** this document is the original KonnectMac specification,
+> kept as a historical reference. It describes protocol v7; the fork already speaks
+> protocol v8 (see `Apfelbindung/Core/NetworkPacket.swift`).
 
 **Version:** 1.0
 **Date:** March 2026
