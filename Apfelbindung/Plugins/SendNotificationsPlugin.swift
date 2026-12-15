@@ -88,8 +88,8 @@ final class SendNotificationsPlugin: PluginProtocol, ObservableObject {
         return outcome
     }
 
-    /// Sends an app-originated local notification. Intended for S12 wiring of
-    /// supported Apfelbindung notifications only.
+    /// Sends an app-originated local notification. Only supported Apfelbindung
+    /// sources call this (test button and file-received alerts).
     @discardableResult
     func sendLocalNotification(
         id: String,
@@ -111,6 +111,32 @@ final class SendNotificationsPlugin: PluginProtocol, ObservableObject {
         )
         apply(outcome)
         return outcome
+    }
+
+    /// Wired Mac-local source: notify the paired phone when a file was received
+    /// from it (never mirrors phone notifications). Policy still suppresses when
+    /// the plugin/experimental toggle is off or the device is unpaired.
+    @discardableResult
+    func sendFileReceivedNotification(filename: String, uniqueID: String) -> SendNotificationsOutcome {
+        guard let content = OutgoingNotificationCodec.fileReceivedContent(uniqueID: uniqueID, filename: filename) else {
+            return .failed(reason: String(localized: "Could not build the file notification."))
+        }
+        return sendLocalNotification(
+            id: content.id,
+            appName: content.appName,
+            title: content.title,
+            text: content.text
+        )
+    }
+
+    /// Records an incoming remote notification ID so the loop guard actively
+    /// prevents echoing it back to the phone.
+    func noteIncomingRemoteNotification(id: String) {
+        service.noteIncomingRemoteNotification(id: id)
+    }
+
+    func isOutgoingNotificationBlocked(id rawID: String) -> Bool {
+        service.loopGuardBlocksOutgoing(id: rawID)
     }
 
     /// Persists the per-device experimental opt-in and refreshes observable state.

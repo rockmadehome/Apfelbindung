@@ -42,7 +42,7 @@ struct UpdatesPanelView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        Text("Checks run only when you press Check Now. The app contacts the GitHub Releases API and downloads signed/untrusted packages only after you start a download; network, rate-limit, and invalid responses are reported here without blocking the app.")
+                        Text("Checks run only when you press Check Now. The app contacts the GitHub Releases API; downloads are restricted to GitHub release hosts and require a published SHA-256 checksum before the package can be opened in macOS Installer. Network, rate-limit, and invalid responses are reported here without blocking the app.")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -58,7 +58,7 @@ struct UpdatesPanelView: View {
                 BannerView(
                     icon: "info.circle",
                     title: String(localized: "Installation flow"),
-                    message: String(localized: "Downloaded .pkg installers open through macOS Installer. Apfelbindung verifies the SHA-256 checksum when the release publishes one and shows clear errors if verification fails."),
+                    message: String(localized: "Downloaded .pkg installers open through macOS Installer. A release must publish a SHA-256 checksum; Apfelbindung verifies it before download completes and removes mismatched or unverified packages, so Open Installer stays disabled unless verification succeeded."),
                     tint: AppTheme.green
                 )
             }
@@ -205,15 +205,25 @@ struct UpdatesPanelView: View {
                     switch updater.downloadState {
                     case .idle:
                         HStack {
-                            Text("Download the .pkg installer for the new version.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Download the .pkg installer for the new version.")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                                if updater.availableUpdate?.packageAvailable == true,
+                                   updater.availableUpdate?.checksumAsset == nil {
+                                    Text(UpdateMessages.checksumRequired)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(AppTheme.amber)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
                             Spacer()
                             if updater.availableUpdate?.packageAvailable == true {
                                 Button("Download Update") { downloadNow() }
                                     .controlSize(.small)
                                     .buttonStyle(.borderedProminent)
                                     .tint(AppTheme.green)
+                                    .disabled(updater.availableUpdate?.checksumAsset == nil)
                             }
                         }
                     case .downloading(let progress):
@@ -267,7 +277,9 @@ struct UpdatesPanelView: View {
                             HStack(spacing: 8) {
                                 Button("Open Installer") {
                                     if !updater.openDownloadedInstaller() {
-                                        actionError = String(localized: "Could not open the downloaded installer package.")
+                                        actionError = result.verified
+                                            ? String(localized: "Could not open the downloaded installer package.")
+                                            : UpdateMessages.checksumRequired
                                     } else {
                                         actionError = nil
                                     }
@@ -275,6 +287,7 @@ struct UpdatesPanelView: View {
                                 .controlSize(.small)
                                 .buttonStyle(.borderedProminent)
                                 .tint(AppTheme.green)
+                                .disabled(!result.verified)
                                 Button("Reveal in Finder") {
                                     if !updater.revealDownloadedInstaller() {
                                         actionError = String(localized: "Could not reveal the downloaded package in Finder.")

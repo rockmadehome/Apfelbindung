@@ -428,38 +428,37 @@ class SMSPlugin: PluginProtocol {
             ?? int64Value(body["threadId"]?.value)
             ?? int64Value(body["threadID"]?.value)
 
-        if let partId, let uniqueIdentifier,
-           let index = pendingAttachmentRequests.firstIndex(where: {
-               $0.partId == partId && $0.uniqueIdentifier == uniqueIdentifier
-           }) {
-            return index
-        }
-        if let partId, let index = pendingAttachmentRequests.firstIndex(where: { $0.partId == partId }) {
-            return index
-        }
-        if let uniqueIdentifier, let index = pendingAttachmentRequests.firstIndex(where: { $0.uniqueIdentifier == uniqueIdentifier }) {
-            return index
-        }
-        if let threadId {
-            let candidates = pendingAttachmentRequests.enumerated()
-                .filter { $0.element.threadId == threadId }
-                .sorted { $0.element.createdAt < $1.element.createdAt }
-            if let first = candidates.first { return first.offset }
-        }
-        if let index = pendingAttachmentRequests.firstIndex(where: { pending in
-            guard let attachment = SMSStore.shared.attachment(
+        let pendingMatches = pendingAttachmentRequests.enumerated().map { offset, pending -> SMSPendingAttachmentMatch in
+            var names: [String] = []
+            if let attachment = SMSStore.shared.attachment(
                 deviceId: device.id,
                 threadId: pending.threadId,
                 messageId: pending.messageId,
                 attachmentId: pending.attachmentId
-            ) else { return false }
-            return filename == attachment.name || filename == attachment.uniqueIdentifier || filename == attachment.displayName
-        }) {
-            return index
+            ) {
+                for name in [attachment.name, attachment.uniqueIdentifier, attachment.displayName]
+                where name?.isEmpty == false {
+                    if let name, !names.contains(name) { names.append(name) }
+                }
+            }
+            return SMSPendingAttachmentMatch(
+                index: offset,
+                threadId: pending.threadId,
+                messageId: pending.messageId,
+                attachmentId: pending.attachmentId,
+                partId: pending.partId,
+                uniqueIdentifier: pending.uniqueIdentifier,
+                createdAt: pending.createdAt,
+                attachmentNames: names
+            )
         }
-        return pendingAttachmentRequests.enumerated()
-            .sorted { $0.element.createdAt < $1.element.createdAt }
-            .first?.offset
+        return SMSAttachmentRequestMatcher.match(
+            pending: pendingMatches,
+            partId: partId,
+            uniqueIdentifier: uniqueIdentifier,
+            threadId: threadId,
+            filename: filename
+        )
     }
 
     private func int64Value(_ value: Any?) -> Int64? {

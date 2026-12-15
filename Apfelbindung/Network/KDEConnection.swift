@@ -69,6 +69,26 @@ class KDEConnection {
     private var disconnectOnce = false
     private let queue = DispatchQueue(label: "kdeconnection", qos: .userInitiated)
 
+    // MARK: - Peer authentication boundary (F-01/F-02)
+    private let admissionLock = NSLock()
+    private var admissionGate = ConnectionAdmissionGate<NetworkPacket>()
+    /// Pre-TLS identity is provisional only: parsed to identify the pairing
+    /// candidate for the certificate decision, never dispatched before TLS auth.
+    private var provisionalIdentity: NetworkPacket?
+
+    /// Called on the connection queue immediately after the TLS handshake and
+    /// before sending/delivering identity, `onTLSReady`, or entering the read
+    /// loop. Must fail closed when the peer certificate is not trusted.
+    var evaluatePeerAtHandshake: ((_ peerCertificateData: Data?, _ provisionalIdentity: NetworkPacket?) -> PeerAuthorizationDecision)?
+
+    var peerAuthorizationState: PeerAuthorizationState {
+        admissionLock.lock()
+        defer { admissionLock.unlock() }
+        return admissionGate.state
+    }
+
+    var peerAuthorized: Bool { peerAuthorizationState.isAuthorized }
+
     var onIdentityReceived: ((NetworkPacket) -> Void)?
     var onTLSReady: (() -> Void)?
     var onPacketReceived: ((NetworkPacket) -> Void)?
@@ -343,6 +363,43 @@ class KDEConnection {
         _lastPacketTime = Date()  // Reset idle timer from TLS establishment, not connection creation
         KLog.log("[KDEConn] TLS established with \(host) (server=\(isTLSServer))")
 
+        // Certificate pin/trust check at the connection boundary, BEFORE sending
+        // or delivering identity, onTLSReady, or starting the packet read loop.
+        let peerCertData = getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+        let decision = evaluatePeerAtHandshake?(peerCertData, provisionalIdentity)
+            ?? .rejected(.missingPeerCertificate)
+        switch decision {
+        case .rejected(let reason):
+            KLog.log("[Security] Rejected TLS peer for \(host): \(reason.logLabel)", level: .error)
+            admissionLock.lock()
+            _ = admissionGate.authorize(.rejected(reason))
+            admissionLock.unlock()
+            setEndReason(.tlsFailure)
+            cleanupSSL()
+            let failedFd = _fd
+            _fd = -1
+            if failedFd >= 0 { Darwin.close(failedFd) }
+            _running = false
+            DispatchQueue.main.async { [weak self] in
+                self?.onDisconnected?()
+            }
+            return
+        case .awaitIdentity:
+            // TLS is established but peer identity/certificate binding is not
+            // resolved yet. Only identity packets may proceed to DeviceManager;
+            // non-identity packets are held in the bounded admission gate until
+            // DeviceManager calls authorizePeer() after validating the identity.
+            break
+        case .authorizedPaired, .authorizedUnpaired:
+            admissionLock.lock()
+            _ = admissionGate.authorize(decision.state)
+            admissionLock.unlock()
+            if let deviceId = decision.state.authorizedDeviceId {
+                remoteDeviceId = deviceId
+            }
+            KLog.log("[KDEConn] Peer authorized for \(decision.state.authorizedDeviceId ?? "unknown") (paired=\(decision.state.isPairedAuthorized))")
+        }
+
         // Send identity over TLS
         if let data = cachedIdentityData, let ctx = sslContext {
             var totalWritten = 0
@@ -375,8 +432,17 @@ class KDEConnection {
         var timeout = timeval(tv_sec: 0, tv_usec: 500000)
         setsockopt(_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
 
-        DispatchQueue.main.async { [weak self] in
-            self?.onTLSReady?()
+        // Deliver the provisional pre-TLS identity only after TLS certificate
+        // authorization succeeded. It was never dispatched before this point.
+        if peerAuthorized, let provisional = provisionalIdentity {
+            DispatchQueue.main.async { [weak self] in
+                self?.onIdentityReceived?(provisional)
+            }
+        }
+        if peerAuthorized {
+            DispatchQueue.main.async { [weak self] in
+                self?.onTLSReady?()
+            }
         }
 
         // Main read loop — use locked `running` getter to prevent data race with disconnect()
@@ -386,16 +452,14 @@ class KDEConnection {
             if let packet = readTLSPacket() {
                 _lastPacketTime = Date()
                 if packet.type == "kdeconnect.identity" {
-                    remoteDeviceId = packet.body["deviceId"]?.value as? String
-                    KLog.log("[KDEConn] Received TLS identity from \(remoteDeviceId ?? "unknown")")
+                    let reportedId = packet.body["deviceId"]?.value as? String
+                    KLog.log("[KDEConn] Received TLS identity from \(reportedId ?? "unknown")")
                     DispatchQueue.main.async { [weak self] in
                         guard let self = self else { return }
                         self.onIdentityReceived?(packet)
                     }
                 } else {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onPacketReceived?(packet)
-                    }
+                    handleNonIdentityPacket(packet)
                 }
             } else {
                 // readTLSPacket returned nil — timeout, skip, or error
@@ -461,6 +525,57 @@ class KDEConnection {
         return true
     }
 
+    /// Deliver an already-authorized packet, or hold/reject it while peer auth is pending.
+    private func handleNonIdentityPacket(_ packet: NetworkPacket) {
+        let admission: ConnectionAdmissionGate<NetworkPacket>.NonIdentityAdmission
+        admissionLock.lock()
+        admission = admissionGate.admitNonIdentity(packet)
+        admissionLock.unlock()
+        switch admission {
+        case .deliver:
+            DispatchQueue.main.async { [weak self] in
+                self?.onPacketReceived?(packet)
+            }
+        case .hold:
+            KLog.log("[KDEConn] Holding packet type=\(packet.type) from \(host) until peer auth")
+        case .dropOverflow:
+            KLog.log("[KDEConn] Too many unauthenticated packets from \(host) — closing", level: .error)
+            admissionLock.lock()
+            admissionGate.reject(.certificateMismatch)
+            admissionLock.unlock()
+            running = false
+        case .dropRejected:
+            KLog.log("[KDEConn] Dropped packet from rejected peer \(host)")
+        }
+    }
+
+    /// Called by DeviceManager after it validates a TLS identity for a
+    /// connection that completed TLS while awaiting identity. Flushes held
+    /// non-identity packets only after authorization is established.
+    func authorizePeer(_ state: PeerAuthorizationState) {
+        guard state.isAuthorized else { return }
+        admissionLock.lock()
+        let flushed = admissionGate.authorize(state)
+        admissionLock.unlock()
+        if let deviceId = state.authorizedDeviceId {
+            remoteDeviceId = deviceId
+        }
+        for packet in flushed {
+            DispatchQueue.main.async { [weak self] in
+                self?.onPacketReceived?(packet)
+            }
+        }
+    }
+
+    /// Fail closed: permanently reject this connection after an identity or
+    /// certificate validation failure and stop the read loop.
+    func rejectPeerAuthorization(_ reason: PeerAuthorizationRejectReason = .certificateMismatch) {
+        admissionLock.lock()
+        admissionGate.reject(reason)
+        admissionLock.unlock()
+        disconnect()
+    }
+
     private func readTLSPacket() -> NetworkPacket? {
         guard let ctx = sslContext, _running else { return nil }
 
@@ -495,8 +610,8 @@ class KDEConnection {
             if let packet = NetworkPacket.deserialize(from: line) {
                 return packet
             }
-            let preview = String(data: line.prefix(100), encoding: .utf8) ?? "(binary)"
-            KLog.log("[KDEConn] Skipped invalid packet (\(line.count) bytes): \(preview)")
+            // Never log raw packet bytes: malformed payloads may contain user content.
+            KLog.log("[KDEConn] Skipped invalid packet (\(line.count) bytes)")
         }
 
         return nil
@@ -646,7 +761,7 @@ class KDEConnection {
                 return false
             }
             if let packet = identityPacketIfPresent(in: line) {
-                deliverPreTLSIdentity(packet)
+                storeProvisionalIdentity(packet)
             }
             return true
         case .omitted:
@@ -656,7 +771,7 @@ class KDEConnection {
                 KLog.log("[KDEConn] Rejected pre-TLS packet from \(host): expected connection packet or identity", level: .error)
                 return false
             }
-            deliverPreTLSIdentity(packet)
+            storeProvisionalIdentity(packet)
             return true
         }
     }
@@ -670,13 +785,13 @@ class KDEConnection {
         return NetworkPacket.deserialize(from: line)
     }
 
-    private func deliverPreTLSIdentity(_ packet: NetworkPacket) {
-        remoteDeviceId = packet.body["deviceId"]?.value as? String
-        KLog.log("[KDEConn] Received identity from \(remoteDeviceId ?? "unknown") at \(host)")
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self else { return }
-            self.onIdentityReceived?(packet)
-        }
+    /// Keep pre-TLS identity strictly provisional: it only supplies the
+    /// candidate deviceId for the certificate decision at TLS completion and
+    /// is dispatched to DeviceManager only after successful authorization.
+    private func storeProvisionalIdentity(_ packet: NetworkPacket) {
+        provisionalIdentity = packet
+        let deviceId = packet.body["deviceId"]?.value as? String ?? "unknown"
+        KLog.log("[KDEConn] Stored provisional pre-TLS identity from \(deviceId) at \(host)")
     }
 
     private func abortIncoming(reason: String) {

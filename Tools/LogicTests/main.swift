@@ -898,7 +898,12 @@ private func testPairingTimestampsAndDialogs() {
     check("T8 already-paired confirmation does not open a dialog", !state.isShowingIncomingDialog("paired"))
 
     // Outbound pending request validation.
-    let request = state.beginOutgoingRequest(deviceId: "pending", now: now)
+    let pendingCert = Data([0x30, 0x82, 0x01, 0x02])
+    let request = state.beginOutgoingRequest(
+        deviceId: "pending",
+        now: now,
+        confirmedCertificate: pendingCert
+    )
     checkEqual(
         "T8 pending outgoing timestamp is cached for verification key",
         state.cachedPairTimestamp(for: "pending"),
@@ -910,9 +915,22 @@ private func testPairingTimestampsAndDialogs() {
         .ignorePendingOutgoing
     )
     checkEqual(
-        "T8 pending acceptance with matching timestamp is allowed",
-        state.evaluateOutgoingAcceptance(deviceId: "pending", remoteTimestamp: request.timestamp),
+        "T8 pending acceptance with matching timestamp and cert is allowed",
+        state.evaluateOutgoingAcceptance(
+            deviceId: "pending",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: pendingCert
+        ),
         .accept(timestamp: request.timestamp)
+    )
+    checkEqual(
+        "T8 pending acceptance with changed cert is rejected",
+        state.evaluateOutgoingAcceptance(
+            deviceId: "pending",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: Data([0x30, 0x82, 0x09, 0x09])
+        ),
+        .rejectCertificateMismatch
     )
     checkEqual(
         "T8 pending acceptance with mismatched timestamp is rejected",
@@ -2418,9 +2436,9 @@ private func testContactsPolicyAndEnrichment() {
         .respondEmpty
     )
     checkEqual(
-        "T19 paired notDetermined requests permission on demand",
+        "T19 paired notDetermined responds empty and never prompts remotely",
         ContactsRequestPolicy.decision(isPaired: true, authorization: .notDetermined, request: .allUIDTimestamps),
-        .requestPermission
+        .respondEmpty
     )
     checkEqual(
         "T19 paired authorized serves data",
@@ -6082,9 +6100,9 @@ private func testSFTPProtocolAndPolicy() {
         .ignoreDisabled
     )
     checkEqual(
-        "T40 paired enabled session accepted",
+        "T40 paired enabled session stored as pending (no auto-mount)",
         SFTPPolicy.incomingDecision(for: validIncoming, isPaired: true, isPluginEnabled: true),
-        .acceptSession
+        .storeSession
     )
     checkEqual(
         "T40 paired incoming server request is unsupported",
@@ -6929,6 +6947,39 @@ private func testUpdateChecker() {
         !UpdateURLPolicy.isSecureHTTPS(URL(string: "https://user:pass@example.com/a.pkg"))
     )
     check("T43 nil URL rejected", !UpdateURLPolicy.isSecureHTTPS(nil))
+    check(
+        "T43 trusted GitHub release asset URL allowed",
+        UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg"))
+    )
+    check(
+        "T43 GitHub redirect asset hosts allowed",
+        UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://objects.githubusercontent.com/github-production-release-asset/x"))
+            && UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://release-assets.githubusercontent.com/x"))
+    )
+    check(
+        "T43 API repository URL allowed for checks",
+        UpdateURLPolicy.isTrustedGitHubURL(UpdateCheckerConstants.latestReleaseURL)
+    )
+    check(
+        "T43 arbitrary https host rejected for assets",
+        !UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://example.com/rockmadehome/Apfelbindung/releases/download/a.pkg"))
+    )
+    check(
+        "T43 other GitHub repository rejected",
+        !UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://github.com/other/Apfelbindung/releases/download/v4.0.0/a.pkg"))
+            && !UpdateURLPolicy.isTrustedGitHubURL(URL(string: "https://github.com/other/Apfelbindung/releases/tag/v4.0.0"))
+    )
+    check(
+        "T43 GitHub non-release-download path rejected for assets",
+        !UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://github.com/rockmadehome/Apfelbindung/raw/main/a.pkg"))
+    )
+    check(
+        "T43 redirects restricted to trusted GitHub hosts",
+        UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://release-assets.githubusercontent.com/x")!))
+            && UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg")!))
+            && !UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://example.com/x")!))
+            && !UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "http://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg")!))
+    )
 
     let releaseRequest = UpdateRequestFactory.releaseRequest(currentVersion: SemanticVersion.parse("3.1.1"))
     checkEqual("T43 request URL", releaseRequest.url, UpdateCheckerConstants.latestReleaseURL)
@@ -7011,9 +7062,19 @@ private func testUpdateChecker() {
 
         let unrelated = GitHubReleaseAsset(
             name: "Apfelbindung-4.0.0.dmg.sha256",
-            downloadURL: URL(string: "https://example.com/Apfelbindung-4.0.0.dmg.sha256") ?? pkgURL,
+            downloadURL: URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.dmg.sha256") ?? pkgURL,
             size: 1,
             contentType: "text/plain"
+        )
+        let untrustedAsset = GitHubReleaseAsset(
+            name: packageName,
+            downloadURL: URL(string: "https://example.com/Apfelbindung-4.0.0.pkg") ?? pkgURL,
+            size: 1,
+            contentType: nil
+        )
+        check(
+            "T43 untrusted https asset host is not selectable",
+            UpdateAssetSelector.select(assets: [untrustedAsset], version: version).package == nil
         )
         let exact = GitHubReleaseAsset(
             name: packageName + ".sha256",
@@ -7043,6 +7104,25 @@ private func testUpdateChecker() {
                 makeAssetJSON(name: packageName, url: "http://example.com/Apfelbindung-4.0.0.pkg")
             ]),
             .invalidAssetURL
+        ),
+        (
+            "untrusted html host",
+            makeReleaseJSONData(htmlURL: "https://example.com/release", assets: []),
+            .untrustedHTMLURL
+        ),
+        (
+            "untrusted https asset host",
+            makeReleaseJSONData(assets: [
+                makeAssetJSON(name: packageName, url: "https://example.com/Apfelbindung-4.0.0.pkg")
+            ]),
+            .untrustedAssetURL
+        ),
+        (
+            "other GitHub repository asset",
+            makeReleaseJSONData(assets: [
+                makeAssetJSON(name: packageName, url: "https://github.com/other/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg")
+            ]),
+            .untrustedAssetURL
         ),
         (
             "oversized response",
@@ -7174,6 +7254,34 @@ private func testUpdateChecker() {
         "T43 invalid asset URL error maps to invalid URL",
         UpdateErrorMapper.message(for: UpdateParseError.invalidAssetURL),
         UpdateMessages.invalidURL
+    )
+    checkEqual(
+        "T43 untrusted asset URL error maps to untrusted message",
+        UpdateErrorMapper.message(for: UpdateParseError.untrustedAssetURL),
+        UpdateMessages.untrustedURL
+    )
+    checkEqual(
+        "T43 untrusted html URL error maps to untrusted message",
+        UpdateErrorMapper.message(for: UpdateParseError.untrustedHTMLURL),
+        UpdateMessages.untrustedURL
+    )
+    checkEqual(
+        "T43 untrusted redirect transport error maps to untrusted redirect message",
+        UpdateErrorMapper.message(for: UpdateTransportError.untrustedRedirect),
+        UpdateMessages.untrustedRedirect
+    )
+    checkEqual(
+        "T43 oversized actual package error maps to packageTooLarge",
+        UpdateErrorMapper.message(for: UpdateTransportError.packageTooLarge),
+        UpdateMessages.packageTooLarge
+    )
+    check(
+        "T43 download limit policy catches written/expected/content-length overflow",
+        UpdateDownloadLimitPolicy.exceedsLimit(written: 11, maxBytes: 10)
+            && UpdateDownloadLimitPolicy.exceedsLimit(written: 1, expected: 11, maxBytes: 10)
+            && UpdateDownloadLimitPolicy.exceedsLimit(written: 1, contentLength: 11, maxBytes: 10)
+            && !UpdateDownloadLimitPolicy.exceedsLimit(written: 10, expected: 10, contentLength: 10, maxBytes: 10)
+            && !UpdateDownloadLimitPolicy.exceedsLimit(written: 1, expected: -1, maxBytes: 10)
     )
 
     // MARK: Core check() with injected transport
@@ -7443,16 +7551,72 @@ private func testUpdateChecker() {
         log: { _, _ in }
     )
     if let state = awaitLogicResult({ await noChecksumCore.download(info: noChecksumInfo) }) {
-        if case .downloaded(let result) = state {
-            check("T43 no checksum download is unverified", !result.verified && result.sha256 == nil)
-            check("T43 no checksum download keeps file", FileManager.default.fileExists(atPath: result.fileURL.path))
-        } else {
-            check("T43 no checksum download succeeds unverified", false)
-        }
+        checkEqual("T43 missing checksum fails closed before download", state, .failed(message: UpdateMessages.checksumRequired))
     } else {
         check("T43 no checksum download completes", false)
     }
-    checkEqual("T43 no checksum avoids checksum fetch", noChecksumTransport.sentRequests().count, 0)
+    check(
+        "T43 missing checksum writes no package",
+        !FileManager.default.fileExists(atPath: downloadDir3.appendingPathComponent(packageName).path)
+    )
+    checkEqual("T43 missing checksum avoids package download request", noChecksumTransport.downloadRequests().count, 0)
+    checkEqual("T43 missing checksum avoids checksum fetch", noChecksumTransport.sentRequests().count, 0)
+
+    let untrustedPackageDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: untrustedPackageDir) }
+    let untrustedPackageInfo = makeUpdateInfo(packageURL: URL(string: "https://example.com/Apfelbindung-4.0.0.pkg"))
+    let untrustedPackageTransport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+    let untrustedPackageCore = UpdateCheckerCore(
+        transport: untrustedPackageTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: untrustedPackageDir,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await untrustedPackageCore.download(info: untrustedPackageInfo) }) {
+        checkEqual("T43 untrusted package host rejected", state, .failed(message: UpdateMessages.untrustedURL))
+    } else {
+        check("T43 untrusted package host check completes", false)
+    }
+    checkEqual("T43 untrusted package host never calls transport", untrustedPackageTransport.downloadRequests().count, 0)
+
+    let untrustedChecksumDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: untrustedChecksumDir) }
+    let untrustedChecksumInfo = makeUpdateInfo(checksumURL: URL(string: "https://example.com/Apfelbindung-4.0.0.pkg.sha256"))
+    let untrustedChecksumTransport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+    let untrustedChecksumCore = UpdateCheckerCore(
+        transport: untrustedChecksumTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: untrustedChecksumDir,
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await untrustedChecksumCore.download(info: untrustedChecksumInfo) }) {
+        checkEqual("T43 untrusted checksum host rejected", state, .failed(message: UpdateMessages.untrustedURL))
+    } else {
+        check("T43 untrusted checksum host check completes", false)
+    }
+    checkEqual("T43 untrusted checksum host never calls transport", untrustedChecksumTransport.downloadRequests().count, 0)
+
+    let oversizedActualDir = makeTempLogicDirectory()
+    defer { try? FileManager.default.removeItem(at: oversizedActualDir) }
+    let oversizedActualTransport = LogicTestUpdateTransport(send: .failure(URLError(.badServerResponse)))
+    oversizedActualTransport.setDownloadMode(.write(payload, statusCode: 200, headers: [:], progress: []))
+    let oversizedActualCore = UpdateCheckerCore(
+        transport: oversizedActualTransport,
+        currentVersion: SemanticVersion.parse("3.1.1"),
+        downloadDirectory: oversizedActualDir,
+        maxPackageBytes: Int64(payload.count - 1),
+        log: { _, _ in }
+    )
+    if let state = awaitLogicResult({ await oversizedActualCore.download(info: infoWithChecksum) }) {
+        checkEqual("T43 oversized received package fails safely", state, .failed(message: UpdateMessages.packageTooLarge))
+    } else {
+        check("T43 oversized received package check completes", false)
+    }
+    check(
+        "T43 oversized received package is removed",
+        !FileManager.default.fileExists(atPath: oversizedActualDir.appendingPathComponent(packageName).path)
+    )
+    checkEqual("T43 oversized received package skips checksum fetch", oversizedActualTransport.sentRequests().count, 0)
 
     let cleanupCases: [(String, LogicTestUpdateTransport.DownloadMode, UpdateDownloadState)] = [
         (
@@ -7482,7 +7646,7 @@ private func testUpdateChecker() {
             downloadDirectory: dir,
             log: { _, _ in }
         )
-        if let state = awaitLogicResult({ await core.download(info: noChecksumInfo) }) {
+        if let state = awaitLogicResult({ await core.download(info: infoWithChecksum) }) {
             checkEqual("T43 handles \(label)", state, expected)
         } else {
             check("T43 handles \(label)", false)
@@ -7812,6 +7976,421 @@ private func testLogRedactor() {
     check("T44 line breaks are escaped", !multiline.contains("\n") && multiline.contains("\\n"))
 }
 
+// MARK: - T45 (F-01/F-02/QA-F-03): connection admission, pairing binding and port parsing
+
+private func testConnectionAdmissionAndPairingBinding() {
+    print("\nT45 — connection admission gate, pairing certificate binding and discovery port (F-01/F-02/QA-F-03)")
+
+    let pinnedCert = Data([0x30, 0x82, 0x01, 0x02])
+    let attackerCert = Data([0x30, 0x82, 0x09, 0x09])
+
+    checkEqual(
+        "T45 paired pinned certificate authorizes paired session",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: pinnedCert,
+            deviceId: "phone",
+            localDeviceId: "mac",
+            isPaired: true,
+            storedCertificate: pinnedCert
+        ),
+        .authorizedPaired(deviceId: "phone")
+    )
+    checkEqual(
+        "T45 paired mismatched certificate is rejected",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: attackerCert,
+            deviceId: "phone",
+            localDeviceId: "mac",
+            isPaired: true,
+            storedCertificate: pinnedCert
+        ),
+        .rejected(.certificateMismatch)
+    )
+    checkEqual(
+        "T45 paired missing stored certificate is rejected",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: attackerCert,
+            deviceId: "phone",
+            localDeviceId: "mac",
+            isPaired: true,
+            storedCertificate: nil
+        ),
+        .rejected(.missingStoredCertificate)
+    )
+    checkEqual(
+        "T45 missing peer certificate is rejected",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: nil,
+            deviceId: "phone",
+            localDeviceId: "mac",
+            isPaired: false,
+            storedCertificate: nil
+        ),
+        .rejected(.missingPeerCertificate)
+    )
+    checkEqual(
+        "T45 self identity is rejected",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: pinnedCert,
+            deviceId: "mac",
+            localDeviceId: "mac",
+            isPaired: false,
+            storedCertificate: nil
+        ),
+        .rejected(.selfIdentity)
+    )
+    checkEqual(
+        "T45 unpaired peer with certificate is authorized for pairing flow only",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: pinnedCert,
+            deviceId: "phone",
+            localDeviceId: "mac",
+            isPaired: false,
+            storedCertificate: nil
+        ),
+        .authorizedUnpaired(deviceId: "phone")
+    )
+    checkEqual(
+        "T45 missing identity awaits TLS identity",
+        ConnectionAdmissionPolicy.decision(
+            peerCertificate: pinnedCert,
+            deviceId: nil,
+            localDeviceId: "mac",
+            isPaired: false,
+            storedCertificate: nil
+        ),
+        .awaitIdentity
+    )
+
+    // Bounded hold queue: non-identity packets are held while auth is pending.
+    var gate = ConnectionAdmissionGate<String>()
+    checkEqual("T45 gate starts pending", gate.state, .pending)
+    checkEqual("T45 pending non-identity packet is held", gate.admitNonIdentity("share"), .hold)
+    checkEqual("T45 held packet count", gate.heldPackets.count, 1)
+    let flushed = gate.authorize(.authorizedPaired(deviceId: "phone"))
+    checkEqual("T45 authorization flushes held packets", flushed, ["share"])
+    checkEqual("T45 authorized gate delivers packets", gate.admitNonIdentity("ping"), .deliver)
+    checkEqual("T45 paired trust state", gate.state, .authorizedPaired(deviceId: "phone"))
+
+    var rejectingGate = ConnectionAdmissionGate<String>()
+    _ = rejectingGate.admitNonIdentity("stale")
+    rejectingGate.reject(.certificateMismatch)
+    checkEqual("T45 rejected gate drops packets", rejectingGate.admitNonIdentity("share"), .dropRejected)
+    check("T45 rejected gate clears held packets", rejectingGate.heldPackets.isEmpty)
+    checkEqual("T45 rejected state cannot be overwritten by authorization", rejectingGate.authorize(.authorizedPaired(deviceId: "phone")), [])
+    checkEqual("T45 rejected state remains rejected", rejectingGate.state, .rejected(.certificateMismatch))
+
+    var overflowGate = ConnectionAdmissionGate<Int>()
+    var overflowHit = false
+    for i in 0..<ConnectionAdmissionGate<Int>.maxHeldPackets {
+        if overflowGate.admitNonIdentity(i) != .hold { overflowHit = true }
+    }
+    check("T45 packets up to capacity are held", !overflowHit)
+    checkEqual(
+        "T45 packet beyond capacity overflows",
+        overflowGate.admitNonIdentity(999),
+        .dropOverflow
+    )
+
+    var upgradeGate = ConnectionAdmissionGate<String>()
+    _ = upgradeGate.admitNonIdentity("early")
+    let unpairedFlushed = upgradeGate.authorize(.authorizedUnpaired(deviceId: "phone"))
+    checkEqual("T45 unpaired authorization flushes held packets", unpairedFlushed, ["early"])
+    checkEqual("T45 unpaired state", upgradeGate.state, .authorizedUnpaired(deviceId: "phone"))
+    _ = upgradeGate.authorize(.authorizedPaired(deviceId: "other"))
+    checkEqual("T45 other-device upgrade is ignored", upgradeGate.state, .authorizedUnpaired(deviceId: "phone"))
+    let pairedFlushed = upgradeGate.authorize(.authorizedPaired(deviceId: "phone"))
+    check("T45 same-device upgrade emits no old packets", pairedFlushed.isEmpty)
+    checkEqual("T45 upgrade to paired trust", upgradeGate.state, .authorizedPaired(deviceId: "phone"))
+    _ = upgradeGate.authorize(.authorizedUnpaired(deviceId: "phone"))
+    checkEqual("T45 downgrade is ignored", upgradeGate.state, .authorizedPaired(deviceId: "phone"))
+
+    // Packet dispatch policy: verified current paired connection required.
+    checkEqual(
+        "T45 packet before TLS is dropped",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .authorizedPaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: false,
+            deviceIsPaired: true
+        ),
+        .dropNotTLS
+    )
+    checkEqual(
+        "T45 stale connection is dropped",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .authorizedPaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: false,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .dropStaleConnection
+    )
+    checkEqual(
+        "T45 pending connection cannot deliver plugin packets",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .pending,
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .dropNotAuthorized
+    )
+    checkEqual(
+        "T45 unpaired-authorized connection cannot deliver packets to paired device",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .authorizedUnpaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .dropNotAuthorized
+    )
+    checkEqual(
+        "T45 unpaired-authorized connection cannot send pair=false for paired device",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.pair",
+            connectionState: .authorizedUnpaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .dropNotAuthorized
+    )
+    checkEqual(
+        "T45 authorization for another device cannot deliver packets",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .authorizedPaired(deviceId: "other"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .dropNotAuthorized
+    )
+    checkEqual(
+        "T45 pinned current paired connection delivers plugin packets",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.share.request",
+            connectionState: .authorizedPaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .deliver
+    )
+    checkEqual(
+        "T45 pinned current paired connection may receive pair=false",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.pair",
+            connectionState: .authorizedPaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: true
+        ),
+        .deliver
+    )
+    checkEqual(
+        "T45 unpaired device may complete pairing flow",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.pair",
+            connectionState: .authorizedUnpaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: false
+        ),
+        .deliver
+    )
+    checkEqual(
+        "T45 unpaired device cannot send plugin packets",
+        ConnectionAdmissionPolicy.packetDecision(
+            packetType: "kdeconnect.notification",
+            connectionState: .authorizedUnpaired(deviceId: "phone"),
+            connectionDeviceId: "phone",
+            connectionIsCurrent: true,
+            tlsEstablished: true,
+            deviceIsPaired: false
+        ),
+        .dropUnpairedPacket
+    )
+
+    // Pairing confirmation certificate binding (dialog and outgoing request).
+    check("T45 certificate binding matches exact DER", PairingCertificatePolicy.matches(confirmed: pinnedCert, active: pinnedCert))
+    check("T45 certificate binding rejects changed DER", !PairingCertificatePolicy.matches(confirmed: pinnedCert, active: attackerCert))
+    check("T45 certificate binding rejects missing DER", !PairingCertificatePolicy.matches(confirmed: pinnedCert, active: nil))
+    check("T45 certificate binding rejects empty DER", !PairingCertificatePolicy.matches(confirmed: Data([0x01]), active: Data([0x01])))
+
+    let now = Date(timeIntervalSince1970: 1_800_000_500)
+    var pairing = PairingState()
+    let request = pairing.beginOutgoingRequest(
+        deviceId: "phone",
+        now: now,
+        timestamp: 1_800_000_500,
+        confirmedCertificate: pinnedCert
+    )
+    checkEqual(
+        "T45 outgoing acceptance matches timestamp and captured cert",
+        pairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: pinnedCert
+        ),
+        .accept(timestamp: request.timestamp)
+    )
+    checkEqual(
+        "T45 outgoing acceptance rejects different cert",
+        pairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: attackerCert
+        ),
+        .rejectCertificateMismatch
+    )
+    checkEqual(
+        "T45 outgoing acceptance rejects missing cert",
+        pairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: nil
+        ),
+        .rejectCertificateMismatch
+    )
+    check(
+        "T45 outgoing certificate can be recorded for re-send",
+        pairing.recordOutgoingCertificate(deviceId: "phone", certificate: attackerCert)
+    )
+    checkEqual(
+        "T45 updated outgoing cert is required on acceptance",
+        pairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: pinnedCert
+        ),
+        .rejectCertificateMismatch
+    )
+    checkEqual(
+        "T45 updated outgoing cert acceptance succeeds",
+        pairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: request.timestamp,
+            activeCertificate: attackerCert
+        ),
+        .accept(timestamp: request.timestamp)
+    )
+    var noCertPairing = PairingState()
+    let noCertRequest = noCertPairing.beginOutgoingRequest(deviceId: "phone", now: now, timestamp: 1_800_000_600)
+    checkEqual(
+        "T45 outgoing request without captured cert rejects acceptance",
+        noCertPairing.evaluateOutgoingAcceptance(
+            deviceId: "phone",
+            remoteTimestamp: noCertRequest.timestamp,
+            activeCertificate: pinnedCert
+        ),
+        .rejectCertificateMismatch
+    )
+
+    // Discovery tcpPort parsing from AnyCodable-shaped values.
+    checkEqual("T45 tcpPort Int64 parsed", IdentityFieldParser.parsePort(Int64(1717)), 1717)
+    checkEqual("T45 tcpPort Int parsed", IdentityFieldParser.parsePort(1718), 1718)
+    checkEqual("T45 tcpPort Double parsed", IdentityFieldParser.parsePort(Double(1719)), 1719)
+    checkEqual("T45 tcpPort String parsed", IdentityFieldParser.parsePort(" 1720 "), 1720)
+    checkEqual("T45 tcpPort UInt16 parsed", IdentityFieldParser.parsePort(UInt16(1721)), 1721)
+    check("T45 non-integral Double rejected", IdentityFieldParser.parsePort(1719.5) == nil)
+    check("T45 bool port rejected", IdentityFieldParser.parsePort(true) == nil)
+    check("T45 negative port rejected", IdentityFieldParser.parsePort(Int64(-1)) == nil)
+    check("T45 non-numeric string rejected", IdentityFieldParser.parsePort("abc") == nil)
+    check("T45 oversized port rejected", IdentityFieldParser.parsePort(Int64(70_000)) == nil)
+    check("T45 nil port rejected", IdentityFieldParser.parsePort(nil) == nil)
+}
+
+// MARK: - T46 (QA-F-07): SMS attachment matcher rejects ambiguous/mismatched metadata
+
+private func testSMSAttachmentMatching() {
+    print("\nT46 — SMS attachment request matching (QA-F-07)")
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    let pending = [
+        SMSPendingAttachmentMatch(index: 0, threadId: 1, messageId: 10, attachmentId: "a", partId: 100, uniqueIdentifier: "a.jpg", createdAt: base, attachmentNames: ["a.jpg", "a"]),
+        SMSPendingAttachmentMatch(index: 1, threadId: 1, messageId: 11, attachmentId: "b", partId: 101, uniqueIdentifier: "b.jpg", createdAt: base.addingTimeInterval(1), attachmentNames: ["b.jpg", "b"]),
+        SMSPendingAttachmentMatch(index: 2, threadId: 2, messageId: 12, attachmentId: "c", partId: 102, uniqueIdentifier: "c.jpg", createdAt: base.addingTimeInterval(2), attachmentNames: ["c.jpg", "c"])
+    ]
+    checkEqual(
+        "T46 exact part+unique matches",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: "a.jpg", threadId: nil, filename: "a.jpg"),
+        0
+    )
+    checkEqual(
+        "T46 exact part matches",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: 101, uniqueIdentifier: nil, threadId: nil, filename: nil),
+        1
+    )
+    checkEqual(
+        "T46 exact unique identifier matches",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: "c.jpg", threadId: nil, filename: nil),
+        2
+    )
+    checkEqual(
+        "T46 unique thread matches",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 2, filename: nil),
+        2
+    )
+    checkEqual(
+        "T46 ambiguous thread narrowed by filename",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: "b.jpg"),
+        1
+    )
+    check(
+        "T46 ambiguous thread without filename is rejected",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: nil) == nil
+    )
+    check(
+        "T46 metadata missing on multiple pending is rejected (no oldest fallback)",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: nil, filename: nil) == nil
+    )
+    check(
+        "T46 mismatched part id is rejected instead of falling back",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: 999, uniqueIdentifier: nil, threadId: nil, filename: nil) == nil
+    )
+    check(
+        "T46 conflicting part and unique identifiers are rejected",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: "b.jpg", threadId: nil, filename: "a.jpg") == nil
+    )
+    check(
+        "T46 conflicting thread id is rejected",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: nil, threadId: 2, filename: nil) == nil
+    )
+    check(
+        "T46 unknown filename is rejected",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: "unknown.jpg") == nil
+    )
+    checkEqual(
+        "T46 exact filename match resolves single pending",
+        SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: nil, filename: "a.jpg"),
+        0
+    )
+    checkEqual(
+        "T46 legacy single pending without metadata still matches",
+        SMSAttachmentRequestMatcher.match(pending: [pending[0]], partId: nil, uniqueIdentifier: nil, threadId: nil, filename: nil),
+        0
+    )
+    check(
+        "T46 no pending requests returns nil",
+        SMSAttachmentRequestMatcher.match(pending: [], partId: 1, uniqueIdentifier: nil, threadId: nil, filename: "a.jpg") == nil
+    )
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -7858,6 +8437,8 @@ testSFTPMountCommandAndCleanupState()
 testOutgoingNotificationsCodecAndPolicy()
 testUpdateChecker()
 testLogRedactor()
+testConnectionAdmissionAndPairingBinding()
+testSMSAttachmentMatching()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

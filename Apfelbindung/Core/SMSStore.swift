@@ -29,6 +29,67 @@ struct SMSConversation: Identifiable, Equatable, Codable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
+/// Pending attachment request metadata used for deterministic attachment_file matching.
+struct SMSPendingAttachmentMatch: Equatable {
+    let index: Int
+    let threadId: Int64
+    let messageId: Int64
+    let attachmentId: String
+    let partId: Int64
+    let uniqueIdentifier: String
+    let createdAt: Date
+    /// Known names for the pending attachment (filename, unique id, display name).
+    let attachmentNames: [String]
+}
+
+/// Matches an incoming `kdeconnect.sms.attachment_file` to exactly one pending
+/// request using exact identifiers/filename. Ambiguous or conflicting metadata
+/// is rejected (returns nil) instead of falling back to the oldest request.
+enum SMSAttachmentRequestMatcher {
+    static func match(
+        pending: [SMSPendingAttachmentMatch],
+        partId: Int64?,
+        uniqueIdentifier: String?,
+        threadId: Int64?,
+        filename: String?
+    ) -> Int? {
+        guard !pending.isEmpty else { return nil }
+        let trimmedFilename = filename?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmedUnique = uniqueIdentifier?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var candidates = Array(pending.indices)
+        var usedIdentifier = false
+
+        if let partId {
+            usedIdentifier = true
+            candidates = candidates.filter { pending[$0].partId == partId }
+            if candidates.isEmpty { return nil }
+        }
+        if !trimmedUnique.isEmpty {
+            usedIdentifier = true
+            candidates = candidates.filter { pending[$0].uniqueIdentifier == trimmedUnique }
+            if candidates.isEmpty { return nil }
+        }
+        if let threadId {
+            usedIdentifier = true
+            candidates = candidates.filter { pending[$0].threadId == threadId }
+            if candidates.isEmpty { return nil }
+        }
+
+        if candidates.count == 1 {
+            return pending[candidates[0]].index
+        }
+        if !trimmedFilename.isEmpty {
+            let named = candidates.filter { pending[$0].attachmentNames.contains(trimmedFilename) }
+            if named.count == 1 { return pending[named[0]].index }
+            return nil
+        }
+        if !usedIdentifier && candidates.count == 1 {
+            return pending[candidates[0]].index
+        }
+        return nil
+    }
+}
+
 struct SMSAttachment: Identifiable, Equatable, Codable {
     let id: String
     var partId: Int64?

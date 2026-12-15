@@ -1,10 +1,22 @@
 import Foundation
 import AppKit
+import Security
 
 @MainActor
 class PairingHandler {
-    static func showPairingRequest(from device: Device, connection: KDEConnection, pairTimestamp: Int? = nil, completion: @escaping (Bool) -> Void) {
-        let verificationKey = VerificationKeyHelper.computeFromConnection(conn: connection, pairTimestamp: pairTimestamp)
+    /// Captures the exact peer certificate shown to the user (via its verification
+    /// key) so acceptance can require the active connection to present the same DER.
+    static func showPairingRequest(from device: Device, peerCertificate: SecCertificate, pairTimestamp: Int? = nil, completion: @escaping (Bool) -> Void) {
+        let verificationKey: String
+        if let identity = CertificateManager.shared.getOrCreateIdentity() {
+            verificationKey = VerificationKeyHelper.computeVerificationKey(
+                localIdentity: identity,
+                peerCertificate: peerCertificate,
+                pairTimestamp: pairTimestamp
+            )
+        } else {
+            verificationKey = "Unknown"
+        }
 
         let alert = NSAlert()
         alert.messageText = String(localized: "Pairing Request")

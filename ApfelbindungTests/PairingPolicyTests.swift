@@ -19,8 +19,15 @@ final class PairingPolicyTests: XCTestCase {
 
     func testOutgoingPairingRequestsAcceptanceAndTimeout() {
         var state = PairingState()
-        let first = state.beginOutgoingRequest(deviceId: "device-a", now: now, timestamp: 1000)
+        let cert = Data([0x30, 0x82, 0x01, 0x02])
+        let first = state.beginOutgoingRequest(
+            deviceId: "device-a",
+            now: now,
+            timestamp: 1000,
+            confirmedCertificate: cert
+        )
         XCTAssertEqual(first.timestamp, 1000)
+        XCTAssertEqual(first.confirmedCertificate, cert)
         XCTAssertTrue(state.hasPendingOutgoing("device-a"))
         XCTAssertEqual(state.pendingRequest(for: "device-a"), first)
         XCTAssertEqual(state.pendingRequest(for: "device-a", token: first.token), first)
@@ -48,6 +55,24 @@ final class PairingPolicyTests: XCTestCase {
         )
         XCTAssertEqual(
             state.evaluateOutgoingAcceptance(deviceId: "device-a", remoteTimestamp: 1003),
+            .rejectCertificateMismatch,
+            "Acceptance without the captured certificate must fail closed"
+        )
+        XCTAssertEqual(
+            state.evaluateOutgoingAcceptance(
+                deviceId: "device-a",
+                remoteTimestamp: 1003,
+                activeCertificate: Data([0x30, 0x82, 0x09, 0x09])
+            ),
+            .rejectCertificateMismatch
+        )
+        state.recordOutgoingCertificate(deviceId: "device-a", certificate: cert)
+        XCTAssertEqual(
+            state.evaluateOutgoingAcceptance(
+                deviceId: "device-a",
+                remoteTimestamp: 1003,
+                activeCertificate: cert
+            ),
             .accept(timestamp: 1003)
         )
 
@@ -175,5 +200,187 @@ final class PairingPolicyTests: XCTestCase {
         XCTAssertEqual(pinned, .allowPairedCertificatePinned)
         XCTAssertTrue(pinned.isAllowed)
         XCTAssertTrue(pinned.authorizesPairedSession)
+    }
+
+    func testConnectionAdmissionGateAndPacketPolicy() {
+        let pinned = Data([0x30, 0x82, 0x01, 0x02])
+        let attacker = Data([0x30, 0x82, 0x09, 0x09])
+
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: pinned,
+                deviceId: "phone",
+                localDeviceId: "mac",
+                isPaired: true,
+                storedCertificate: pinned
+            ),
+            .authorizedPaired(deviceId: "phone")
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: attacker,
+                deviceId: "phone",
+                localDeviceId: "mac",
+                isPaired: true,
+                storedCertificate: pinned
+            ),
+            .rejected(.certificateMismatch)
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: nil,
+                deviceId: "phone",
+                localDeviceId: "mac",
+                isPaired: false,
+                storedCertificate: nil
+            ),
+            .rejected(.missingPeerCertificate)
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: pinned,
+                deviceId: "mac",
+                localDeviceId: "mac",
+                isPaired: false,
+                storedCertificate: nil
+            ),
+            .rejected(.selfIdentity)
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: pinned,
+                deviceId: "phone",
+                localDeviceId: "mac",
+                isPaired: false,
+                storedCertificate: nil
+            ),
+            .authorizedUnpaired(deviceId: "phone")
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.decision(
+                peerCertificate: pinned,
+                deviceId: nil,
+                localDeviceId: "mac",
+                isPaired: false,
+                storedCertificate: nil
+            ),
+            .awaitIdentity
+        )
+
+        var gate = ConnectionAdmissionGate<String>()
+        XCTAssertEqual(gate.admitNonIdentity("share"), .hold)
+        XCTAssertEqual(gate.heldPackets, ["share"])
+        XCTAssertEqual(gate.authorize(.authorizedPaired(deviceId: "phone")), ["share"])
+        XCTAssertEqual(gate.admitNonIdentity("ping"), .deliver)
+        XCTAssertEqual(gate.state, .authorizedPaired(deviceId: "phone"))
+        XCTAssertTrue(gate.authorize(.authorizedUnpaired(deviceId: "phone")).isEmpty)
+        XCTAssertEqual(gate.state, .authorizedPaired(deviceId: "phone"))
+
+        var rejectedGate = ConnectionAdmissionGate<String>()
+        _ = rejectedGate.admitNonIdentity("stale")
+        rejectedGate.reject(.certificateMismatch)
+        XCTAssertEqual(rejectedGate.admitNonIdentity("share"), .dropRejected)
+        XCTAssertTrue(rejectedGate.heldPackets.isEmpty)
+        XCTAssertEqual(rejectedGate.authorize(.authorizedPaired(deviceId: "phone")), [])
+        XCTAssertEqual(rejectedGate.state, .rejected(.certificateMismatch))
+
+        var overflow = ConnectionAdmissionGate<Int>()
+        for i in 0..<ConnectionAdmissionGate<Int>.maxHeldPackets {
+            XCTAssertEqual(overflow.admitNonIdentity(i), .hold)
+        }
+        XCTAssertEqual(overflow.admitNonIdentity(999), .dropOverflow)
+
+        var upgrade = ConnectionAdmissionGate<String>()
+        _ = upgrade.admitNonIdentity("early")
+        XCTAssertEqual(upgrade.authorize(.authorizedUnpaired(deviceId: "phone")), ["early"])
+        XCTAssertEqual(upgrade.state, .authorizedUnpaired(deviceId: "phone"))
+        XCTAssertTrue(upgrade.authorize(.authorizedPaired(deviceId: "other")).isEmpty)
+        XCTAssertEqual(upgrade.state, .authorizedUnpaired(deviceId: "phone"))
+        _ = upgrade.authorize(.authorizedPaired(deviceId: "phone"))
+        XCTAssertEqual(upgrade.state, .authorizedPaired(deviceId: "phone"))
+
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.share.request",
+                connectionState: .pending,
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: true
+            ),
+            .dropNotAuthorized
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.share.request",
+                connectionState: .authorizedPaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: false,
+                tlsEstablished: true,
+                deviceIsPaired: true
+            ),
+            .dropStaleConnection
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.pair",
+                connectionState: .authorizedUnpaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: true
+            ),
+            .dropNotAuthorized,
+            "Unverified connection must not be able to unpair a paired device"
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.share.request",
+                connectionState: .authorizedPaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: true
+            ),
+            .deliver
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.pair",
+                connectionState: .authorizedPaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: true
+            ),
+            .deliver
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.pair",
+                connectionState: .authorizedUnpaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: false
+            ),
+            .deliver
+        )
+        XCTAssertEqual(
+            ConnectionAdmissionPolicy.packetDecision(
+                packetType: "kdeconnect.notification",
+                connectionState: .authorizedUnpaired(deviceId: "phone"),
+                connectionDeviceId: "phone",
+                connectionIsCurrent: true,
+                tlsEstablished: true,
+                deviceIsPaired: false
+            ),
+            .dropUnpairedPacket
+        )
+
+        XCTAssertTrue(PairingCertificatePolicy.matches(confirmed: pinned, active: pinned))
+        XCTAssertFalse(PairingCertificatePolicy.matches(confirmed: pinned, active: attacker))
+        XCTAssertFalse(PairingCertificatePolicy.matches(confirmed: pinned, active: nil))
+        XCTAssertFalse(PairingCertificatePolicy.matches(confirmed: Data([0x01]), active: Data([0x01])))
     }
 }

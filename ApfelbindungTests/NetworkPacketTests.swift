@@ -98,6 +98,20 @@ final class NetworkPacketTests: XCTestCase {
         XCTAssertNotNil(NetworkPacket.deserialize(from: padded))
     }
 
+    func testDecodedIdentityTcpPortParsesFromInt64AnyCodable() throws {
+        let json = #"{"id":7,"type":"kdeconnect.identity","body":{"deviceId":"phone","deviceName":"Pixel","deviceType":"phone","tcpPort":1717}}"#
+        let packet = try XCTUnwrap(NetworkPacket.deserialize(from: Data(json.utf8)))
+        // JSONDecoder produces Int64 for AnyCodable integers.
+        XCTAssertTrue(packet.body["tcpPort"]?.value is Int64)
+        XCTAssertEqual(IdentityFieldParser.parsePort(packet.body["tcpPort"]?.value), 1717)
+        let stringJSON = #"{"id":7,"type":"kdeconnect.identity","body":{"tcpPort":"1718"}}"#
+        let stringPacket = try XCTUnwrap(NetworkPacket.deserialize(from: Data(stringJSON.utf8)))
+        XCTAssertEqual(IdentityFieldParser.parsePort(stringPacket.body["tcpPort"]?.value), 1718)
+        let doubleJSON = #"{"id":7,"type":"kdeconnect.identity","body":{"tcpPort":1719.0}}"#
+        let doublePacket = try XCTUnwrap(NetworkPacket.deserialize(from: Data(doubleJSON.utf8)))
+        XCTAssertEqual(IdentityFieldParser.parsePort(doublePacket.body["tcpPort"]?.value), 1719)
+    }
+
     func testPairPacketCarriesTimestampRoundTrip() throws {
         let packet = NetworkPacket.pairPacket(pair: true, timestamp: 1_700_000_000)
         XCTAssertEqual(packet.type, "kdeconnect.pair")

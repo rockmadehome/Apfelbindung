@@ -14,9 +14,9 @@ in this repository so the package metadata and checksum can be reviewed alongsid
 
 - **Version:** `4.0.0` (matches `MARKETING_VERSION` in `Apfelbindung.xcodeproj`).
 - **URL:** `https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg`.
-- **SHA-256:** the checksum of the locally built `Apfelbindung-4.0.0.pkg`
-  (`shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you rebuild the
-  package, recompute the checksum and update the cask before publishing:
+- **SHA-256:** the checksum of the locally built `Apfelbindung-4.0.0.pkg` (updated after the
+  S18 rebuild; `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you rebuild
+  the package, recompute the checksum and update the cask before publishing:
 
   ```bash
   shasum -a 256 Apfelbindung-4.0.0.pkg
@@ -40,7 +40,8 @@ in this repository so the package metadata and checksum can be reviewed alongsid
 
 ## Local validation
 
-These commands were run locally on macOS with Homebrew installed and did not publish
+These commands were run locally on macOS with Homebrew installed (re-validated after the S18
+rebuild: `Syntax OK`, `1 file inspected, no offenses detected`, `AUDIT OK`) and did not publish
 anything:
 
 ```bash

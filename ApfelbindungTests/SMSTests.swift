@@ -564,4 +564,67 @@ final class SMSTests: XCTestCase {
         XCTAssertEqual(restoredAttachment?.name, "saved.jpg")
         XCTAssertEqual(restoredAttachment?.progress, 1)
     }
+
+    func testAttachmentRequestMatcherRejectsAmbiguousAndMismatchedMetadata() {
+        let pending = [
+            SMSPendingAttachmentMatch(index: 0, threadId: 1, messageId: 10, attachmentId: "a", partId: 100, uniqueIdentifier: "a.jpg", createdAt: baseDate, attachmentNames: ["a.jpg", "a"]),
+            SMSPendingAttachmentMatch(index: 1, threadId: 1, messageId: 11, attachmentId: "b", partId: 101, uniqueIdentifier: "b.jpg", createdAt: baseDate.addingTimeInterval(1), attachmentNames: ["b.jpg", "b"]),
+            SMSPendingAttachmentMatch(index: 2, threadId: 2, messageId: 12, attachmentId: "c", partId: 102, uniqueIdentifier: "c.jpg", createdAt: baseDate.addingTimeInterval(2), attachmentNames: ["c.jpg", "c"])
+        ]
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: "a.jpg", threadId: 1, filename: "a.jpg"),
+            0
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: 101, uniqueIdentifier: nil, threadId: nil, filename: nil),
+            1
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: "c.jpg", threadId: nil, filename: nil),
+            2
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 2, filename: nil),
+            2
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: "b.jpg"),
+            1
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: nil),
+            "Ambiguous thread match must not pick the oldest request"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: nil, filename: nil),
+            "Missing metadata with multiple pending requests is ambiguous"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: 999, uniqueIdentifier: nil, threadId: nil, filename: nil),
+            "Mismatched part id must not fall back"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: "b.jpg", threadId: nil, filename: "a.jpg"),
+            "Conflicting identifiers must be rejected"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: 100, uniqueIdentifier: nil, threadId: 2, filename: nil),
+            "Conflicting thread id must be rejected"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: 1, filename: "unknown.jpg")
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: pending, partId: nil, uniqueIdentifier: nil, threadId: nil, filename: "a.jpg"),
+            0
+        )
+        XCTAssertEqual(
+            SMSAttachmentRequestMatcher.match(pending: [pending[0]], partId: nil, uniqueIdentifier: nil, threadId: nil, filename: nil),
+            0,
+            "Legacy packet without metadata may match only a single pending request"
+        )
+        XCTAssertNil(
+            SMSAttachmentRequestMatcher.match(pending: [], partId: 1, uniqueIdentifier: nil, threadId: nil, filename: "a.jpg")
+        )
+    }
 }

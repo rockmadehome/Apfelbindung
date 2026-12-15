@@ -225,7 +225,8 @@ final class ContactsTests: XCTestCase {
             )
             XCTAssertEqual(
                 ContactsRequestPolicy.decision(isPaired: true, authorization: .notDetermined, request: kind),
-                .requestPermission
+                .respondEmpty,
+                "Remote requests must never trigger a Contacts permission prompt"
             )
             XCTAssertEqual(
                 ContactsRequestPolicy.decision(isPaired: true, authorization: .denied, request: kind),

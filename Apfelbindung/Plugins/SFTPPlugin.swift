@@ -4,9 +4,10 @@ import Foundation
 import Combine
 
 /// Paired-only SFTP integration. The Mac can ask a paired device to start
-/// browsing (`kdeconnect.sftp.request`) and mount connection details received
-/// in `kdeconnect.sftp` with an optional `sshfs` (macFUSE) installation into a
-/// directory confined under Application Support/Apfelbindung/SFTP/<safe-id>.
+/// browsing (`kdeconnect.sftp.request`); incoming session details are stored as
+/// pending and are mounted only after an explicit local Mount action, using
+/// `sshfs` (macFUSE) into a directory confined under
+/// Application Support/Apfelbindung/SFTP/<safe-id>.
 /// Incoming server requests are surfaced as unsupported because Apfelbindung
 /// does not run an SFTP server. Credentials stay in memory only, are redacted
 /// from logs/descriptions and are cleared on unmount, disconnect, unpair and stop.
@@ -94,12 +95,13 @@ final class SFTPPlugin: PluginProtocol, ObservableObject {
             lastIncomingRequestAt = Date()
             service.reportUnsupportedServerRequest()
             KLog.log("[SFTP] Incoming SFTP server request is unsupported on macOS; nothing sent", level: .warn)
-        case .acceptSession:
+        case .storeSession:
             guard case .session(let info) = incoming else { return }
             lastIncomingRequestAt = Date()
+            // Store the validated session only; mounting always requires an explicit
+            // local user action (Mount button / mountSession call).
             service.acceptSession(info)
-            KLog.log("[SFTP] Received session \(info.redactedSummary)")
-            mountSession()
+            KLog.log("[SFTP] Stored pending session \(info.redactedSummary); waiting for local mount confirmation")
         }
     }
 

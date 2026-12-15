@@ -1,6 +1,6 @@
 cask "apfelbindung" do
   version "4.0.0"
-  sha256 "65d4db42c160438065c643d1080e16b70c6d6d1884fd1f7ef052aa3ecaece035"
+  sha256 "b9dec84c590880a12003fb654b9ca06b9959c2ba3e658567df444474e41d1a00"
 
   url "https://github.com/rockmadehome/Apfelbindung/releases/download/v#{version}/Apfelbindung-#{version}.pkg"
   name "Apfelbindung"

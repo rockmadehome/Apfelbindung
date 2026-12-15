@@ -22,13 +22,14 @@ enum ContactsRequestKind: Equatable {
 enum ContactsRequestAction: Equatable {
     case ignoreUnpaired
     case respondEmpty
-    case requestPermission
     case serveData
 }
 
 /// Decides whether a contacts request may be served. Only paired devices get
-/// a response; denied/restricted access produces an empty safe response and
-/// notDetermined asks on demand (never at app start).
+/// a response; denied/restricted/notDetermined access produces an empty safe
+/// response. Remote requests NEVER trigger a macOS permission prompt; Contacts
+/// access is requested only from an explicit local user action (onboarding or
+/// Permissions panel).
 enum ContactsRequestPolicy {
     static func decision(
         isPaired: Bool,
@@ -39,9 +40,7 @@ enum ContactsRequestPolicy {
         switch authorization {
         case .authorized:
             return .serveData
-        case .notDetermined:
-            return .requestPermission
-        case .denied, .restricted:
+        case .notDetermined, .denied, .restricted:
             return .respondEmpty
         }
     }
@@ -737,7 +736,8 @@ final class ContactsService: ObservableObject {
         }
     }
 
-    /// Requests access only when the user/phone explicitly asks for contacts.
+    /// Requests Contacts access only from an explicit local user action
+    /// (onboarding / Permissions panel), never from remote phone requests.
     /// Returns the resulting authorization state.
     func requestAccessAndRefresh() async -> ContactsAuthorizationState {
         refreshAuthorizationState()

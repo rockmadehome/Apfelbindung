@@ -454,6 +454,9 @@ class KLog {
 
     /// Rotate to a single `.1` backup once the active file would exceed this size.
     static let maxLogBytes = 2 * 1024 * 1024
+    /// Restrictive permissions for the log directory and active log file.
+    static let directoryPermissions = 0o700
+    static let filePermissions = 0o600
 
     private static let queue = DispatchQueue(label: "apfelbindung.logger")
     private static let formatter: ISO8601DateFormatter = {
@@ -473,16 +476,40 @@ class KLog {
             let directoryURL = fileURL.deletingLastPathComponent()
 
             do {
-                try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(
+                    at: directoryURL,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: directoryPermissions]
+                )
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: directoryPermissions],
+                    ofItemAtPath: directoryURL.path
+                )
 
                 if !FileManager.default.fileExists(atPath: fileURL.path) {
-                    FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+                    FileManager.default.createFile(
+                        atPath: fileURL.path,
+                        contents: nil,
+                        attributes: [.posixPermissions: filePermissions]
+                    )
                 }
+                try? FileManager.default.setAttributes(
+                    [.posixPermissions: filePermissions],
+                    ofItemAtPath: fileURL.path
+                )
 
                 try rotateIfNeeded(fileURL: fileURL, incomingBytes: line.utf8.count)
 
                 if !FileManager.default.fileExists(atPath: fileURL.path) {
-                    FileManager.default.createFile(atPath: fileURL.path, contents: nil)
+                    FileManager.default.createFile(
+                        atPath: fileURL.path,
+                        contents: nil,
+                        attributes: [.posixPermissions: filePermissions]
+                    )
+                    try? FileManager.default.setAttributes(
+                        [.posixPermissions: filePermissions],
+                        ofItemAtPath: fileURL.path
+                    )
                 }
 
                 let handle = try FileHandle(forWritingTo: fileURL)

@@ -127,3 +127,58 @@ struct ConnectionPacket: Equatable {
         return intValue
     }
 }
+
+/// Tolerant parsing for fields in decoded `AnyCodable` identity bodies.
+/// `AnyCodable` decodes JSON integers as `Int64`, so casting only to `Int`
+/// silently dropped advertised non-default `tcpPort` values.
+enum IdentityFieldParser {
+    private static func validPort(_ value: Int?) -> Int? {
+        guard let value, value >= 0, value <= Int(UInt16.max) else { return nil }
+        return value
+    }
+
+    static func parsePort(_ value: Any?) -> Int? {
+        guard let value else { return nil }
+        if value is Bool { return nil }
+        if let number = value as? Int64 {
+            return validPort(Int(exactly: number))
+        }
+        if let number = value as? Int {
+            return validPort(number)
+        }
+        if let number = value as? UInt16 {
+            return Int(number)
+        }
+        if let number = value as? UInt32 {
+            return validPort(Int(exactly: number))
+        }
+        if let number = value as? UInt {
+            return validPort(Int(exactly: number))
+        }
+        if let number = value as? Int32 {
+            return validPort(Int(number))
+        }
+        if let number = value as? Double {
+            guard number.isFinite,
+                  number == number.rounded(),
+                  number >= 0,
+                  number <= Double(UInt16.max) else { return nil }
+            return Int(number)
+        }
+        if let text = value as? String {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, let parsed = Int(trimmed) else { return nil }
+            return validPort(parsed)
+        }
+        if let number = value as? NSNumber {
+            guard CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+            let doubleValue = number.doubleValue
+            guard doubleValue.isFinite,
+                  doubleValue == doubleValue.rounded(),
+                  doubleValue >= 0,
+                  doubleValue <= Double(UInt16.max) else { return nil }
+            return Int(doubleValue)
+        }
+        return nil
+    }
+}

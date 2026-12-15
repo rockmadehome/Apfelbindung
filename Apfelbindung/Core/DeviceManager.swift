@@ -387,41 +387,29 @@ class DeviceManager: ObservableObject {
     private func handleDiscoveredIdentity(packet: NetworkPacket, host: String) {
         guard !isAsleep else { return }
         guard packet.type == "kdeconnect.identity" else { return }
-        guard let deviceId = packet.body["deviceId"]?.value as? String else { return }
+        guard let deviceId = packet.body["deviceId"]?.value as? String, !deviceId.isEmpty else { return }
         guard deviceId != Config.shared.deviceId else { return }
 
         let deviceName = packet.body["deviceName"]?.value as? String ?? "Unknown"
         let deviceType = packet.body["deviceType"]?.value as? String ?? "phone"
-        let tcpPort = packet.body["tcpPort"]?.value as? Int ?? Int(Config.minPort)
-
-        // Check if already connected or being connected.
-        if tlsEstablishedDeviceIds.contains(deviceId) {
-            if let conn = connections.values.first(where: { $0.remoteDeviceId == deviceId }) {
-                let idle = Date().timeIntervalSince(conn.lastPacketTime)
-                if isSocketAlive(conn.fd) && idle <= 10 {
-                    return
-                }
-                KLog.log("[Discovery] Stale connection for \(deviceName) (idle \(Int(idle))s), allowing reconnect")
-                for (key, c) in connections where c.remoteDeviceId == deviceId {
-                    c.disconnect()
-                    connections.removeValue(forKey: key)
-                }
-                tlsEstablishedDeviceIds.remove(deviceId)
+        let tcpPort: Int
+        if let rawPort = packet.body["tcpPort"]?.value {
+            guard let parsedPort = IdentityFieldParser.parsePort(rawPort) else {
+                KLog.log("[Discovery] Invalid tcpPort value from \(deviceName), ignoring")
+                return
             }
+            tcpPort = parsedPort
+        } else {
+            tcpPort = Int(Config.minPort)
         }
+
+        // UDP discovery is unauthenticated. Never let it disconnect or replace an
+        // existing authenticated or in-progress connection for this device or host.
         if connectingDeviceIds.contains(deviceId) { return }
-        for (_, conn) in connections {
-            if conn.host == host && isSocketAlive(conn.fd) {
-                let idle = Date().timeIntervalSince(conn.lastPacketTime)
-                if idle <= 10 { return }
-                KLog.log("[Discovery] Stale host connection to \(host) (idle \(Int(idle))s), replacing")
-                conn.disconnect()
-                if let key = connections.first(where: { $0.value === conn })?.key {
-                    connections.removeValue(forKey: key)
-                    if let devId = conn.remoteDeviceId { tlsEstablishedDeviceIds.remove(devId) }
-                }
-                break
-            }
+        if connections.values.contains(where: {
+            ($0.remoteDeviceId == deviceId || $0.host == host) && $0.running
+        }) {
+            return
         }
 
         // Validate tcpPort is within valid range (prevents crash from malicious identity)
@@ -430,14 +418,13 @@ class DeviceManager: ObservableObject {
             return
         }
 
+        // Discovery identity is provisional: update only in-memory display metadata.
+        // Device name/type are persisted only after TLS pin authentication or pairing.
         let device = getOrCreateDevice(id: deviceId, name: deviceName, type: deviceType)
         device.tcpPort = safePort
         if device.connectionState == .disconnected {
             self.updateDeviceState(device, to: .discovered)
         }
-
-        // Save name on discovery
-        Config.shared.saveDeviceName(deviceName, for: deviceId)
 
         KLog.log("[Discovery] Found: \(deviceName) at \(host):\(safePort)")
         connectOutgoing(device: device, host: host, port: safePort)
@@ -460,115 +447,71 @@ class DeviceManager: ObservableObject {
         }
 
         // Connection replacement rules:
-        // - Pending pair → accept (phone sends pair=true on new connections)
-        // - Running + pre-TLS handshake → prefer incoming (break dual-outgoing races)
-        // - Running + TLS established + live → replace (KDE Connect always lets the
-        //   newest connection win; the cert is validated and deviceId dedupe applies
-        //   once the identity packet arrives)
-        // - Running + dead socket → accept incoming
-        // - Not running → accept incoming
+        // - Running paired-authorized sessions are NEVER displaced by an unauthenticated
+        //   incoming socket; the new connection must pass TLS pin validation first.
+        // - Unauthenticated / unpaired in-progress connections and unpaired candidates can
+        //   be replaced (phone reconnects TCP during pairing; break outgoing races).
+        // - Stale sockets or not-running entries are cleaned up.
 
         for (key, conn) in connections {
             // Match by host: if the incoming is from the same IP as an existing connection,
             // evaluate replacement rules. We can't match by deviceId for incoming connections
             // since identity hasn't arrived yet.
-            let sameHost = conn.host == host
-            guard sameHost else { continue }
+            guard conn.host == host else { continue }
 
             let deviceId = conn.remoteDeviceId
-            let hasPendingPair = deviceId.map { pendingPairRequests.contains($0) } ?? false
-            let deviceForConn = deviceId.flatMap { devices[$0] }
-            let isPaired = deviceForConn?.connectionState == .paired
-
-            if hasPendingPair {
-                KLog.log("[TCP] Accepting during pending pair from \(host)")
-                conn.disconnect()
-                connections.removeValue(forKey: key)
-                if let devId = deviceId { tlsEstablishedDeviceIds.remove(devId) }
-                break
-            }
+            let isPairedAuthorized = conn.peerAuthorizationState.isPairedAuthorized
 
             if conn.running {
-                if isSocketAlive(conn.fd) {
-                    if !conn.tlsEstablished {
-                        // Existing connection is alive but still handshaking (common right
-                        // after wake when both sides initiate). Prefer incoming to avoid
-                        // both sides ending up as TLS server on parallel outgoing sockets.
-                        KLog.log("[TCP] Replacing in-progress connection from \(host) with incoming (fd=\(conn.fd))")
-                        conn.disconnect()
-                        connections.removeValue(forKey: key)
-                        if let devId = deviceId { tlsEstablishedDeviceIds.remove(devId) }
-                        break
-                    }
-
-                    // TLS established and socket looks alive. KDE Connect always replaces
-                    // the link when the peer opens a new one — isSocketAlive() can't see
-                    // half-open TCP (getsockopt(SO_ERROR) only reports errors the kernel
-                    // already noticed), so refusing here would strand a dead link for up
-                    // to a full keepalive cycle. The deviceId dedupe (onIdentityReceived)
-                    // decides which connection ultimately survives.
-                    let idle = Date().timeIntervalSince(conn.lastPacketTime)
-                    KLog.log("[TCP] Replacing TLS connection from \(host) (fd=\(conn.fd), idle \(Int(idle))s) with incoming")
+                if !conn.tlsEstablished
+                    || (conn.peerAuthorizationState.isAuthorized && !isPairedAuthorized) {
+                    KLog.log("[TCP] Replacing in-progress/unpaired connection from \(host) (fd=\(conn.fd))")
                     conn.disconnect()
                     connections.removeValue(forKey: key)
-                    if let devId = deviceId { tlsEstablishedDeviceIds.remove(devId) }
-                    break
+                    if let devId = deviceId, !isPairedAuthorized {
+                        tlsEstablishedDeviceIds.remove(devId)
+                    }
+                    continue
                 }
-                KLog.log("[TCP] Replacing stale connection from \(host) (fd=\(conn.fd), paired=\(isPaired))")
+                if isSocketAlive(conn.fd) {
+                    // Keep the active session; the new socket has to authenticate in parallel.
+                    continue
+                }
+                KLog.log("[TCP] Replacing stale connection from \(host) (fd=\(conn.fd))")
                 conn.disconnect()
                 connections.removeValue(forKey: key)
-                if let devId = deviceId { tlsEstablishedDeviceIds.remove(devId) }
-                break
+                if let devId = deviceId, !isPairedAuthorized {
+                    tlsEstablishedDeviceIds.remove(devId)
+                }
+                continue
             }
 
             // Connection not running → dead, replace it
             KLog.log("[TCP] Replacing dead connection from \(host)")
             connections.removeValue(forKey: key)
-            if let devId = deviceId { tlsEstablishedDeviceIds.remove(devId) }
-            break
+            if let devId = deviceId, !isPairedAuthorized {
+                tlsEstablishedDeviceIds.remove(devId)
+            }
         }
 
         let conn = KDEConnection(fd: fd, host: host, port: 0, isIncoming: true)
         conn.localDeviceId = Config.shared.deviceId
-
         conn.cachedIdentityData = NetworkPacket.identityPacket().serialize()
+        let localDeviceId = Config.shared.deviceId
+        conn.evaluatePeerAtHandshake = { peerCertData, provisionalIdentity in
+            DeviceManager.handshakeAuthorizationDecision(
+                candidateDeviceId: provisionalIdentity?.body["deviceId"]?.value as? String,
+                localDeviceId: localDeviceId,
+                peerCertificateData: peerCertData
+            )
+        }
+
         let tempKey = "incoming_\(fd)"
         connections[tempKey] = conn
 
         conn.onIdentityReceived = { [weak self, weak conn] packet in
             guard let self = self, let conn = conn else { return }
-            guard let deviceId = packet.body["deviceId"]?.value as? String else { return }
-
-            let deviceName = packet.body["deviceName"]?.value as? String ?? "Unknown"
-            let deviceType = packet.body["deviceType"]?.value as? String ?? "phone"
-
-            conn.remoteDeviceId = deviceId
-
-            // Check if we already have an outgoing connection to this device — prefer incoming
-            if let existingConn = self.connections[deviceId], existingConn !== conn {
-                KLog.log("[TCP] Replacing outgoing with incoming for \(deviceName)")
-                existingConn.disconnect()
-                self.connections.removeValue(forKey: deviceId)
-                self.tlsEstablishedDeviceIds.remove(deviceId)
-            }
-
-            // Re-key from temp to device ID
-            self.connections.removeValue(forKey: tempKey)
-            self.connections[deviceId] = conn
-
-            let device = self.getOrCreateDevice(id: deviceId, name: deviceName, type: deviceType)
-            Config.shared.saveDeviceName(deviceName, for: deviceId)
-            Config.shared.saveDeviceType(deviceType, for: deviceId)
-
-            if device.connectionState == .disconnected {
-                self.updateDeviceState(device, to: .discovered)
-            }
-
-            // Peers that send only a connection packet before TLS identify
-            // themselves over TLS shortly after the handshake completes.
-            if conn.tlsEstablished && !self.tlsEstablishedDeviceIds.contains(deviceId) {
-                self.finalizeConnection(deviceId: deviceId, conn: conn)
-            }
+            _ = self.handleConnectionIdentity(packet: packet, conn: conn)
         }
 
         conn.onTLSReady = { [weak self, weak conn] in
@@ -577,7 +520,7 @@ class DeviceManager: ObservableObject {
                 KLog.log("[Link] TLS ready but no remote ID yet")
                 return
             }
-            self.finalizeConnection(deviceId: deviceId, conn: conn)
+            _ = self.finalizeConnection(deviceId: deviceId, conn: conn)
         }
 
         conn.onPacketReceived = { [weak self, weak conn] packet in
@@ -608,36 +551,40 @@ class DeviceManager: ObservableObject {
     private func connectOutgoing(device: Device, host: String, port: UInt16) {
         guard !connectingDeviceIds.contains(device.id) else { return }
         guard device.connectionState != .paired || connections[device.id] == nil else { return }
+        if connections.values.contains(where: { $0.remoteDeviceId == device.id && $0.running }) { return }
 
         connectingDeviceIds.insert(device.id)
 
         let conn = KDEConnection(host: host, port: port, isIncoming: false)
         conn.remoteDeviceId = device.id
         conn.connectionTargetDeviceId = device.id
-
         conn.cachedIdentityData = NetworkPacket.identityPacket().serialize()
-        connections[device.id] = conn
+        let targetDeviceId = device.id
+        let localDeviceId = Config.shared.deviceId
+        conn.evaluatePeerAtHandshake = { peerCertData, _ in
+            DeviceManager.handshakeAuthorizationDecision(
+                candidateDeviceId: targetDeviceId,
+                localDeviceId: localDeviceId,
+                peerCertificateData: peerCertData
+            )
+        }
+        // Pending attempts use a unique temp key until certificate validation succeeds.
+        let attemptKey = "outgoing_\(device.id)_\(UUID().uuidString)"
+        connections[attemptKey] = conn
 
         conn.onTLSReady = { [weak self, weak conn] in
             guard let self = self, let conn = conn else { return }
             self.connectingDeviceIds.remove(device.id)
-            self.finalizeConnection(deviceId: device.id, conn: conn)
+            _ = self.finalizeConnection(deviceId: device.id, conn: conn)
         }
 
         conn.onIdentityReceived = { [weak self, weak conn] packet in
             guard let self = self, let conn = conn else { return }
-            guard self.devices[device.id] != nil else { return }
-            if let deviceId = packet.body["deviceId"]?.value as? String {
-                conn.remoteDeviceId = deviceId
-                let name = packet.body["deviceName"]?.value as? String ?? device.name
-                Config.shared.saveDeviceName(name, for: deviceId)
-                self.finalizeConnection(deviceId: deviceId, conn: conn)
-            }
+            _ = self.handleConnectionIdentity(packet: packet, conn: conn, expectedDeviceId: device.id)
         }
 
         conn.onPacketReceived = { [weak self, weak conn] packet in
             guard let self = self, let conn = conn else { return }
-            guard self.devices[device.id] != nil else { return }
             self.handlePacket(packet, fromConnection: conn)
         }
 
@@ -715,7 +662,16 @@ class DeviceManager: ObservableObject {
         let savedTargetDeviceId = devices.values.first {
             Config.shared.isPaired(deviceId: $0.id) && Config.shared.savedDeviceIP(for: $0.id) == host
         }?.id
-        conn.connectionTargetDeviceId = preAssignedDeviceId ?? savedTargetDeviceId
+        let candidateDeviceId = preAssignedDeviceId ?? savedTargetDeviceId
+        conn.connectionTargetDeviceId = candidateDeviceId
+        let localDeviceId = Config.shared.deviceId
+        conn.evaluatePeerAtHandshake = { peerCertData, _ in
+            DeviceManager.handshakeAuthorizationDecision(
+                candidateDeviceId: candidateDeviceId,
+                localDeviceId: localDeviceId,
+                peerCertificateData: peerCertData
+            )
+        }
 
         // Pre-assign deviceId if we only have one paired device (Tailscale/VPN)
         if let devId = preAssignedDeviceId {
@@ -733,57 +689,17 @@ class DeviceManager: ObservableObject {
                 conn.disconnect()
                 return
             }
-            guard let deviceId = packet.body["deviceId"]?.value as? String else { return }
-
-            let deviceName = packet.body["deviceName"]?.value as? String ?? "Unknown"
-            let deviceType = packet.body["deviceType"]?.value as? String ?? "phone"
-
-            conn.remoteDeviceId = deviceId
-
-            // Re-key from this attempt's key to the real device ID
-            self.connections.removeValue(forKey: tempKey)
-
-            // If we already have a running, finalized connection to this device, discard this one.
-            // But if the existing connection is on a network that's no longer reachable
-            // (e.g. WiFi dropped), replace it — don't wait for TCP keepalive.
-            if let existing = self.connections[deviceId], existing !== conn, existing.running {
-                if self.tlsEstablishedDeviceIds.contains(deviceId) {
-                    // Check if the existing connection's host is still reachable
-                    let existingSubnet = self.subnetPrefix(existing.host)
-                    let currentIPs = self.getCurrentLocalIPs()
-                    let existingReachable = existing.host.hasPrefix("100.") ||
-                        currentIPs.contains { self.subnetPrefix($0) == existingSubnet }
-
-                    if existingReachable {
-                        KLog.log("[DirectConnect] Already connected to \(deviceName) via \(existing.host), discarding")
-                        self.directConnectTracker.markConnected(attempt, deviceName: deviceName)
-                        self.directConnectTracker.finish(attempt)
-                        self.syncDirectConnectStatus()
-                        conn.disconnect()
-                        return
-                    } else {
-                        KLog.log("[DirectConnect] Existing connection to \(deviceName) via \(existing.host) is unreachable, replacing with \(host)")
-                        existing.disconnect()
-                        self.connections.removeValue(forKey: deviceId)
-                        self.tlsEstablishedDeviceIds.remove(deviceId)
-                    }
-                }
-            }
-
-            self.connections[deviceId] = conn
-            let device = self.getOrCreateDevice(id: deviceId, name: deviceName, type: deviceType)
-            Config.shared.saveDeviceName(deviceName, for: deviceId)
-            Config.shared.saveDeviceType(deviceType, for: deviceId)
-
-            if device.connectionState == .disconnected {
-                self.updateDeviceState(device, to: .discovered)
-            }
-
-            // If TLS is already established (identity arrived over TLS after handshake), finalize now
-            if conn.tlsEstablished {
-                self.directConnectTracker.markConnected(attempt, deviceName: deviceName)
+            let finalized = self.handleConnectionIdentity(
+                packet: packet,
+                conn: conn,
+                expectedDeviceId: conn.connectionTargetDeviceId
+            )
+            if finalized, let deviceId = conn.remoteDeviceId {
+                self.directConnectTracker.markConnected(
+                    attempt,
+                    deviceName: self.devices[deviceId]?.name ?? deviceId
+                )
                 self.syncDirectConnectStatus()
-                self.finalizeConnection(deviceId: deviceId, conn: conn)
             }
         }
 
@@ -795,19 +711,15 @@ class DeviceManager: ObservableObject {
                 return
             }
             guard let deviceId = conn.remoteDeviceId else {
-                // Normal for outgoing: identity arrives over TLS after handshake
-                // onIdentityReceived will call finalizeConnection when it arrives
+                // Normal for outgoing: identity arrives over TLS after handshake;
+                // handleConnectionIdentity(finalize) runs when the identity arrives.
                 return
             }
-            // Re-key from this attempt's key to deviceId if not already done
-            if self.connections[tempKey] === conn {
-                self.connections.removeValue(forKey: tempKey)
-                self.connections[deviceId] = conn
-                KLog.log("[DirectConnect] Re-keyed \(tempKey) → \(deviceId) on TLS ready")
+            let finalized = self.finalizeConnection(deviceId: deviceId, conn: conn)
+            if finalized {
+                self.directConnectTracker.markConnected(attempt, deviceName: self.devices[deviceId]?.name ?? deviceId)
+                self.syncDirectConnectStatus()
             }
-            self.directConnectTracker.markConnected(attempt, deviceName: self.devices[deviceId]?.name ?? deviceId)
-            self.syncDirectConnectStatus()
-            self.finalizeConnection(deviceId: deviceId, conn: conn)
         }
 
         conn.onPacketReceived = { [weak self, weak conn] packet in
@@ -847,62 +759,250 @@ class DeviceManager: ObservableObject {
         KLog.log("[DirectConnect] status → \(String(describing: newStatus))")
     }
 
-    // MARK: - Connection Finalization
+    // MARK: - Connection Authorization and Finalization
 
-    private func finalizeConnection(deviceId: String, conn: KDEConnection) {
-        // If we already have a different, fully finalized connection to this device, keep the existing one.
-        // This prevents WiFi↔Tailscale flip-flopping — first to finalize wins.
-        if let existing = connections[deviceId], existing !== conn, existing.running, tlsEstablishedDeviceIds.contains(deviceId) {
-            KLog.log("[Link] Already have active connection to \(deviceId), discarding duplicate")
-            conn.disconnect()
-            return
+    /// Nonisolated handshake verifier: resolves pairing status and pinned cert from
+    /// the pin store without touching `DeviceManager` state from the connection queue.
+    nonisolated private static func handshakeAuthorizationDecision(
+        candidateDeviceId: String?,
+        localDeviceId: String?,
+        peerCertificateData: Data?
+    ) -> PeerAuthorizationDecision {
+        guard let deviceId = candidateDeviceId, !deviceId.isEmpty else {
+            return .awaitIdentity
         }
-        // Clean up any stale/dead connection for this device
+        let isPaired = Config.isDevicePaired(deviceId: deviceId)
+        let stored = isPaired ? Config.loadPairedDeviceCertificate(id: deviceId) : nil
+        return ConnectionAdmissionPolicy.decision(
+            peerCertificate: peerCertificateData,
+            deviceId: deviceId,
+            localDeviceId: localDeviceId,
+            isPaired: isPaired,
+            storedCertificate: stored
+        )
+    }
+
+    /// Validates the connection's peer certificate against the pin store and
+    /// authorizes (or rejects) the connection. Never mutates device/connection maps
+    /// except for cleanup on rejection.
+    @discardableResult
+    private func authorizeConnection(_ conn: KDEConnection, deviceId: String) -> Bool {
+        let isPaired = Config.shared.isPaired(deviceId: deviceId)
+        let stored = isPaired ? Config.shared.loadPairedDeviceCert(id: deviceId) : nil
+        let peerData = conn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+        let decision = ConnectionAdmissionPolicy.decision(
+            peerCertificate: peerData,
+            deviceId: deviceId,
+            localDeviceId: Config.shared.deviceId,
+            isPaired: isPaired,
+            storedCertificate: stored
+        )
+        switch decision {
+        case .authorizedPaired(let id), .authorizedUnpaired(let id):
+            conn.authorizePeer(decision.state)
+            return id == deviceId
+        case .awaitIdentity:
+            return false
+        case .rejected(let reason):
+            rejectConnection(conn, deviceId: deviceId, reason: reason)
+            return false
+        }
+    }
+
+    /// Reject a connection at the trust boundary: fail closed, remove every
+    /// connection-map entry pointing at it, clear device association/plugins only
+    /// if they belonged to this connection, and never touch an existing live session.
+    private func rejectConnection(
+        _ conn: KDEConnection,
+        deviceId: String?,
+        reason: PeerAuthorizationRejectReason
+    ) {
+        KLog.log("[Security] Rejected connection from \(conn.host): \(reason.logLabel)", level: .warn)
+        var affectedDeviceIds = Set(devices.values.filter { $0.kdeConn === conn }.map(\.id))
+        if let deviceId { affectedDeviceIds.insert(deviceId) }
+        conn.rejectPeerAuthorization(reason)
+        for (key, existing) in connections where existing === conn {
+            connections.removeValue(forKey: key)
+        }
+        for id in affectedDeviceIds {
+            guard let device = devices[id], device.kdeConn === conn else { continue }
+            TransferManager.shared.cancelTransfers(forDevice: id)
+            stopAllPlugins(for: device, disconnecting: true)
+            device.plugins.removeAll()
+            device.kdeConn = nil
+            tlsEstablishedDeviceIds.remove(id)
+            if !hasLiveConnection(for: id, excluding: conn) {
+                updateDeviceState(device, to: .disconnected)
+            }
+        }
+        conn.disconnect()
+    }
+
+    /// Discard a duplicate connection without disturbing the active session.
+    private func discardConnection(_ conn: KDEConnection) {
+        for (key, existing) in connections where existing === conn {
+            connections.removeValue(forKey: key)
+        }
+        conn.disconnect()
+    }
+
+    /// Process a peering identity (pre-TLS authorized or over TLS). Validates the
+    /// peer certificate/deviceId BEFORE any state mutation and persists name/type
+    /// only for an authenticated paired peer (or on explicit pairing completion).
+    @discardableResult
+    private func handleConnectionIdentity(
+        packet: NetworkPacket,
+        conn: KDEConnection,
+        expectedDeviceId: String? = nil
+    ) -> Bool {
+        guard packet.type == "kdeconnect.identity",
+              let deviceId = packet.body["deviceId"]?.value as? String,
+              !deviceId.isEmpty else {
+            return false
+        }
+        guard deviceId != Config.shared.deviceId else {
+            rejectConnection(conn, deviceId: nil, reason: .selfIdentity)
+            return false
+        }
+        if let expected = expectedDeviceId, !expected.isEmpty, expected != deviceId {
+            rejectConnection(conn, deviceId: deviceId, reason: .identityMismatch)
+            return false
+        }
+
+        let existingState = conn.peerAuthorizationState
+        if existingState.isAuthorized {
+            guard existingState.authorizes(deviceId: deviceId) else {
+                rejectConnection(conn, deviceId: deviceId, reason: .identityMismatch)
+                return false
+            }
+            if Config.shared.isPaired(deviceId: deviceId),
+               !existingState.authorizesPairedSession(deviceId: deviceId) {
+                guard authorizeConnection(conn, deviceId: deviceId) else { return false }
+            }
+        } else {
+            guard authorizeConnection(conn, deviceId: deviceId) else { return false }
+        }
+
+        conn.remoteDeviceId = deviceId
+        let name = packet.body["deviceName"]?.value as? String ?? devices[deviceId]?.name ?? "Unknown"
+        let type = packet.body["deviceType"]?.value as? String ?? "phone"
+        let isPaired = Config.shared.isPaired(deviceId: deviceId)
+        let isPairedAuthorized = conn.peerAuthorizationState.authorizesPairedSession(deviceId: deviceId)
+
+        let device = getOrCreateDevice(id: deviceId, name: name, type: type)
+        if isPaired && isPairedAuthorized {
+            // Authenticated pinned peer: safe to refresh in-memory and persisted metadata.
+            if device.name != name { device.name = name }
+            if device.type != type { device.type = type }
+            Config.shared.saveDeviceName(name, for: deviceId)
+            Config.shared.saveDeviceType(type, for: deviceId)
+        } else if !isPaired {
+            // Pairing candidate: in-memory display only, never persist name/type.
+            if device.name != name { device.name = name }
+            if device.type != type { device.type = type }
+            if device.connectionState == .disconnected {
+                updateDeviceState(device, to: .discovered)
+            }
+        }
+
+        guard conn.tlsEstablished else { return false }
+        return finalizeConnection(deviceId: deviceId, conn: conn)
+    }
+
+    /// Validates TLS + peer certificate authorization BEFORE inserting any
+    /// connection/tlsEstablished/device.kdeConn/plugin state. On rejection all
+    /// entries are cleaned up and nothing is dispatched.
+    @discardableResult
+    private func finalizeConnection(deviceId: String, conn: KDEConnection) -> Bool {
+        guard conn.running, conn.tlsEstablished else {
+            rejectConnection(conn, deviceId: deviceId, reason: .missingPeerCertificate)
+            return false
+        }
+        guard conn.remoteDeviceId == deviceId else {
+            rejectConnection(conn, deviceId: deviceId, reason: .identityMismatch)
+            return false
+        }
+        // Idempotent for an already finalized, authorized connection.
+        if connections[deviceId] === conn,
+           tlsEstablishedDeviceIds.contains(deviceId),
+           devices[deviceId]?.kdeConn === conn {
+            return conn.peerAuthorized
+        }
+
+        let isPaired = Config.shared.isPaired(deviceId: deviceId)
+        let storedCertData = isPaired ? Config.shared.loadPairedDeviceCert(id: deviceId) : nil
+        let peerCertData = conn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+        let securityDecision = ConnectionSecurityPolicy.evaluate(
+            isPaired: isPaired,
+            storedCertificate: storedCertData,
+            peerCertificate: peerCertData
+        )
+        guard securityDecision.isAllowed else {
+            let reason: PeerAuthorizationRejectReason
+            switch securityDecision {
+            case .rejectMissingStoredCertificate: reason = .missingStoredCertificate
+            case .rejectMissingPeerCertificate: reason = .missingPeerCertificate
+            case .rejectCertificateMismatch: reason = .certificateMismatch
+            default: reason = .certificateMismatch
+            }
+            rejectConnection(conn, deviceId: deviceId, reason: reason)
+            return false
+        }
+        let connectionAuth = conn.peerAuthorizationState
+        if isPaired {
+            guard securityDecision.authorizesPairedSession,
+                  connectionAuth.authorizesPairedSession(deviceId: deviceId) else {
+                rejectConnection(conn, deviceId: deviceId, reason: .certificateMismatch)
+                return false
+            }
+        } else {
+            guard connectionAuth.authorizes(deviceId: deviceId) else {
+                rejectConnection(conn, deviceId: deviceId, reason: .identityMismatch)
+                return false
+            }
+        }
+
+        // If another authenticated, finalized connection to this device is live and
+        // reachable, keep it and discard the duplicate without touching device state.
+        if let existing = connections[deviceId], existing !== conn, existing.running,
+           tlsEstablishedDeviceIds.contains(deviceId), existing.peerAuthorized {
+            let existingReachable: Bool
+            if existing.host.hasPrefix("100.") {
+                existingReachable = true
+            } else {
+                let existingSubnet = subnetPrefix(existing.host)
+                existingReachable = getCurrentLocalIPs().contains { self.subnetPrefix($0) == existingSubnet }
+            }
+            if existingReachable {
+                KLog.log("[Link] Already have active connection to \(deviceId), discarding duplicate")
+                discardConnection(conn)
+                return false
+            }
+            KLog.log("[Link] Existing connection to \(deviceId) is unreachable, replacing with validated connection")
+        }
+
+        // Commit connection state only now that certificate + identity validation passed.
         if let existing = connections[deviceId], existing !== conn {
             KLog.log("[Link] Replacing dead connection to \(deviceId)")
             existing.disconnect()
+            tlsEstablishedDeviceIds.remove(deviceId)
         }
-
+        for (key, existing) in connections where existing === conn && key != deviceId {
+            connections.removeValue(forKey: key)
+        }
+        connections[deviceId] = conn
         tlsEstablishedDeviceIds.insert(deviceId)
         connectingDeviceIds.remove(deviceId)
         lastReconnectAttemptTime.removeValue(forKey: deviceId)
-        // A finalized connection proves the device is reachable: clear the TLS backoff.
         reconnectPolicies.removeValue(forKey: deviceId)
-        connections[deviceId] = conn
 
-        let device = getOrCreateDevice(id: deviceId, name: Config.shared.savedDeviceName(for: deviceId) ?? deviceId)
+        let device = getOrCreateDevice(
+            id: deviceId,
+            name: devices[deviceId]?.name ?? Config.shared.savedDeviceName(for: deviceId) ?? deviceId
+        )
         device.kdeConn = conn
 
-        if Config.shared.isPaired(deviceId: deviceId) {
-            // Validate peer certificate matches stored cert (CVE-2025-32899 mitigation).
-            // Fail closed if the stored cert is missing/corrupt or the peer cert is absent.
-            let storedCertData = Config.shared.loadPairedDeviceCert(id: deviceId)
-            let peerCertData = conn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
-            let securityDecision = ConnectionSecurityPolicy.evaluate(
-                isPaired: true,
-                storedCertificate: storedCertData,
-                peerCertificate: peerCertData
-            )
-            switch securityDecision {
-            case .allowPairedCertificatePinned:
-                break
-            case .rejectCertificateMismatch:
-                KLog.log("[Security] Certificate mismatch for \(device.name) — rejecting impersonator")
-                conn.disconnect()
-                return
-            case .rejectMissingPeerCertificate:
-                KLog.log("[Security] No peer certificate from \(device.name) — rejecting")
-                conn.disconnect()
-                return
-            case .rejectMissingStoredCertificate:
-                KLog.log("[Security] Missing stored certificate for \(device.name) — rejecting")
-                conn.disconnect()
-                return
-            case .allowUnpaired:
-                KLog.log("[Security] Unexpected unpinned decision for paired \(device.name) — rejecting")
-                conn.disconnect()
-                return
-            }
+        if isPaired {
             self.updateDeviceState(device, to: .paired)
             // A finalized link of any route proves the phone is reachable. Publish it so
             // the Connect-by-IP panel never keeps a stale Failed (A6). Keeps the direct
@@ -913,25 +1013,25 @@ class DeviceManager: ObservableObject {
             let batteryRequest = NetworkPacket(type: "kdeconnect.battery.request", body: ["request": AnyCodable(true)])
             device.send(batteryRequest)
             notifyPluginsDeviceReady(for: device)
+            Config.shared.saveDeviceIP(conn.host, for: deviceId)
         } else {
             self.updateDeviceState(device, to: .discovered)
-        }
-
-        // Save last known IP for reconnection after sleep/wake
-        if Config.shared.isPaired(deviceId: deviceId) {
-            Config.shared.saveDeviceIP(conn.host, for: deviceId)
+            // Unpaired sessions get no plugins and no persisted metadata.
         }
 
         KLog.log("[Link] Finalized connection to \(device.name) (\(deviceId))")
 
         // If we have a pending pair request for this device, re-send on the new connection
-        // ONLY if enough time has passed since the last send (debounce).
-        // The phone reconnects TCP during pairing (new TLS session). Without debouncing,
-        // each reconnect triggers a re-send, causing duplicate pair notifications on Android.
+        // ONLY if enough time has passed since the last send (debounce) and capture the
+        // peer certificate of the connection the request is sent on.
         if let pending = pairingState.pendingRequest(for: deviceId) {
             let timeSinceLastSend = lastPairRequestTime[deviceId].map { Date().timeIntervalSince($0) } ?? .infinity
             if timeSinceLastSend > 5 {
-                // Reuse the original request timestamp — it feeds the v8 verification key
+                guard let certData = conn.getPeerCertificate().map({ SecCertificateCopyData($0) as Data }) else {
+                    KLog.log("[Pairing] Not re-sending pair request to \(device.name): no peer certificate")
+                    return true
+                }
+                pairingState.recordOutgoingCertificate(deviceId: deviceId, certificate: certData)
                 let ts = pending.timestamp
                 let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: ts)
                 device.send(pairPacket)
@@ -941,6 +1041,7 @@ class DeviceManager: ObservableObject {
                 KLog.log("[Pairing] Skipping re-send to \(device.name) — last sent \(String(format: "%.1f", timeSinceLastSend))s ago")
             }
         }
+        return true
     }
 
     // MARK: - Network Failover
@@ -1000,15 +1101,18 @@ class DeviceManager: ObservableObject {
         reconnectPolicies.removeAll()
         for device in devices.values {
             TransferManager.shared.cancelTransfers(forDevice: device.id)
+            let telPlugin = device.plugins["telephony"] as? TelephonyPlugin
+            let batPlugin = device.plugins["battery"] as? BatteryPlugin
+            let smsPlugin = device.plugins["sms"] as? SMSPlugin
             stopAllPlugins(for: device, disconnecting: true)
-            if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
+            if let telPlugin {
                 if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
                 telPlugin.resetOnDisconnect()
             }
-            if let batPlugin = device.plugins["battery"] as? BatteryPlugin {
+            if let batPlugin {
                 batPlugin.resetOnDisconnect()
             }
-            if let smsPlugin = device.plugins["sms"] as? SMSPlugin {
+            if let smsPlugin {
                 smsPlugin.resetOnDisconnect()
             }
             device.kdeConn = nil
@@ -1112,15 +1216,21 @@ class DeviceManager: ObservableObject {
 
                 if let device = devices[id] {
                     if wasTLSEstablished || device.connectionState == .paired {
-                        // Real connection drop — stop plugins and update device state.
+                        // Real connection drop — stop and clear plugins, then reset state.
                         TransferManager.shared.cancelTransfers(forDevice: id)
+                        let telPlugin = device.plugins["telephony"] as? TelephonyPlugin
+                        let batPlugin = device.plugins["battery"] as? BatteryPlugin
+                        let smsPlugin = device.plugins["sms"] as? SMSPlugin
                         stopAllPlugins(for: device, disconnecting: true)
-                        if let telPlugin = device.plugins["telephony"] as? TelephonyPlugin {
+                        if let telPlugin {
                             if telPlugin.hasActiveCall { telPlugin.onCallEnded() }
                             telPlugin.resetOnDisconnect()
                         }
-                        if let batPlugin = device.plugins["battery"] as? BatteryPlugin {
+                        if let batPlugin {
                             batPlugin.resetOnDisconnect()
+                        }
+                        if let smsPlugin {
+                            smsPlugin.resetOnDisconnect()
                         }
                         // Don't clear pendingPairRequests on disconnect — the phone reconnects
                         // TCP mid-pair (normal behavior), and the reconnect carries pairing forward.
@@ -1208,64 +1318,66 @@ class DeviceManager: ObservableObject {
     // MARK: - Packet Handling
 
     private func handlePacket(_ packet: NetworkPacket, fromConnection conn: KDEConnection) {
-        if packet.type == "kdeconnect.pair" {
-            handlePairPacket(packet, fromConnection: conn)
+        // Identity packets normally arrive through `onIdentityReceived`; route any
+        // stray identity through the same validated handler instead of dispatching.
+        if packet.type == "kdeconnect.identity" {
+            _ = handleConnectionIdentity(packet: packet, conn: conn)
             return
         }
 
-        // Log every incoming packet type for debugging missing notifications
-        if packet.type == "kdeconnect.notification" {
-            let notifId = packet.body["id"]?.value as? String ?? "?"
-            let appName = packet.body["appName"]?.value as? String ?? "?"
-            let isCancel = packet.body["isCancel"]?.value as? Bool ?? false
-            KLog.log("[Packet] notification from \(appName) id=\(notifId.prefix(60)) isCancel=\(isCancel)")
+        guard conn.tlsEstablished else {
+            KLog.log("[DeviceManager] Dropped packet type=\(packet.type) from \(conn.host): TLS not established")
+            return
         }
 
-        guard let deviceId = conn.remoteDeviceId, let device = devices[deviceId] else {
-            KLog.log("[DeviceManager] Packet dropped: no device for connection \(conn.host) (type=\(packet.type), remoteId=\(conn.remoteDeviceId ?? "nil"))")
-            // If this is an identity packet and we don't know the device yet, process it
-            if packet.type == "kdeconnect.identity",
-               let devId = packet.body["deviceId"]?.value as? String {
-                let deviceName = packet.body["deviceName"]?.value as? String ?? "Unknown"
-                let deviceType = packet.body["deviceType"]?.value as? String ?? "phone"
-                conn.remoteDeviceId = devId
-                let device = getOrCreateDevice(id: devId, name: deviceName, type: deviceType)
-                Config.shared.saveDeviceName(deviceName, for: devId)
-                Config.shared.saveDeviceType(deviceType, for: devId)
-                KLog.log("[DeviceManager] Recovered identity for \(deviceName) (\(devId)) from dropped packet on \(conn.host)")
-                // Re-key the connection from temp key to deviceId
-                for (key, c) in connections where c === conn && key != devId {
-                    connections.removeValue(forKey: key)
-                    connections[devId] = conn
-                    break
-                }
+        if let deviceId = conn.remoteDeviceId, let device = devices[deviceId] {
+            let decision = ConnectionAdmissionPolicy.packetDecision(
+                packetType: packet.type,
+                connectionState: conn.peerAuthorizationState,
+                connectionDeviceId: deviceId,
+                connectionIsCurrent: connections[deviceId] === conn,
+                tlsEstablished: conn.tlsEstablished,
+                deviceIsPaired: Config.shared.isPaired(deviceId: deviceId)
+            )
+            guard decision == .deliver else {
+                KLog.log("[DeviceManager] Dropped packet type=\(packet.type) from \(conn.host) on unverified/stale connection (decision=\(decision))")
                 return
             }
-            // Fallback: try to identify device by saved IP (Tailscale/VPN connections
-            // where the phone doesn't send its identity back on the second connection)
-            if conn.remoteDeviceId == nil {
-                for (savedDevId, savedIP) in Config.shared.allSavedDeviceIPs() {
-                    if savedIP == conn.host, Config.shared.isPaired(deviceId: savedDevId) {
-                        KLog.log("[DeviceManager] Identified \(conn.host) as saved device \(savedDevId) from IP match")
-                        conn.remoteDeviceId = savedDevId
-                        // Re-key from temp to deviceId
-                        for (key, c) in connections where c === conn && key != savedDevId {
-                            connections.removeValue(forKey: key)
-                            connections[savedDevId] = conn
-                            break
-                        }
-                        // Re-process this packet with the correct device
-                        if let device = devices[savedDevId] {
-                            finalizeConnection(deviceId: savedDevId, conn: conn)
-                            device.handlePacket(packet)
-                            return
-                        }
-                    }
-                }
+
+            if packet.type == "kdeconnect.pair" {
+                handlePairPacket(packet, fromConnection: conn)
+                return
             }
+
+            // Log every incoming packet type for debugging missing notifications
+            if packet.type == "kdeconnect.notification" {
+                let notifId = packet.body["id"]?.value as? String ?? "?"
+                let appName = packet.body["appName"]?.value as? String ?? "?"
+                let isCancel = packet.body["isCancel"]?.value as? Bool ?? false
+                KLog.log("[Packet] notification from \(appName) id=\(notifId.prefix(60)) isCancel=\(isCancel)")
+            }
+            device.handlePacket(packet)
             return
         }
-        device.handlePacket(packet)
+
+        // No device resolved yet. Saved-IP fallback for paired devices that omit
+        // identity on a second connection: validate the pinned certificate BEFORE
+        // mutating anything, and dispatch only if finalize succeeds.
+        if conn.remoteDeviceId == nil {
+            for (savedDevId, savedIP) in Config.shared.allSavedDeviceIPs() {
+                guard savedIP == conn.host, Config.shared.isPaired(deviceId: savedDevId) else { continue }
+                guard authorizeConnection(conn, deviceId: savedDevId) else { return }
+                conn.remoteDeviceId = savedDevId
+                guard devices[savedDevId] != nil else {
+                    rejectConnection(conn, deviceId: savedDevId, reason: .identityMismatch)
+                    return
+                }
+                guard finalizeConnection(deviceId: savedDevId, conn: conn) else { return }
+                handlePacket(packet, fromConnection: conn)
+                return
+            }
+        }
+        KLog.log("[DeviceManager] Packet dropped: no device for connection \(conn.host) (type=\(packet.type), remoteId=\(conn.remoteDeviceId ?? "nil"))")
     }
 
     // MARK: - Pairing
@@ -1282,13 +1394,12 @@ class DeviceManager: ObservableObject {
 
         // Find the active connection — either device.kdeConn or from connections dict
         let conn = device.kdeConn ?? connections[deviceId]
+        let hasActiveConnection = conn.map { $0.running && $0.fd >= 0 } ?? false
 
-        if let conn = conn, conn.running, conn.fd >= 0 {
-            // Send pair request on the active connection
-            let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: ts)
-            conn.send(pairPacket)
-            lastPairRequestTime[deviceId] = Date()
-            KLog.log("[Pairing] Sent pair request to \(device.name) (fd=\(conn.fd), ts=\(ts))")
+        if let conn = conn, hasActiveConnection, sendPairRequest(on: conn, device: device, timestamp: ts) {
+            // Sent with the peer certificate captured on this connection.
+        } else if hasActiveConnection {
+            KLog.log("[Pairing] Connection to \(device.name) is not authenticated yet; pair request will be sent after authentication")
         } else {
             // No active connection — broadcast to trigger phone to connect, then retry
             KLog.log("[Pairing] No active connection to \(device.name), broadcasting and waiting")
@@ -1298,10 +1409,11 @@ class DeviceManager: ObservableObject {
                       let pending = self.pairingState.pendingRequest(for: deviceId, token: token) else { return }
                 let retryConn = device.kdeConn ?? self.connections[deviceId]
                 if let c = retryConn, c.running, c.fd >= 0 {
-                    let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: pending.timestamp)
-                    c.send(pairPacket)
-                    self.lastPairRequestTime[deviceId] = Date()
-                    KLog.log("[Pairing] Sent pair request to \(device.name) on retry (fd=\(c.fd), ts=\(pending.timestamp))")
+                    if self.sendPairRequest(on: c, device: device, timestamp: pending.timestamp) {
+                        // Sent on retry.
+                    } else {
+                        KLog.log("[Pairing] Retry connection to \(device.name) not authenticated yet")
+                    }
                 } else {
                     KLog.log("[Pairing] Still no connection to \(device.name), will send on next connect")
                 }
@@ -1317,8 +1429,29 @@ class DeviceManager: ObservableObject {
         }
     }
 
+    /// Sends a pair request only on an authenticated connection, capturing the
+    /// peer certificate that the eventual acceptance must match (F-02).
+    @discardableResult
+    private func sendPairRequest(on conn: KDEConnection, device: Device, timestamp: Int) -> Bool {
+        guard conn.running, conn.tlsEstablished, conn.fd >= 0,
+              conn.peerAuthorizationState.authorizes(deviceId: device.id) else {
+            return false
+        }
+        guard let certData = conn.getPeerCertificate().map({ SecCertificateCopyData($0) as Data }) else {
+            KLog.log("[Pairing] Cannot send pair request to \(device.name): no peer certificate")
+            return false
+        }
+        pairingState.recordOutgoingCertificate(deviceId: device.id, certificate: certData)
+        let pairPacket = NetworkPacket.pairPacket(pair: true, timestamp: timestamp)
+        conn.send(pairPacket)
+        lastPairRequestTime[device.id] = Date()
+        KLog.log("[Pairing] Sent pair request to \(device.name) (fd=\(conn.fd), ts=\(timestamp))")
+        return true
+    }
+
     func verificationKey(for deviceId: String) -> String? {
-        guard let conn = connections[deviceId] ?? device(for: deviceId)?.kdeConn else { return nil }
+        guard let conn = connections[deviceId] ?? device(for: deviceId)?.kdeConn,
+              conn.running, conn.tlsEstablished, conn.peerAuthorized else { return nil }
         let key = VerificationKeyHelper.computeFromConnection(
             conn: conn,
             pairTimestamp: pairingState.cachedPairTimestamp(for: deviceId)
@@ -1375,17 +1508,29 @@ class DeviceManager: ObservableObject {
 
         if pair {
             // If WE initiated the pairing, the phone's "pair: true" is acceptance — but
-            // only when its v8 timestamp matches the cached pending request timestamp.
+            // only when its v8 timestamp AND peer certificate match the pending request.
             if pairingState.hasPendingOutgoing(deviceId) {
-                if let acceptance = pairingState.evaluateOutgoingAcceptance(deviceId: deviceId, remoteTimestamp: remoteTimestamp) {
+                let activeCertData = conn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+                if let acceptance = pairingState.evaluateOutgoingAcceptance(
+                    deviceId: deviceId,
+                    remoteTimestamp: remoteTimestamp,
+                    activeCertificate: activeCertData
+                ) {
                     switch acceptance {
                     case .accept(let timestamp):
                         KLog.log("[Pairing] Accepted by \(device.name) (ts=\(timestamp))")
-                        completePairing(device: device, conn: conn, pairTimestamp: timestamp)
+                        completePairing(
+                            device: device,
+                            conn: conn,
+                            expectedPeerCertData: activeCertData,
+                            pairTimestamp: timestamp
+                        )
                     case .rejectMissingTimestamp(let expected):
                         KLog.log("[Security] Rejecting pair acceptance from \(device.name): missing timestamp (expected \(expected))")
                     case .rejectTimestampMismatch(let expected, let received):
                         KLog.log("[Security] Rejecting pair acceptance from \(device.name): timestamp mismatch (expected \(expected), got \(received))")
+                    case .rejectCertificateMismatch:
+                        KLog.log("[Security] Rejecting pair acceptance from \(device.name): peer certificate changed")
                     }
                 }
                 return
@@ -1413,11 +1558,17 @@ class DeviceManager: ObservableObject {
             switch decision {
             case .presentDialog(let timestamp):
                 KLog.log("[Pairing] Request from \(device.name) (ts=\(timestamp))")
-                // Pre-capture cert now — conn.getPeerCertificate() may return nil later if
-                // the phone's connection cycles during runModal() and SSL is cleaned up.
-                let preCapturedCert = conn.getPeerCertificate()
+                // Capture the peer certificate now: the user confirms the key derived
+                // from THIS certificate, and acceptance must present the exact same DER.
+                guard let confirmedCert = conn.getPeerCertificate() else {
+                    KLog.log("[Pairing] Refusing pairing dialog for \(device.name): no peer certificate")
+                    pairingState.finishIncomingDialog(deviceId: deviceId)
+                    syncPendingPairRequests()
+                    return
+                }
+                let confirmedCertData = SecCertificateCopyData(confirmedCert) as Data
                 let keyTimestamp = pairingState.cachedPairTimestamp(for: deviceId) ?? timestamp
-                PairingHandler.showPairingRequest(from: device, connection: conn, pairTimestamp: keyTimestamp) { [weak self] accepted in
+                PairingHandler.showPairingRequest(from: device, peerCertificate: confirmedCert, pairTimestamp: keyTimestamp) { [weak self] accepted in
                     guard let self = self else { return }
                     // defer ensures cleanup even if something throws or returns early
                     defer {
@@ -1426,22 +1577,47 @@ class DeviceManager: ObservableObject {
                     }
                     // Re-fetch device — it may have been recreated during the dialog
                     guard let device = self.devices[deviceId] else { return }
+                    let activeConn = self.connections[deviceId]
                     if accepted {
-                        // Use the CURRENT active connection — the original one captured
-                        // in the closure is likely dead (unpaired connections cycle ~15s).
-                        let activeConn = self.connections[deviceId] ?? conn
-                        // Update device's connection reference — device.send() uses kdeConn,
-                        // which may still point to the dead connection from before the dialog.
+                        guard let activeConn,
+                              activeConn.running,
+                              activeConn.tlsEstablished,
+                              activeConn.peerAuthorizationState.authorizes(deviceId: deviceId),
+                              !Config.shared.isPaired(deviceId: deviceId) else {
+                            KLog.log("[Security] Pairing accept rejected: no current authenticated connection")
+                            if let activeConn, activeConn.running {
+                                activeConn.send(NetworkPacket.pairPacket(pair: false))
+                            }
+                            return
+                        }
+                        let activeCertData = activeConn.getPeerCertificate().map { SecCertificateCopyData($0) as Data }
+                        guard PairingCertificatePolicy.matches(confirmed: confirmedCertData, active: activeCertData) else {
+                            // Certificate changed between dialog display and acceptance:
+                            // reject and force the next request to re-prompt with a new key.
+                            KLog.log("[Security] Pairing accept rejected: peer certificate changed during dialog")
+                            activeConn.send(NetworkPacket.pairPacket(pair: false))
+                            self.rejectConnection(activeConn, deviceId: deviceId, reason: .certificateMismatch)
+                            return
+                        }
                         device.kdeConn = activeConn
-                        // Echo THEIR request timestamp — Android recomputes the verification
-                        // key from the original request and validates the ±30min window.
-                        let response = NetworkPacket.pairPacket(pair: true, timestamp: timestamp)
-                        activeConn.send(response)
-                        KLog.log("[Pairing] Sent pair=true response to \(device.name) on fd=\(activeConn.fd) (ts=\(timestamp))")
-                        self.completePairing(device: device, conn: activeConn, preCapturedCert: preCapturedCert, pairTimestamp: timestamp)
+                        // completePairing pins the confirmed certificate atomically BEFORE
+                        // sending pair=true (the acceptance response).
+                        let completed = self.completePairing(
+                            device: device,
+                            conn: activeConn,
+                            expectedPeerCertData: confirmedCertData,
+                            pairTimestamp: timestamp,
+                            sendAcceptanceTimestamp: timestamp
+                        )
+                        if !completed {
+                            if activeConn.running {
+                                activeConn.send(NetworkPacket.pairPacket(pair: false))
+                            }
+                        }
+                    } else if let activeConn, activeConn.running {
+                        activeConn.send(NetworkPacket.pairPacket(pair: false))
                     } else {
-                        let response = NetworkPacket.pairPacket(pair: false)
-                        device.send(response)
+                        conn.send(NetworkPacket.pairPacket(pair: false))
                     }
                 }
             case .ignoreDuplicateDialog:
@@ -1472,12 +1648,14 @@ class DeviceManager: ObservableObject {
                 self.updateDeviceState(device, to: .discovered)
                 TransferManager.shared.cancelTransfers(forDevice: deviceId)
                 stopAllPlugins(for: device)
-                device.plugins.removeAll()
+                device.kdeConn = nil
                 pairingState.clearForUnpair(deviceId: deviceId)
                 syncPendingPairRequests()
                 // Disconnect the TLS connection — unpaired device shouldn't keep the channel open
                 conn.disconnect()
-                connections.removeValue(forKey: deviceId)
+                if connections[deviceId] === conn {
+                    connections.removeValue(forKey: deviceId)
+                }
                 tlsEstablishedDeviceIds.remove(deviceId)
                 KLog.log("[Pairing] \(device.name) unpaired by remote, connection closed")
             case .keepPendingOutgoing:
@@ -1491,31 +1669,66 @@ class DeviceManager: ObservableObject {
         }
     }
 
-    func completePairing(device: Device, conn: KDEConnection, preCapturedCert: SecCertificate? = nil, pairTimestamp: Int? = nil) {
+    /// Pins the confirmed peer certificate atomically and completes pairing.
+    /// `expectedPeerCertData` is the DER captured when the request was shown/sent;
+    /// the active connection must present the exact same certificate. When
+    /// `sendAcceptanceTimestamp` is set, `pair=true` is sent only AFTER the pin
+    /// has been validated and persisted.
+    @discardableResult
+    func completePairing(
+        device: Device,
+        conn: KDEConnection,
+        expectedPeerCertData: Data? = nil,
+        pairTimestamp: Int? = nil,
+        sendAcceptanceTimestamp: Int? = nil
+    ) -> Bool {
         // Guard against duplicate completePairing calls and replayed pair packets for
         // an already paired device: never replace an existing pinned certificate.
         if Config.shared.isPaired(deviceId: device.id) {
             KLog.log("[Pairing] Already paired with \(device.name), ignoring duplicate completion")
             pairingState.clearPendingPairing(deviceId: device.id)
             syncPendingPairRequests()
-            return
+            return false
+        }
+        guard let expectedCertData = expectedPeerCertData else {
+            KLog.log("[Pairing] Refusing to pair \(device.name): no confirmed peer certificate")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
+            return false
+        }
+        guard connections[device.id] === conn,
+              conn.running,
+              conn.tlsEstablished,
+              conn.peerAuthorizationState.authorizes(deviceId: device.id) else {
+            KLog.log("[Pairing] Refusing to pair \(device.name): connection is not active and authorized")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
+            return false
+        }
+        guard let peerCert = conn.getPeerCertificate() else {
+            KLog.log("[Pairing] Refusing to pair \(device.name): no peer certificate on active connection")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
+            return false
+        }
+        let certData = SecCertificateCopyData(peerCert) as Data
+        guard PairingCertificatePolicy.matches(confirmed: expectedCertData, active: certData) else {
+            KLog.log("[Security] Refusing to pair \(device.name): active certificate differs from confirmed certificate")
+            pairingState.clearPendingPairing(deviceId: device.id)
+            syncPendingPairRequests()
+            return false
         }
 
         let effectiveTimestamp = pairTimestamp ?? pairingState.cachedPairTimestamp(for: device.id)
 
-        // Save peer certificate — REQUIRED for secure pairing.
-        // Fall back to preCapturedCert if the connection cycled during a runModal() dialog.
-        let peerCert = conn.getPeerCertificate() ?? preCapturedCert
-        guard let peerCert = peerCert else {
-            KLog.log("[Pairing] CRITICAL: No peer certificate from \(device.name) — refusing to pair. Connection has no trust anchor.")
+        // Pin atomically BEFORE any acceptance response leaves the Mac.
+        guard Config.shared.savePairedDevice(id: device.id, certData: certData),
+              Config.shared.isPaired(deviceId: device.id) else {
+            KLog.log("[Pairing] Failed to persist paired certificate for \(device.name) — refusing to pair")
             pairingState.clearPendingPairing(deviceId: device.id)
             syncPendingPairRequests()
-            return
+            return false
         }
-        let certData = SecCertificateCopyData(peerCert) as Data
-        // Repair after unpair writes the newly confirmed peer certificate, replacing
-        // any prior pinned cert; the old certificate can no longer reconnect.
-        Config.shared.savePairedDevice(id: device.id, certData: certData)
         if let timestamp = effectiveTimestamp {
             Config.shared.recordConsumedPairTimestamp(timestamp, for: device.id)
         }
@@ -1523,16 +1736,26 @@ class DeviceManager: ObservableObject {
 
         Config.shared.saveDeviceName(device.name, for: device.id)
         Config.shared.saveDeviceType(device.type, for: device.id)
+        // Upgrade this connection to the pinned-paired trust state before dispatch.
+        conn.authorizePeer(.authorizedPaired(deviceId: device.id))
+        device.kdeConn = conn
 
         pairingState.markPaired(deviceId: device.id, timestamp: effectiveTimestamp, now: Date())
         syncPendingPairRequests()
         self.updateDeviceState(device, to: .paired)
+
+        if let acceptanceTimestamp = sendAcceptanceTimestamp {
+            conn.send(NetworkPacket.pairPacket(pair: true, timestamp: acceptanceTimestamp))
+            KLog.log("[Pairing] Sent pair=true response to \(device.name) on fd=\(conn.fd) (ts=\(acceptanceTimestamp))")
+        }
+
         initializePlugins(for: device)
         KLog.log("[Pairing] Completed with \(device.name)")
 
         // Request battery
         let batteryRequest = NetworkPacket(type: "kdeconnect.battery.request", body: ["request": AnyCodable(true)])
         device.send(batteryRequest)
+        return true
     }
 
     // MARK: - Plugins
@@ -1554,10 +1777,13 @@ class DeviceManager: ObservableObject {
         }
     }
 
+    /// Stops every plugin instance and clears the device's plugin map so a
+    /// disconnected/stopped plugin instance can never process another packet.
     private func stopAllPlugins(for device: Device, disconnecting: Bool = false) {
         for id in Array(device.plugins.keys) {
             stopPlugin(id, on: device, disconnecting: disconnecting)
         }
+        device.plugins.removeAll()
     }
 
     private func notifyPluginsDeviceReady(for device: Device) {
@@ -1627,14 +1853,14 @@ class DeviceManager: ObservableObject {
     }
 
     func getOrCreateDevice(id: String, name: String, type: String = "phone") -> Device {
+        // Never overwrite an existing device's name/type from unverified discovery;
+        // callers update metadata explicitly after TLS pin auth or pairing completes.
         if let existing = devices[id] {
-            if existing.name != name && name != id {
-                existing.name = name
-            }
             return existing
         }
         let savedName = Config.shared.savedDeviceName(for: id) ?? name
-        let device = Device(id: id, name: savedName, type: type)
+        let savedType = Config.shared.savedDeviceType(for: id) ?? type
+        let device = Device(id: id, name: savedName, type: savedType)
         devices[id] = device
         // During startup paired devices load one by one; keep a stored selection
         // that may refer to a device loaded later. Only auto-select when no

@@ -14,11 +14,12 @@ Status legend: ✅ done · 🚧 partial · ⏳ pending · ⛔ excluded/blocked �
 
 ## 1. Feature parity
 
-**Score: 24 of 25 areas implemented, 0 partial, 0 pending, 1 not applicable.**
-All 24 applicable areas from the original gap analysis are implemented in 4.0.0, including the
-previously partial Clipboard and SMS/MMS areas. **Send notifications** is implemented as an
-explicitly experimental plugin (off by default, Apfelbindung-generated/test sources only), not
-as general Mac-to-phone notification capture.
+**Score: 24 of 25 areas implemented in code; 1 not applicable on macOS. Real-device E2E
+verification remains pending and is not claimed as passed.**
+All 24 applicable areas from the original gap analysis are implemented in 4.0.0 code,
+including the previously partial Clipboard and SMS/MMS areas. **Send notifications** is
+implemented as an explicitly experimental plugin (off by default, limited to the test
+notification and file-received alerts), not as general Mac-to-phone notification capture.
 
 | # | Area | KDE Connect plugin / packet types | Status | Notes |
 |---|------|-----------------------------------|--------|-------|
@@ -33,7 +34,7 @@ as general Mac-to-phone notification capture.
 | 9 | Find this device | `findthisdevice` · listens to `kdeconnect.findmyphone.request` | ✅ | Loud sound, full-screen visual alert, temporary volume raise/restore; second request stops; unpaired ignored. |
 | 10 | Lock device | `lockdevice` · `kdeconnect.lock`, `.lock.request` | ✅ | Lock Mac on request (guarded system lock mechanism with fallback) and request phone lock; clear errors, no fake success. |
 | 11 | Connectivity report | `connectivity-report` · `kdeconnect.connectivity_report` | ✅ | Parses signal strength/network type per device; unknown when absent. |
-| 12 | Contacts | `contacts` · `kdeconnect.contacts.request_all_uids_timestamps`, `.response_uids_timestamps`, `.request_vcards_by_uid`, `.response_vcards` | ✅ | Real `Contacts.framework` vCards with permission, refresh on change, contact-name enrichment in SMS/notifications; denied path keeps numbers; unpaired never receives contacts. |
+| 12 | Contacts | `contacts` · `kdeconnect.contacts.request_all_uids_timestamps`, `.response_uids_timestamps`, `.request_vcards_by_uid`, `.response_vcards` | ✅ | Real `Contacts.framework` vCards with permission, refresh on change, contact-name enrichment in SMS/notifications; remote requests never prompt (notDetermined returns empty); permission requested only from onboarding/Permissions; denied path keeps numbers; unpaired never receives contacts. |
 | 13 | Remote input | `mousepad`, `remotekeyboard`, `remotecontrol` · `kdeconnect.mousepad.request`, `.keyboardstate`, `.echo` | ✅ | CGEvent mousepad and keyboard posting with Accessibility gating; per-device toggle. |
 | 14 | Presenter | `presenter` · `kdeconnect.presenter` | ✅ | Slide/navigation keys plus a presenter status window with local exit and disconnect cleanup; Accessibility gated. |
 | 15 | Media control | `mpriscontrol` · `kdeconnect.mpris` | ✅ | Phone controls Mac player via guarded MediaRemote; now-playing UI; controlled unavailable state. |
@@ -41,9 +42,9 @@ as general Mac-to-phone notification capture.
 | 17 | System volume | `systemvolume` · `kdeconnect.systemvolume`, `.request` | ✅ | CoreAudio default output volume/mute and remote phone streams; synchronized UI and controlled empty/error states. |
 | 18 | Remote system volume | `remotesystemvolume` · same packets, reverse | ✅ | Reactive per-device facade/stream controls in the device overview; same volume packet handling. |
 | 19 | Run commands | `runcommand` / `remotecommands` · `kdeconnect.runcommand`, `.request`, `.output` | ✅ | Persistent JSON list, `Process` with explicit absolute/`~/` executable and arguments (no shell), confirmation dialog on the Mac, output/exit/stderr display, unknown rejection, timeouts and truncation. |
-| 20 | SFTP | `sftp` · `kdeconnect.sftp.request` | ✅ | Optional `sshfs`/macFUSE integration; paired-only browsing request then mount/unmount; confined to Application Support; memory-only credentials; no in-app SFTP server (phone-initiated server requests reported unsupported). |
+| 20 | SFTP | `sftp` · `kdeconnect.sftp.request` | ✅ | Optional `sshfs`/macFUSE integration; paired-only browsing request then explicit local mount/unmount; incoming session details stored pending (never auto-mounted); validated session port passed to `sshfs`; confined to Application Support; memory-only credentials; no in-app SFTP server (phone-initiated server requests reported unsupported). |
 | 21 | Digitizer | `digitizer` · `kdeconnect.digitizer`, `.session` | ✅ | Absolute coordinates, pressure, click/tool states, Accessibility gated, malformed/out-of-range rejection, session cleanup. |
-| 22 | Send notifications | `sendnotifications` · `kdeconnect.notification` (outgoing) | ✅ experimental | Disabled by default at plugin and per-device levels; only Apfelbindung-generated/test notifications; no other-app scraping; loop guard prevents echoing incoming notifications. |
+| 22 | Send notifications | `sendnotifications` · `kdeconnect.notification` (outgoing) | ✅ experimental | Disabled by default at plugin and per-device levels; supported local sources are the test notification and file-received alerts; no other-app scraping or phone-notification mirroring; incoming remote notification IDs are recorded by the live loop guard so echo is blocked. |
 | 23 | Screensaver inhibit | `screensaver-inhibit` · reactive, no packet type | ✅ | Ref-counted `IOPMAssertion` while remote input is active; released on stop/disconnect/quit; failure logged without blocking input. |
 | 24 | Input sharing | `shareinputdevices` / `shareinputdevicesremote` · `kdeconnect.shareinputdevices`, `.request` | ✅ | Listen-only event tap with Accessibility + Input Monitoring gating, explicit kill switch, immediate release on disable/disconnect/stop/quit. |
 | 25 | Virtual monitor | `virtualmonitor` · `kdeconnect.virtualmonitor.request` | ❌ | No macOS equivalent of a virtual Wayland output; not applicable. |
@@ -77,9 +78,9 @@ as general Mac-to-phone notification capture.
 | Multi-device | ✅ | Per-device stores/queries, device switcher/sidebar selection, per-device plugin instances and toggles, no `pairedDevices.first`; logic tests cover isolation/persistence (US-05/US-06). Two-phone real-device E2E remains in the pending E2E matrix. |
 | Capability accuracy | ✅ | `incomingCapabilities`/`outgoingCapabilities` derived from `PluginRegistry` manifests plus `kdeconnect.pair`; validation tests fail on declared-without-handler or handler-without-declaration and duplicate/invalid directions (US-25). |
 | Pairing edge cases (issue #3) | 🚧 | Implementation and logic tests complete: 30s outgoing timeout, attempt tokens, stale timeout/retry no-ops, cancel, duplicate dialogs, timestamp freshness window, persisted consumed timestamps, UI leaves pairing state. **Real Android phone repeated accept/reject/cancel/unpair/re-pair retest is still pending** in the real-device E2E run and is not claimed as passed. |
-| Security hardening | ✅ | Certificate pinning enforced on paired sessions; unpair removes pinned cert so old cert is rejected; re-pair requires new confirmation and replaces pin; replayed pair packets/consumed timestamps across restarts rejected; redacted logging; SFTP confinement/no-shell command execution; security-focused logic tests pass (US-27). |
-| Independent security review | ⏳ | Scheduled as a read-only specialist review (plan S17) after the XCTest step; **not yet run** at this documentation/package step. No "no open critical/high findings" claim is made until its report exists. |
-| Independent QA review | ⏳ | Scheduled as a read-only specialist review (plan S16) after the XCTest step; **not yet run**. |
+| Security hardening | ✅ | Certificate pinning is enforced at the TLS connection boundary before identity/onTLSReady/read-loop dispatch; outgoing paired connections verify the pinned cert immediately after handshake; non-identity packets are held/rejected until peer auth resolves; pre-TLS and UDP identities are provisional only (no session displacement or metadata persistence); `handlePacket` and `Device.handlePacket` require a current TLS, certificate-pinned paired connection; stopped plugins are cleared; pairing confirmations are bound to the exact certificate shown/sent and pinned atomically before `pair=true`; unpair rejects the old cert and re-pair needs a new confirmation/pin (F-01/F-02 fixes). Updater requires a published checksum, restricts hosts/redirects, and enforces actual byte size; SFTP never auto-mounts, uses the session port, no shell, credentials memory-only; logs exclude verification keys, raw shared URLs and packet previews with 0700/0600 log permissions; Contacts never prompts remotely. Regression tests cover the gating/pairing state machines (US-27). |
+| Independent security review | ✅ report / ⏳ re-review | S17 review completed and recorded (`.companion/local/reports/security-4.0.md`): 1 critical, 1 high, 2 medium, 2 low findings. All findings were fixed in S18 with regression tests. An independent re-review after the fixes has not yet been recorded, so no "review passed" claim is made yet. |
+| Independent QA review | ✅ report / ⏳ re-check | S16 review completed and recorded (`.companion/local/reports/qa-4.0.md`): critical/high connection/pairing findings plus QA F-01..F-09. Fixes and tests landed in S18; independent re-check and the real-device E2E matrix remain pending. |
 
 ---
 
@@ -88,27 +89,27 @@ as general Mac-to-phone notification capture.
 | Item | Status | Notes |
 |------|--------|-------|
 | **Version 4.0.0** | ✅ | `MARKETING_VERSION = 4.0.0` in Debug and Release project configurations; bundle id `com.apfelbindung.app`; ad-hoc signing (`CODE_SIGN_IDENTITY = "-"`) preserved; app `Info.plist`, built `.app`, package `PackageInfo`/`Distribution`, and package filename all report 4.0.0. |
-| **Local 4.0.0 package** | ✅ | `./build-pkg.sh` builds universal Release and writes `Apfelbindung-4.0.0.pkg` (4.4 MB) + valid `Apfelbindung-4.0.0.pkg.sha256`; `shasum -a 256 -c` verifies OK; package metadata shows version 4.0.0 and `hostArchitectures="arm64,x86_64"`. Artifacts stay untracked and unpublished. Final package rebuild/install smoke is part of the closing step (S19) after review fixes. |
-| **Universal binary** | 🚧 | Release binary built for both slices; `lipo -archs` reports `x86_64 arm64` (both required architectures present, verified in built app and package payload). **Intel real hardware smoke is blocked** (no Intel Mac available) and is not reported as passed. Rosetta 2 launched the x86_64 slice and kept it alive with `vmmap` reporting `Code Type: X86-64 (translated)` / Version `4.0.0 (1)` before the check terminated it; this is a slice launch check only, not full UI/interaction validation or a substitute for real Intel hardware. |
+| **Local 4.0.0 package** | ✅ | S18 rebuild: `./build-pkg.sh` builds universal Release and writes `Apfelbindung-4.0.0.pkg` (5.7 MB) + valid `Apfelbindung-4.0.0.pkg.sha256`; `shasum -a 256 -c` prints `Apfelbindung-4.0.0.pkg: OK`; package `Distribution` shows version `4.0.0` and `hostArchitectures="arm64,x86_64"`. Artifacts stay untracked and unpublished. Install/launch smoke remains part of closing S19/E2E. |
+| **Universal binary** | 🚧 | Release binary built for both slices; `lipo -archs` reports `x86_64 arm64` after the S18 rebuild (verified in built app). **Intel real hardware smoke is blocked** (no Intel Mac available) and is not reported as passed. Rosetta 2 launched the rebuilt x86_64 slice under an isolated `CFFIXED_USER_HOME`; `vmmap` reported `Code Type: X86-64 (translated)` / `Version: 4.0.0 (1)` before the check terminated it; this is a slice launch check only, not full UI/interaction validation or a substitute for real Intel hardware. |
 | **Code signing** | ⛔ | Excluded by user decision (2026-12-14). App remains ad-hoc signed; no Developer ID/notarization scripts or credentials were added. |
 | **Notarization** | ⛔ | Excluded by user decision (2026-12-14); unsigned install flow is documented in [docs/unsigned-install.md](docs/unsigned-install.md). |
-| **Homebrew cask** | 🚧 | `Casks/apfelbindung.rb` created for 4.0.0 with GitHub release URL, built package SHA-256, Sonoma minimum, pkg installer stanza with `pkgutil: "com.apfelbindung.app"` uninstall, zap paths, and unsigned caveats. Local `ruby -c`, `brew style`, and offline Homebrew auditor checks pass; instructions in [docs/homebrew-cask.md](docs/homebrew-cask.md). **Publication to a tap and submission to Homebrew Cask are manual and blocked** until a signed and notarized build exists (plus separate release approval); no external repo or credentials were created/used. |
-| **Update check** | ✅ | On-demand GitHub Releases API check in **Settings → Updates** (ephemeral URLSession, HTTPS only, no embedded token); download progress/cancel, optional `.sha256` verification with mismatch removal, open in Installer; offline/rate-limit/invalid responses handled; unit/logic coverage (US-31). No automatic launch-time check. |
-| **Tests** | 🚧 | `./Tools/LogicTests/run.sh` passes **2124/2124 checks** covering protocol packets, v8 connection packet, capability audit, pairing/pinning, transfers, SMS/MMS, contacts, media/volume, remote input/presenter/digitizer/input sharing, SFTP, outgoing notifications, updater, and log redaction. XCTest target and `xcodebuild test` are planned for S15 and are **not implemented yet**. |
-| **CI** | 🚧 | `.github/workflows/build.yml` updated to run `./Tools/LogicTests/run.sh` and a Release build with `CODE_SIGNING_ALLOWED=NO`; `.github/workflows/release.yml` changed to a manual (`workflow_dispatch`) artifact-only `.pkg` + checksum build with no publishing. YAML validated locally. Remote GitHub Actions run is pending a push (not done in this branch). |
+| **Homebrew cask** | 🚧 | `Casks/apfelbindung.rb` updated for 4.0.0 with the S18 rebuilt package SHA-256, GitHub release URL, Sonoma minimum, pkg installer stanza with `pkgutil: "com.apfelbindung.app"` uninstall, zap paths, and unsigned caveats. Local `ruby -c`, `brew style`, and offline Homebrew auditor (`AUDIT OK`) passed after the update (verified S18); instructions in [docs/homebrew-cask.md](docs/homebrew-cask.md). **Publication to a tap and submission to Homebrew Cask are manual and blocked** until a signed and notarized build exists (plus separate release approval); no external repo or credentials were created/used. |
+| **Update check** | ✅ | On-demand GitHub Releases API check in **Settings → Updates** (ephemeral URLSession, HTTPS only, no embedded token); downloads and redirects restricted to expected GitHub release hosts; a published `.sha256` is required and verified before download completes and before **Open Installer** is enabled; actual received size/Content-Length enforced against the package limit; mismatch/oversized packages removed; offline/rate-limit/invalid responses handled; unit/logic coverage (US-31). No automatic launch-time check. |
+| **Tests** | ✅ | `./Tools/LogicTests/run.sh` passes **2220/2220 checks** covering protocol packets, v8 connection packet, connection admission/certificate-pinning gates, pairing/certificate binding, transfer/SMS/MMS paths, contacts (including no remote prompt), media/volume, remote input/presenter/digitizer/input sharing, SFTP port/no-auto-mount, outgoing notification sources/loop guard, updater host/checksum/size rules, discovery tcpPort parsing and log redaction. XCTest target (`ApfelbindungTests`) is present in the shared scheme and `xcodebuild test -project Apfelbindung.xcodeproj -scheme Apfelbindung -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO` passes **100 tests, 0 failures** locally (S18). |
+| **CI** | 🚧 | `.github/workflows/build.yml` runs `./Tools/LogicTests/run.sh`, `xcodebuild test`, a Debug build, and a Release build with `CODE_SIGNING_ALLOWED=NO`; `.github/workflows/release.yml` is a manual (`workflow_dispatch`) artifact-only `.pkg` + checksum build with no publishing. Workflows validated locally; remote GitHub Actions run is pending a push (not done in this branch). |
 | **Localization** | ✅ | `Localizable.xcstrings` and `InfoPlist.xcstrings` with English and Spanish; project build resources include both; EN/ES coverage checked in S13. |
 | **Permissions onboarding** | ✅ | Onboarding covers Notifications, Android 15 OTP/SMS, Accessibility, Input Monitoring (Input Sharing only), Contacts, Screen Recording note, secure identity, Launch at Login, and optional Tailscale IP; Permissions panel can re-check/request/open settings; app remains usable with optional permissions denied. |
 | **Branding** | ✅ | Original Apfelbindung icon and menu bar/About assets; attribution to KonnectMac and KDE Connect retained in README/About/license. |
 | **Docs** | ✅ | README, ROADMAP, user guide, FAQ/troubleshooting, KonnectMac migration, privacy note, unsigned install, Homebrew cask guide, notifications/clipboard guide; local link validation performed. Commands were exercised for build, tests, packaging, checksum, and cask syntax; manual install over a running app was not executed on this machine. |
-| **Privacy** | ✅ | [docs/privacy.md](docs/privacy.md) documents LAN/Tailscale-only traffic, no telemetry/crash reporting, local data paths, redacted logs, permissions, experimental outgoing notifications, on-demand GitHub API, and memory-only SFTP credentials; in-app Privacy panel matches. Log redaction covered by logic tests. |
+| **Privacy** | ✅ | [docs/privacy.md](docs/privacy.md) documents LAN/Tailscale-only traffic, no telemetry/crash reporting, local data paths, redacted logs (no verification key/timestamp, raw URL path/query or malformed packet preview; 0700 dir/0600 log file), optional permissions requested only from local user actions (remote contact requests never prompt), supported experimental outgoing notification sources (test + file-received, loop guard fed by incoming notifications), on-demand GitHub API with required checksum and restricted hosts, and memory-only SFTP credentials with pending-only incoming sessions; in-app Privacy panel matches. Log redaction/call-site checks covered by logic and XCTest suites. |
 | **Real-device E2E** | ⏳ | The full Android real-phone matrix (including pairing issue #3 retest, two-phone multi-device behavior, and each optional/experimental feature) is pending execution with the user's phone and must be recorded honestly in the E2E report; nothing here claims it passed. No Linux desktop peer is confirmed. |
 | **Crash reporting** | ❌ | Deliberately omitted to stay dependency-free and private; the local rotating redacted log is the diagnostic mechanism. |
 
 ### Rosetta / Intel verification note
 
 Rosetta 2 is installed on this Apple Silicon test machine (`arch -x86_64 /usr/bin/true` exits 0),
-and the built binary/package payload contains both `x86_64` and `arm64` slices as reported by
-`lipo -archs` (`x86_64 arm64`). Running the built app binary with `arch -x86_64` under an
+and the S18-rebuilt binary contains both `x86_64` and `arm64` slices as reported by
+`lipo -archs` (`x86_64 arm64`). Running the S18-rebuilt app binary with `arch -x86_64` under an
 isolated `CFFIXED_USER_HOME` launched the x86_64 slice: the process stayed alive for the check
 window, `vmmap` reported `Code Type: X86-64 (translated)` and `Version: 4.0.0 (1)`, and the
 process was then terminated by the check. This was a process launch/architecture check, not an
@@ -118,20 +119,23 @@ real hardware smoke remains blocked/unexecuted (no Intel Mac available).
 ### Public availability checklist (current status)
 
 1. ⏳ Green CI on `stable` (`build.yml`) and manual `.pkg` build (`release.yml`): workflows are
-   updated and validated locally; remote run is pending push. XCTest target/`xcodebuild test`
-   is pending S15; `release.yml` is manual artifact-only and publishes nothing.
+   updated and validated locally; remote run is pending push. `build.yml` now runs the logic
+   tests, XCTest suite, and Debug/Release builds; `release.yml` is manual artifact-only and
+   publishes nothing.
 2. 🚧 Universal binary built and verified by `lipo`; Apple Silicon local build verified; final
    arm64 launch smoke is scheduled in closing S19/E2E. **Intel real hardware smoke is blocked**
    (no hardware). Rosetta 2 launched the x86_64 slice for a process/architecture check only;
    it is not a substitute for Intel hardware verification.
 3. ⛔ Signed `.pkg` + notarized app: **excluded by user decision (2026-12-14)**. Unsigned
    install flow documented; right-click/Open Anyway still needed.
-4. 🚧 Homebrew cask: file in repo and locally validated; tap publication and Homebrew Cask
-   submission are manual and blocked until a signed+notarized release exists.
+4. 🚧 Homebrew cask: file in repo with updated S18 checksum and locally validated (`ruby -c`,
+   `brew style`, offline audit `AUDIT OK`); tap publication and Homebrew Cask submission are
+   manual and blocked until a signed+notarized release exists.
 5. ⏳ Full real-device test matrix (Android 13/14/15/16 × macOS 14/15/26, LAN and Tailscale,
    sleep/wake, pairing issue #3 repeat flow, unpair/repair, optional/experimental features,
    multi-phone) and real Linux peer pairing where available: **pending**, not claimed passed.
-   Independent QA/security reviews (S16/S17) are also pending.
+   Independent QA/security reviews (S16/S17) were completed with findings; fixes landed in
+   S18 and independent re-review after fixes is still pending.
 6. ✅ README, ROADMAP, user guide, FAQ/troubleshooting, migration guide, privacy note and cask
    instructions are in the repository and locally link-checked.
 7. ⏳ Release tag (`v4.0.0`) and assets with SHA256 checksum: **not created or published**;
@@ -188,12 +192,15 @@ truncation, times out after 30s, and requires explicit Mac confirmation for flag
 device and mounts returned connection details under a confined directory with password passed
 via stdin (`-o password_stdin`), never in logs or a shell command line.
 
-**Send notifications (Mac → phone).** Experimental and off by default; only explicit
-Apfelbindung-generated/test notifications are encoded and sent with a loop guard. No
-Accessibility scraping, Notification Center database access, or other-app notification capture.
+**Send notifications (Mac → phone).** Experimental and off by default; supported local sources
+are the test notification and file-received alerts, encoded and sent with a live loop guard fed
+by incoming remote notification IDs. No Accessibility scraping, Notification Center database
+access, other-app notification capture, or phone-notification mirroring.
 
 **Logging.** Central `LogRedactor` runs on every `KLog.log` line before writing the local
-rotating log (2 MB max active file, one `.1` backup) and is covered by `T44` logic tests.
+rotating log (2 MB max active file, one `.1` backup; directory `0700`, file `0600`), and is
+covered by `T44` logic and XCTest tests. Call-site tests ensure pairing verification keys and
+timestamps, raw shared URL paths/queries, and malformed packet previews are not logged.
 
 ---
 

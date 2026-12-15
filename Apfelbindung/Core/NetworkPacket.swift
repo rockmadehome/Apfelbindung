@@ -45,9 +45,8 @@ struct NetworkPacket: Codable {
         do {
             return try JSONDecoder().decode(NetworkPacket.self, from: data)
         } catch {
-            let desc = String(describing: error)
-            let truncated = desc.count > 200 ? String(desc.prefix(200)) + "..." : desc
-            KLog.log("[Packet] JSON parse error: \(truncated)", level: .error)
+            // Never log raw packet contents; only the byte count is safe.
+            KLog.log("[Packet] JSON parse error (\(data.count) bytes)", level: .error)
             return nil
         }
     }

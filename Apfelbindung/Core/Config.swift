@@ -66,27 +66,45 @@ class Config: ObservableObject {
     }
 
     func isPaired(deviceId: String) -> Bool {
-        let path = pairingPath(for: deviceId)
-        return FileManager.default.fileExists(atPath: path)
+        Config.isDevicePaired(deviceId: deviceId)
     }
 
-    func savePairedDevice(id: String, certData: Data) {
-        let dir = pairingDirectory()
+    /// Pins a peer certificate atomically. Returns false if the write failed so
+    /// callers can fail closed instead of reporting a pairing that was not saved.
+    @discardableResult
+    func savePairedDevice(id: String, certData: Data) -> Bool {
+        let dir = Config.pairingDirectoryPath()
         do {
-            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                atPath: dir,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
         } catch {
             KLog.log("[Config] Failed to create pairing directory: \(error)", level: .error)
-            return
+            return false
         }
-        let path = pairingPath(for: id)
+        let path = Config.pairingPath(for: id)
         do {
-            try certData.write(to: URL(fileURLWithPath: path))
+            try certData.write(to: URL(fileURLWithPath: path), options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            return true
         } catch {
             KLog.log("[Config] Failed to save paired device cert for \(id): \(error)", level: .error)
+            return false
         }
     }
 
     func loadPairedDeviceCert(id: String) -> Data? {
+        Config.loadPairedDeviceCertificate(id: id)
+    }
+
+    /// Nonisolated pin-store lookups safe to call from the TLS connection queue.
+    nonisolated static func isDevicePaired(deviceId: String) -> Bool {
+        FileManager.default.fileExists(atPath: pairingPath(for: deviceId))
+    }
+
+    nonisolated static func loadPairedDeviceCertificate(id: String) -> Data? {
         let path = pairingPath(for: id)
         let data: Data
         do {
@@ -106,7 +124,7 @@ class Config: ObservableObject {
     }
 
     func removePairedDevice(id: String) {
-        let path = pairingPath(for: id)
+        let path = Config.pairingPath(for: id)
         try? FileManager.default.removeItem(atPath: path)
         var names = UserDefaults.standard.dictionary(forKey: "pairedDeviceNames") as? [String: String] ?? [:]
         names.removeValue(forKey: id)
@@ -268,13 +286,13 @@ class Config: ObservableObject {
         UserDefaults.standard.set(enabled, forKey: "sendNotificationsEnabled_\(deviceId)")
     }
 
-    private func pairingDirectory() -> String {
+    nonisolated static func pairingDirectoryPath() -> String {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return appSupport.appendingPathComponent("Apfelbindung/PairedDevices").path
     }
 
-    private func pairingPath(for id: String) -> String {
+    nonisolated static func pairingPath(for id: String) -> String {
         // Sanitize device ID to prevent path traversal, null byte truncation, and macOS resource fork issues
         var safeId = id.replacingOccurrences(of: "..", with: "_")
             .replacingOccurrences(of: "/", with: "_")
@@ -284,7 +302,7 @@ class Config: ObservableObject {
         if safeId.isEmpty || safeId == "." || safeId == ".." {
             safeId = "_invalid_"
         }
-        return pairingDirectory() + "/\(safeId).der"
+        return pairingDirectoryPath() + "/\(safeId).der"
     }
 
     private static let launchAgentPath: String = {

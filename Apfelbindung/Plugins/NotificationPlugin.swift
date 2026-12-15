@@ -92,6 +92,10 @@ class NotificationPlugin: PluginProtocol {
         let androidPrefix = "org.kde.kdeconnect_tp::"
         let notificationId = isCancel && remoteId.hasPrefix(androidPrefix)
             ? String(remoteId.dropFirst(androidPrefix.count)) : remoteId
+        // Actively feed incoming remote notification IDs into the outgoing loop
+        // guard so they can never be echoed back to the phone.
+        (device.plugins["sendnotifications"] as? SendNotificationsPlugin)?
+            .noteIncomingRemoteNotification(id: notificationId)
         let id = NotificationItem.ID(deviceId: device.id, remoteId: notificationId)
         let appName = packet.body["appName"]?.value as? String ?? String(localized: "Unknown")
         let parts = notificationId.split(separator: "|", omittingEmptySubsequences: false)

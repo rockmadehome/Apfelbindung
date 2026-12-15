@@ -43,16 +43,6 @@ final class ContactsPlugin: PluginProtocol {
             Task { @MainActor [weak self] in
                 await self?.serveUIDTimestamps()
             }
-        case .requestPermission:
-            Task { @MainActor [weak self] in
-                let state = await ContactsService.shared.requestAccessAndRefresh()
-                guard let self, self.isPaired else { return }
-                if state == .authorized {
-                    await self.serveUIDTimestamps()
-                } else {
-                    self.sendUIDTimestamps([])
-                }
-            }
         }
     }
 
@@ -73,16 +63,6 @@ final class ContactsPlugin: PluginProtocol {
         case .serveData:
             Task { @MainActor [weak self] in
                 await self?.serveVCards(requestedUIDs: requestedUIDs)
-            }
-        case .requestPermission:
-            Task { @MainActor [weak self] in
-                let state = await ContactsService.shared.requestAccessAndRefresh()
-                guard let self, self.isPaired else { return }
-                if state == .authorized {
-                    await self.serveVCards(requestedUIDs: requestedUIDs)
-                } else {
-                    self.sendVCards([])
-                }
             }
         }
     }

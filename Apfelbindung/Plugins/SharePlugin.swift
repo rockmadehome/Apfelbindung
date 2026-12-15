@@ -36,14 +36,15 @@ class SharePlugin: PluginProtocol {
     func canHandle(type: String) -> Bool { type == "kdeconnect.share.request" }
 
     func handle(packet: NetworkPacket) {
-        if let url = packet.body["url"]?.value as? String {
-            KLog.log("[Share] Received URL: \(url)")
-            if let nsurl = URL(string: url),
+        if let urlString = packet.body["url"]?.value as? String {
+            if let nsurl = URL(string: urlString),
                let scheme = nsurl.scheme?.lowercased(),
                scheme == "http" || scheme == "https" {
+                // Log only scheme/host: paths and query strings may contain user content.
+                KLog.log("[Share] Received URL (scheme=\(scheme), host=\(nsurl.host ?? "unknown"))")
                 NSWorkspace.shared.open(nsurl)
             } else {
-                KLog.log("[Share] Rejected non-HTTP URL scheme: \(url)")
+                KLog.log("[Share] Rejected non-HTTP URL scheme")
             }
             return
         }
@@ -136,6 +137,10 @@ class SharePlugin: PluginProtocol {
             }
             KLog.log("[Share] File saved: \(path) (\(record.transferredBytes)/\(record.expectedBytes) bytes)")
             showFileReceivedNotification(filename: record.filename, path: path)
+            // Supported Mac-local source for experimental Mac-to-phone notifications:
+            // notify the paired phone that a file was received (policy-gated).
+            (device.plugins["sendnotifications"] as? SendNotificationsPlugin)?
+                .sendFileReceivedNotification(filename: record.filename, uniqueID: record.id)
         case .failed:
             KLog.log("[Share] File download failed: \(record.errorMessage ?? "unknown")")
             showFileFailedNotification(filename: record.filename)

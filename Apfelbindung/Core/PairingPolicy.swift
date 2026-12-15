@@ -19,12 +19,27 @@ enum PairingTimestampPolicy {
 struct PairingPendingRequest: Equatable {
     let token: UUID
     let timestamp: Int
+    /// DER certificate of the peer captured when our pair request was actually sent.
+    /// Acceptance must arrive over a connection presenting this exact certificate.
+    let confirmedCertificate: Data?
 }
 
 enum PairingOutgoingAcceptance: Equatable {
     case accept(timestamp: Int)
     case rejectMissingTimestamp(expected: Int)
     case rejectTimestampMismatch(expected: Int, received: Int)
+    case rejectCertificateMismatch
+}
+
+/// Binds a pairing confirmation to the peer certificate shown/sent to the user.
+enum PairingCertificatePolicy {
+    static func matches(confirmed: Data?, active: Data?) -> Bool {
+        guard let confirmed, let active,
+              confirmed.count > 1, active.count > 1 else {
+            return false
+        }
+        return confirmed == active
+    }
 }
 
 enum PairingIncomingDecision: Equatable {
@@ -88,6 +103,246 @@ enum ConnectionSecurityPolicy {
     }
 }
 
+// MARK: - Connection trust boundary (F-01/F-02)
+
+enum PeerAuthorizationRejectReason: Equatable {
+    case selfIdentity
+    case missingPeerCertificate
+    case missingStoredCertificate
+    case certificateMismatch
+    case identityMismatch
+
+    /// Generic label safe for logs (never certificate bytes or user content).
+    var logLabel: String {
+        switch self {
+        case .selfIdentity: return "self-identity"
+        case .missingPeerCertificate: return "missing-peer-certificate"
+        case .missingStoredCertificate: return "missing-stored-certificate"
+        case .certificateMismatch: return "certificate-mismatch"
+        case .identityMismatch: return "identity-mismatch"
+        }
+    }
+}
+
+/// Trust state of a single connection. Only transitions to an authorized state
+/// after the TLS peer certificate has been validated against the pin store.
+enum PeerAuthorizationState: Equatable {
+    case pending
+    case authorizedPaired(deviceId: String)
+    case authorizedUnpaired(deviceId: String)
+    case rejected(PeerAuthorizationRejectReason)
+
+    var isAuthorized: Bool {
+        switch self {
+        case .authorizedPaired, .authorizedUnpaired: return true
+        case .pending, .rejected: return false
+        }
+    }
+
+    var authorizedDeviceId: String? {
+        switch self {
+        case .authorizedPaired(let id), .authorizedUnpaired(let id): return id
+        case .pending, .rejected: return nil
+        }
+    }
+
+    var isPairedAuthorized: Bool {
+        if case .authorizedPaired = self { return true }
+        return false
+    }
+
+    /// True when this connection is authorized for `deviceId` (paired or unpaired).
+    func authorizes(deviceId: String) -> Bool {
+        switch self {
+        case .authorizedPaired(let id), .authorizedUnpaired(let id):
+            return id == deviceId
+        case .pending, .rejected:
+            return false
+        }
+    }
+
+    /// True only when this connection proved possession of the pinned cert for `deviceId`.
+    func authorizesPairedSession(deviceId: String) -> Bool {
+        if case .authorizedPaired(let id) = self { return id == deviceId }
+        return false
+    }
+}
+
+/// Decision returned by the TLS-handshake/identity certificate verifier.
+enum PeerAuthorizationDecision: Equatable {
+    case authorizedPaired(deviceId: String)
+    case authorizedUnpaired(deviceId: String)
+    case awaitIdentity
+    case rejected(PeerAuthorizationRejectReason)
+
+    var state: PeerAuthorizationState {
+        switch self {
+        case .authorizedPaired(let id): return .authorizedPaired(deviceId: id)
+        case .authorizedUnpaired(let id): return .authorizedUnpaired(deviceId: id)
+        case .awaitIdentity: return .pending
+        case .rejected(let reason): return .rejected(reason)
+        }
+    }
+}
+
+enum ConnectionPacketDecision: Equatable {
+    case deliver
+    case dropNotTLS
+    case dropStaleConnection
+    case dropNotAuthorized
+    case dropUnpairedPacket
+}
+
+/// Pure admission policy applied at both the connection boundary and
+/// `DeviceManager.handlePacket`. Never relies on pre-TLS/UDP identity.
+enum ConnectionAdmissionPolicy {
+    /// Evaluate a peer identity/certificate against the pin store.
+    /// No device state is mutated here; callers must reject on non-authorized
+    /// decisions before touching connections/devices/UserDefaults.
+    static func decision(
+        peerCertificate: Data?,
+        deviceId: String?,
+        localDeviceId: String?,
+        isPaired: Bool,
+        storedCertificate: Data?
+    ) -> PeerAuthorizationDecision {
+        guard let deviceId, !deviceId.isEmpty else { return .awaitIdentity }
+        if let localDeviceId, !localDeviceId.isEmpty, deviceId == localDeviceId {
+            return .rejected(.selfIdentity)
+        }
+        guard let peer = peerCertificate, !peer.isEmpty else {
+            return .rejected(.missingPeerCertificate)
+        }
+        if isPaired {
+            switch ConnectionSecurityPolicy.evaluate(
+                isPaired: true,
+                storedCertificate: storedCertificate,
+                peerCertificate: peer
+            ) {
+            case .allowPairedCertificatePinned:
+                return .authorizedPaired(deviceId: deviceId)
+            case .rejectMissingStoredCertificate:
+                return .rejected(.missingStoredCertificate)
+            case .rejectCertificateMismatch:
+                return .rejected(.certificateMismatch)
+            case .rejectMissingPeerCertificate:
+                return .rejected(.missingPeerCertificate)
+            case .allowUnpaired:
+                return .rejected(.certificateMismatch)
+            }
+        }
+        return .authorizedUnpaired(deviceId: deviceId)
+    }
+
+    /// Decide whether a non-identity packet may be dispatched to a device.
+    static func packetDecision(
+        packetType: String,
+        connectionState: PeerAuthorizationState,
+        connectionDeviceId: String?,
+        connectionIsCurrent: Bool,
+        tlsEstablished: Bool,
+        deviceIsPaired: Bool
+    ) -> ConnectionPacketDecision {
+        guard tlsEstablished else { return .dropNotTLS }
+        guard connectionIsCurrent else { return .dropStaleConnection }
+        guard let deviceId = connectionDeviceId, connectionState.authorizes(deviceId: deviceId) else {
+            return .dropNotAuthorized
+        }
+        if packetType == "kdeconnect.pair" {
+            if deviceIsPaired {
+                return connectionState.authorizesPairedSession(deviceId: deviceId)
+                    ? .deliver
+                    : .dropNotAuthorized
+            }
+            if case .authorizedUnpaired = connectionState {
+                return .deliver
+            }
+            return .dropNotAuthorized
+        }
+        guard deviceIsPaired else { return .dropUnpairedPacket }
+        guard connectionState.authorizesPairedSession(deviceId: deviceId) else {
+            return .dropNotAuthorized
+        }
+        return .deliver
+    }
+}
+
+/// Bounded holding queue for non-identity packets received before the peer is
+/// authenticated. Drops (and asks the caller to disconnect) on overflow.
+struct ConnectionAdmissionGate<Packet> {
+    static var maxHeldPackets: Int { 64 }
+
+    enum NonIdentityAdmission: Equatable {
+        case deliver
+        case hold
+        case dropOverflow
+        case dropRejected
+    }
+
+    private(set) var state: PeerAuthorizationState = .pending
+    private(set) var heldPackets: [Packet] = []
+
+    var isAuthorized: Bool { state.isAuthorized }
+
+    /// Apply an authorization decision. Allows upgrading `.authorizedUnpaired`
+    /// to `.authorizedPaired` for the same device after pairing completes; never
+    /// downgrades or overwrites an authorization for another device.
+    mutating func authorize(_ newState: PeerAuthorizationState) -> [Packet] {
+        switch newState {
+        case .authorizedPaired(let id):
+            switch state {
+            case .authorizedPaired:
+                return []
+            case .authorizedUnpaired(let existing):
+                guard existing == id else { return [] }
+            case .pending:
+                break
+            case .rejected:
+                return []
+            }
+            state = newState
+            let flushed = heldPackets
+            heldPackets.removeAll()
+            return flushed
+        case .authorizedUnpaired(let id):
+            switch state {
+            case .pending:
+                state = newState
+                let flushed = heldPackets
+                heldPackets.removeAll()
+                return flushed
+            case .authorizedUnpaired(let existing):
+                return existing == id ? [] : []
+            case .authorizedPaired, .rejected:
+                return []
+            }
+        case .pending:
+            return []
+        case .rejected:
+            state = newState
+            heldPackets.removeAll()
+            return []
+        }
+    }
+
+    mutating func reject(_ reason: PeerAuthorizationRejectReason) {
+        _ = authorize(.rejected(reason))
+    }
+
+    mutating func admitNonIdentity(_ packet: Packet) -> NonIdentityAdmission {
+        switch state {
+        case .authorizedPaired, .authorizedUnpaired:
+            return .deliver
+        case .rejected:
+            return .dropRejected
+        case .pending:
+            guard heldPackets.count < Self.maxHeldPackets else { return .dropOverflow }
+            heldPackets.append(packet)
+            return .hold
+        }
+    }
+}
+
 /// In-memory pairing state per device. All time-dependent methods take `now`
 /// so tests are deterministic. Consumed timestamps survive unpair/cancel so a
 /// replayed v8 pair packet cannot re-pair an unpaired device.
@@ -144,7 +399,12 @@ struct PairingState {
 
     /// Start a new outgoing request. Each attempt gets a fresh token so stale
     /// 30s timeouts or 2s retries from older attempts become no-ops.
-    mutating func beginOutgoingRequest(deviceId: String, now: Date, timestamp: Int? = nil) -> PairingPendingRequest {
+    mutating func beginOutgoingRequest(
+        deviceId: String,
+        now: Date,
+        timestamp: Int? = nil,
+        confirmedCertificate: Data? = nil
+    ) -> PairingPendingRequest {
         var ts = timestamp ?? Int(now.timeIntervalSince1970)
         // Never reuse a timestamp from an earlier attempt or a completed pairing:
         // an old acceptance/replay must not be able to complete a new request.
@@ -155,21 +415,54 @@ struct PairingState {
             ts += 1
         }
         lastOutgoingTimestamps[deviceId] = ts
-        let request = PairingPendingRequest(token: UUID(), timestamp: ts)
+        let request = PairingPendingRequest(
+            token: UUID(),
+            timestamp: ts,
+            confirmedCertificate: confirmedCertificate
+        )
         pendingOutgoing[deviceId] = request
         return request
     }
 
+    /// Records the peer certificate of the connection a pending request was sent on.
+    /// Used both for the initial send and for re-sends after the phone cycles TCP.
+    @discardableResult
+    mutating func recordOutgoingCertificate(deviceId: String, certificate: Data?) -> Bool {
+        guard let pending = pendingOutgoing[deviceId] else { return false }
+        pendingOutgoing[deviceId] = PairingPendingRequest(
+            token: pending.token,
+            timestamp: pending.timestamp,
+            confirmedCertificate: certificate
+        )
+        return true
+    }
+
+    func outgoingCertificate(for deviceId: String) -> Data? {
+        pendingOutgoing[deviceId]?.confirmedCertificate
+    }
+
     /// Validate a peer's pair=true response against our pending request.
     /// v8 Android echoes the timestamp from the original request; a missing,
-    /// stale or replayed timestamp must not complete pairing.
-    func evaluateOutgoingAcceptance(deviceId: String, remoteTimestamp: Int?) -> PairingOutgoingAcceptance? {
+    /// stale or replayed timestamp must not complete pairing. The responding
+    /// connection must also present the same certificate captured when we sent
+    /// the pair request.
+    func evaluateOutgoingAcceptance(
+        deviceId: String,
+        remoteTimestamp: Int?,
+        activeCertificate: Data? = nil
+    ) -> PairingOutgoingAcceptance? {
         guard let pending = pendingOutgoing[deviceId] else { return nil }
         guard let remoteTimestamp = remoteTimestamp else {
             return .rejectMissingTimestamp(expected: pending.timestamp)
         }
         guard remoteTimestamp == pending.timestamp else {
             return .rejectTimestampMismatch(expected: pending.timestamp, received: remoteTimestamp)
+        }
+        guard PairingCertificatePolicy.matches(
+            confirmed: pending.confirmedCertificate,
+            active: activeCertificate
+        ) else {
+            return .rejectCertificateMismatch
         }
         return .accept(timestamp: pending.timestamp)
     }

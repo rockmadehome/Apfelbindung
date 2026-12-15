@@ -13,7 +13,7 @@ final class LocalizationTests: XCTestCase {
         let sourceLanguage = catalog["sourceLanguage"] as? String
         XCTAssertEqual(sourceLanguage, "en")
         let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
-        XCTAssertEqual(strings.count, 821, "Expected 821 localization keys in the catalog")
+        XCTAssertEqual(strings.count, 825, "Expected 825 localization keys in the catalog")
 
         var missing: [String] = []
         for (key, raw) in strings {
@@ -63,5 +63,15 @@ final class LocalizationTests: XCTestCase {
             (try? FileManager.default.attributesOfItem(atPath: appIcon.path)[.size] as? NSNumber)?.intValue ?? 0,
             0
         )
+    }
+
+    func testInfoPlistDoesNotDisableAppTransportSecurity() throws {
+        let root = testRepoRoot(filePath: #filePath)
+        let data = try Data(contentsOf: root.appendingPathComponent("Apfelbindung/Info.plist"))
+        let plist = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        )
+        XCTAssertNil(plist["NSAppTransportSecurity"], "ATS must not be disabled globally")
+        XCTAssertNotNil(plist["NSContactsUsageDescription"])
     }
 }

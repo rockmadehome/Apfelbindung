@@ -32,20 +32,21 @@ class VerificationKeyHelper {
             concatenated = peerSPKI + localSPKI
         }
 
-        // v8 appends the pair-request timestamp (decimal ASCII) to the hash input
+        // v8 appends the pair-request timestamp (decimal ASCII) to the hash input.
+        // Never log the timestamp or the derived verification key value.
         let hashInput: Data
         if let ts = pairTimestamp {
             hashInput = concatenated + Data(String(ts).utf8)
-            KLog.log("[VerKey] v8 key with timestamp \(ts)")
+            KLog.log("[VerKey] v8 key computed (timestamp present)")
         } else {
             hashInput = concatenated
-            KLog.log("[VerKey] No cached pair timestamp — computing v7-style key")
+            KLog.log("[VerKey] v7-style key computed (no timestamp)")
         }
 
         let hash = sha256(data: hashInput)
         let hexChars = hash.prefix(4).map { String(format: "%02x", $0) }.joined().uppercased()
 
-        KLog.log("[VerKey] Computed: \(hexChars)")
+        KLog.log("[VerKey] Verification key computed")
         return hexChars
     }
 

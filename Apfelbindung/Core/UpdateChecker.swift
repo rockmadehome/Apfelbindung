@@ -19,7 +19,18 @@ enum UpdateCheckerConstants {
 }
 
 enum UpdateURLPolicy {
-    /// Only HTTPS URLs without embedded credentials are ever requested.
+    static let githubHost = "github.com"
+    static let apiHost = "api.github.com"
+    static let releaseAssetHosts: Set<String> = [
+        "github.com",
+        "api.github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    ]
+    static let repositoryPathPrefix = "/rockmadehome/Apfelbindung/"
+    static let apiRepositoryPathPrefix = "/repos/rockmadehome/Apfelbindung/"
+
+    /// Only HTTPS URLs without embedded credentials on the default port are requested.
     static func isSecureHTTPS(_ url: URL?) -> Bool {
         guard let url,
               let scheme = url.scheme?.lowercased(),
@@ -28,13 +39,59 @@ enum UpdateURLPolicy {
               !host.isEmpty else {
             return false
         }
+        if let port = url.port, port != 443 { return false }
         if let user = url.user, !user.isEmpty { return false }
         if let password = url.password, !password.isEmpty { return false }
         return true
     }
 
+    /// Expected GitHub release hosts only, with the repository path enforced on
+    /// github.com / api.github.com so an arbitrary HTTPS host or repo is rejected.
+    static func isTrustedGitHubURL(_ url: URL?) -> Bool {
+        guard let url, isSecureHTTPS(url), let host = url.host?.lowercased() else { return false }
+        guard releaseAssetHosts.contains(host) else { return false }
+        switch host {
+        case githubHost:
+            return url.path.hasPrefix(repositoryPathPrefix)
+        case apiHost:
+            return url.path.hasPrefix(apiRepositoryPathPrefix)
+        default:
+            return true
+        }
+    }
+
+    /// Package/checksum downloads must be GitHub release assets (or the
+    /// documented GitHub redirect targets), never an arbitrary HTTPS host.
+    static func isTrustedAssetURL(_ url: URL?) -> Bool {
+        guard let url, isTrustedGitHubURL(url), let host = url.host?.lowercased() else { return false }
+        switch host {
+        case githubHost:
+            return url.path.hasPrefix(repositoryPathPrefix + "releases/download/")
+        case apiHost:
+            return url.path.hasPrefix(apiRepositoryPathPrefix)
+        default:
+            return true
+        }
+    }
+
     static func allowsRedirect(to request: URLRequest) -> Bool {
-        isSecureHTTPS(request.url)
+        isTrustedAssetURL(request.url)
+    }
+}
+
+/// Shared maximum-size decision for download delegates and post-download checks.
+enum UpdateDownloadLimitPolicy {
+    static func exceedsLimit(
+        written: Int64,
+        expected: Int64 = 0,
+        contentLength: Int64 = 0,
+        maxBytes: Int64
+    ) -> Bool {
+        guard maxBytes > 0 else { return true }
+        if written > maxBytes { return true }
+        if expected > 0 && expected > maxBytes { return true }
+        if contentLength > 0 && contentLength > maxBytes { return true }
+        return false
     }
 }
 
@@ -219,7 +276,9 @@ enum UpdateParseError: Error, Equatable {
     case missingTag
     case invalidVersion
     case invalidHTMLURL
+    case untrustedHTMLURL
     case invalidAssetURL
+    case untrustedAssetURL
     case responseTooLarge
 }
 
@@ -277,6 +336,9 @@ enum GitHubReleaseParser {
               UpdateURLPolicy.isSecureHTTPS(htmlURL) else {
             return .failure(.invalidHTMLURL)
         }
+        guard UpdateURLPolicy.isTrustedGitHubURL(htmlURL) else {
+            return .failure(.untrustedHTMLURL)
+        }
 
         var assets: [GitHubReleaseAsset] = []
         for rawAsset in raw.assets ?? [] {
@@ -287,6 +349,9 @@ enum GitHubReleaseParser {
                   let url = URL(string: urlString),
                   UpdateURLPolicy.isSecureHTTPS(url) else {
                 return .failure(.invalidAssetURL)
+            }
+            guard UpdateURLPolicy.isTrustedAssetURL(url) else {
+                return .failure(.untrustedAssetURL)
             }
             assets.append(
                 GitHubReleaseAsset(
@@ -333,7 +398,7 @@ enum UpdateAssetSelector {
         assets: [GitHubReleaseAsset],
         version: SemanticVersion
     ) -> UpdateAssetSelection {
-        let validAssets = assets.filter { UpdateURLPolicy.isSecureHTTPS($0.downloadURL) }
+        let validAssets = assets.filter { UpdateURLPolicy.isTrustedAssetURL($0.downloadURL) }
         let packages = validAssets.filter { $0.name.lowercased().hasSuffix(".pkg") }
         guard !packages.isEmpty else { return .empty }
 
@@ -459,22 +524,28 @@ enum UpdateMessages {
     static let invalidResponse = String(localized: "The update information from GitHub was invalid.")
     static let invalidVersion = String(localized: "The latest release version could not be read.")
     static let invalidURL = String(localized: "The update download link is not a valid HTTPS URL.")
+    static let untrustedURL = String(localized: "The update link points to an untrusted server and was blocked.")
     static let currentVersionUnknown = String(localized: "The current app version could not be determined.")
     static let missingPackage = String(localized: "The latest release does not include a macOS .pkg installer.")
     static let invalidPackageName = String(localized: "The update package name is invalid.")
     static let packageTooLarge = String(localized: "The update package is larger than the supported limit.")
+    static let checksumRequired = String(localized: "This release does not publish a SHA-256 checksum for the installer, so the update was not downloaded.")
     static let checksumMalformed = String(localized: "The release checksum file is invalid.")
     static let checksumMismatch = String(localized: "The downloaded update failed SHA-256 verification and was removed.")
     static let downloadFailed = String(localized: "The update could not be downloaded. Please try again.")
     static let cancelled = String(localized: "The update download was cancelled.")
     static let insecureRedirect = String(localized: "The update download was blocked because it redirected to an insecure URL.")
+    static let untrustedRedirect = String(localized: "The update download was blocked because it redirected to an untrusted server.")
     static let responseTooLarge = String(localized: "The update response was larger than expected.")
 }
 
 enum UpdateTransportError: Error, Equatable {
     case insecureURL
+    case untrustedURL
     case insecureRedirect
+    case untrustedRedirect
     case responseTooLarge
+    case packageTooLarge
     case notHTTP
 }
 
@@ -517,6 +588,8 @@ enum UpdateErrorMapper {
             return UpdateMessages.invalidVersion
         case .invalidHTMLURL, .invalidAssetURL:
             return UpdateMessages.invalidURL
+        case .untrustedHTMLURL, .untrustedAssetURL:
+            return UpdateMessages.untrustedURL
         case .responseTooLarge:
             return UpdateMessages.responseTooLarge
         }
@@ -539,8 +612,11 @@ enum UpdateErrorMapper {
         if let transportError = error as? UpdateTransportError {
             switch transportError {
             case .insecureURL: return UpdateMessages.invalidURL
+            case .untrustedURL: return UpdateMessages.untrustedURL
             case .insecureRedirect: return UpdateMessages.insecureRedirect
+            case .untrustedRedirect: return UpdateMessages.untrustedRedirect
             case .responseTooLarge: return UpdateMessages.responseTooLarge
+            case .packageTooLarge: return UpdateMessages.packageTooLarge
             case .notHTTP: return UpdateMessages.invalidResponse
             }
         }
@@ -631,8 +707,14 @@ private func updateHeaders(from response: HTTPURLResponse) -> [String: String] {
     return headers
 }
 
+private func redirectFailure(for request: URLRequest) -> UpdateTransportError {
+    if !UpdateURLPolicy.isSecureHTTPS(request.url) { return .insecureRedirect }
+    return .untrustedRedirect
+}
+
 private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destination: URL
+    private let maxBytes: Int64
     private let onProgress: @Sendable (Int64, Int64) -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<UpdateHTTPResponse, Error>?
@@ -641,8 +723,13 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
     private var finished = false
     private var cancelled = false
 
-    init(destination: URL, onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
+    init(
+        destination: URL,
+        maxBytes: Int64 = UpdateCheckerConstants.maxPackageBytes,
+        onProgress: @escaping @Sendable (Int64, Int64) -> Void
+    ) {
         self.destination = destination
+        self.maxBytes = maxBytes
         self.onProgress = onProgress
     }
 
@@ -680,7 +767,20 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
+        if UpdateDownloadLimitPolicy.exceedsLimit(
+            written: totalBytesWritten,
+            expected: totalBytesExpectedToWrite,
+            maxBytes: maxBytes
+        ) {
+            abortOversizedDownload(downloadTask)
+            return
+        }
         onProgress(totalBytesWritten, totalBytesExpectedToWrite)
+    }
+
+    private func abortOversizedDownload(_ downloadTask: URLSessionDownloadTask) {
+        downloadTask.cancel()
+        finish(.failure(UpdateTransportError.packageTooLarge))
     }
 
     func urlSession(
@@ -692,8 +792,31 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
             finish(.failure(UpdateTransportError.notHTTP))
             return
         }
-        if let finalURL = http.url, !UpdateURLPolicy.isSecureHTTPS(finalURL) {
-            finish(.failure(UpdateTransportError.insecureRedirect))
+        if let finalURL = http.url {
+            if !UpdateURLPolicy.isSecureHTTPS(finalURL) {
+                finish(.failure(UpdateTransportError.insecureRedirect))
+                return
+            }
+            if !UpdateURLPolicy.isTrustedAssetURL(finalURL) {
+                finish(.failure(UpdateTransportError.untrustedRedirect))
+                return
+            }
+        }
+        if UpdateDownloadLimitPolicy.exceedsLimit(
+            written: 0,
+            contentLength: http.expectedContentLength,
+            maxBytes: maxBytes
+        ) {
+            try? FileManager.default.removeItem(at: location)
+            finish(.failure(UpdateTransportError.packageTooLarge))
+            return
+        }
+        let fileManager = FileManager.default
+        if let attrs = try? fileManager.attributesOfItem(atPath: location.path),
+           let size = (attrs[.size] as? NSNumber)?.int64Value,
+           UpdateDownloadLimitPolicy.exceedsLimit(written: size, maxBytes: maxBytes) {
+            try? fileManager.removeItem(at: location)
+            finish(.failure(UpdateTransportError.packageTooLarge))
             return
         }
         let response = UpdateHTTPResponse(
@@ -707,7 +830,6 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
             return
         }
         do {
-            let fileManager = FileManager.default
             try fileManager.createDirectory(
                 at: destination.deletingLastPathComponent(),
                 withIntermediateDirectories: true
@@ -742,7 +864,158 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
         } else {
             completionHandler(nil)
             task.cancel()
-            finish(.failure(UpdateTransportError.insecureRedirect))
+            finish(.failure(redirectFailure(for: request)))
+        }
+    }
+
+    private func finish(_ result: Result<UpdateHTTPResponse, Error>) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let continuation = self.continuation
+        self.continuation = nil
+        let session = self.session
+        self.session = nil
+        self.task = nil
+        lock.unlock()
+
+        if let continuation {
+            switch result {
+            case .success(let response):
+                continuation.resume(returning: response)
+            case .failure(let error):
+                continuation.resume(throwing: error)
+            }
+        }
+        session?.finishTasksAndInvalidate()
+    }
+}
+
+private final class UpdateDataDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let maxBytes: Int
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<UpdateHTTPResponse, Error>?
+    private var session: URLSession?
+    private var task: URLSessionDataTask?
+    private var response: HTTPURLResponse?
+    private var data = Data()
+    private var finished = false
+    private var cancelled = false
+
+    init(maxBytes: Int) {
+        self.maxBytes = maxBytes
+    }
+
+    func start(
+        session: URLSession,
+        task: URLSessionDataTask,
+        continuation: CheckedContinuation<UpdateHTTPResponse, Error>
+    ) -> Bool {
+        lock.lock()
+        self.session = session
+        self.task = task
+        self.continuation = continuation
+        let shouldCancel = cancelled
+        lock.unlock()
+        if shouldCancel {
+            task.cancel()
+            finish(.failure(URLError(.cancelled)))
+            return false
+        }
+        return true
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        let currentTask = task
+        lock.unlock()
+        currentTask?.cancel()
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        dataTask: URLSessionDataTask,
+        didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse else {
+            completionHandler(.cancel)
+            finish(.failure(UpdateTransportError.notHTTP))
+            return
+        }
+        if let finalURL = http.url {
+            if !UpdateURLPolicy.isSecureHTTPS(finalURL) {
+                completionHandler(.cancel)
+                finish(.failure(UpdateTransportError.insecureRedirect))
+                return
+            }
+            if !UpdateURLPolicy.isTrustedGitHubURL(finalURL) {
+                completionHandler(.cancel)
+                finish(.failure(UpdateTransportError.untrustedRedirect))
+                return
+            }
+        }
+        if http.expectedContentLength > Int64(maxBytes) {
+            completionHandler(.cancel)
+            finish(.failure(UpdateTransportError.responseTooLarge))
+            return
+        }
+        lock.lock()
+        self.response = http
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        if self.data.count + data.count > maxBytes {
+            lock.unlock()
+            dataTask.cancel()
+            finish(.failure(UpdateTransportError.responseTooLarge))
+            return
+        }
+        self.data.append(data)
+        lock.unlock()
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            finish(.failure(error))
+            return
+        }
+        lock.lock()
+        let http = response
+        let collected = data
+        lock.unlock()
+        guard let http else {
+            finish(.failure(UpdateTransportError.notHTTP))
+            return
+        }
+        finish(.success(UpdateHTTPResponse(
+            data: collected,
+            statusCode: http.statusCode,
+            headers: updateHeaders(from: http),
+            expectedContentLength: http.expectedContentLength
+        )))
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        if UpdateURLPolicy.allowsRedirect(to: request) || UpdateURLPolicy.isTrustedGitHubURL(request.url) {
+            completionHandler(request)
+        } else {
+            completionHandler(nil)
+            task.cancel()
+            finish(.failure(redirectFailure(for: request)))
         }
     }
 
@@ -773,9 +1046,18 @@ private final class UpdateDownloadDelegate: NSObject, URLSessionDownloadDelegate
 }
 
 final class URLSessionUpdateTransport: UpdateTransport {
+    let maxPackageBytes: Int64
+
+    init(maxPackageBytes: Int64 = UpdateCheckerConstants.maxPackageBytes) {
+        self.maxPackageBytes = maxPackageBytes
+    }
+
     func send(_ request: URLRequest) async throws -> UpdateHTTPResponse {
         guard UpdateURLPolicy.isSecureHTTPS(request.url) else {
             throw UpdateTransportError.insecureURL
+        }
+        guard UpdateURLPolicy.isTrustedGitHubURL(request.url) else {
+            throw UpdateTransportError.untrustedURL
         }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -784,24 +1066,24 @@ final class URLSessionUpdateTransport: UpdateTransport {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse else {
-            throw UpdateTransportError.notHTTP
+
+        let delegate = UpdateDataDelegate(maxBytes: UpdateCheckerConstants.maxReleaseJSONBytes)
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                if Task.isCancelled {
+                    continuation.resume(throwing: URLError(.cancelled))
+                    session.invalidateAndCancel()
+                    return
+                }
+                if delegate.start(session: session, task: task, continuation: continuation) {
+                    task.resume()
+                }
+            }
+        } onCancel: {
+            delegate.cancel()
         }
-        if let finalURL = http.url, !UpdateURLPolicy.isSecureHTTPS(finalURL) {
-            throw UpdateTransportError.insecureRedirect
-        }
-        guard data.count <= UpdateCheckerConstants.maxReleaseJSONBytes else {
-            throw UpdateTransportError.responseTooLarge
-        }
-        return UpdateHTTPResponse(
-            data: data,
-            statusCode: http.statusCode,
-            headers: updateHeaders(from: http),
-            expectedContentLength: http.expectedContentLength
-        )
     }
 
     func download(
@@ -812,6 +1094,9 @@ final class URLSessionUpdateTransport: UpdateTransport {
         guard UpdateURLPolicy.isSecureHTTPS(request.url) else {
             throw UpdateTransportError.insecureURL
         }
+        guard UpdateURLPolicy.isTrustedAssetURL(request.url) else {
+            throw UpdateTransportError.untrustedURL
+        }
         let configuration = URLSessionConfiguration.ephemeral
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = UpdateCheckerConstants.downloadRequestTimeout
@@ -820,7 +1105,11 @@ final class URLSessionUpdateTransport: UpdateTransport {
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
 
-        let delegate = UpdateDownloadDelegate(destination: destination, onProgress: onProgress)
+        let delegate = UpdateDownloadDelegate(
+            destination: destination,
+            maxBytes: maxPackageBytes,
+            onProgress: onProgress
+        )
         let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
         let task = session.downloadTask(with: request)
 
@@ -992,6 +1281,7 @@ final class UpdateCheckerCore {
     let transport: UpdateTransport
     let currentVersion: SemanticVersion?
     let downloadDirectory: URL
+    let maxPackageBytes: Int64
     private let log: (String, KLog.LogLevel) -> Void
     private let hashFile: (URL) -> String?
 
@@ -999,6 +1289,7 @@ final class UpdateCheckerCore {
         transport: UpdateTransport = URLSessionUpdateTransport(),
         currentVersion: SemanticVersion?,
         downloadDirectory: URL = UpdateInstallHandoff.defaultDownloadDirectory(),
+        maxPackageBytes: Int64 = UpdateCheckerConstants.maxPackageBytes,
         log: @escaping (String, KLog.LogLevel) -> Void = { message, level in
             KLog.log(message, level: level)
         },
@@ -1007,6 +1298,7 @@ final class UpdateCheckerCore {
         self.transport = transport
         self.currentVersion = currentVersion
         self.downloadDirectory = downloadDirectory
+        self.maxPackageBytes = maxPackageBytes
         self.log = log
         self.hashFile = hashFile
     }
@@ -1081,15 +1373,25 @@ final class UpdateCheckerCore {
         guard UpdateURLPolicy.isSecureHTTPS(package.downloadURL) else {
             return failDownload(UpdateMessages.invalidURL)
         }
-        if package.size > UpdateCheckerConstants.maxPackageBytes {
+        guard UpdateURLPolicy.isTrustedAssetURL(package.downloadURL) else {
+            return failDownload(UpdateMessages.untrustedURL)
+        }
+        if package.size > maxPackageBytes {
             return failDownload(UpdateMessages.packageTooLarge)
         }
         guard let safeName = UpdateFilenameSanitizer.safePackageName(package.name) else {
             return failDownload(UpdateMessages.invalidPackageName)
         }
-        if let checksumAsset = info.checksumAsset,
-           !UpdateURLPolicy.isSecureHTTPS(checksumAsset.downloadURL) {
+        // Fail closed: never download or hand off an installer without a
+        // published SHA-256 checksum asset.
+        guard let checksumAsset = info.checksumAsset else {
+            return failDownload(UpdateMessages.checksumRequired)
+        }
+        guard UpdateURLPolicy.isSecureHTTPS(checksumAsset.downloadURL) else {
             return failDownload(UpdateMessages.invalidURL)
+        }
+        guard UpdateURLPolicy.isTrustedAssetURL(checksumAsset.downloadURL) else {
+            return failDownload(UpdateMessages.untrustedURL)
         }
 
         let fileManager = FileManager.default
@@ -1124,24 +1426,33 @@ final class UpdateCheckerCore {
             guard fileManager.fileExists(atPath: destination.path) else {
                 return failDownload(UpdateMessages.downloadFailed)
             }
-
-            let actualHash: String?
-            if let checksumAsset = info.checksumAsset {
-                let verifiedHash = try await verifyChecksum(
-                    asset: checksumAsset,
-                    packageName: safeName,
-                    packageURL: destination
-                )
-                actualHash = verifiedHash
-            } else {
-                actualHash = nil
+            // Enforce the package byte limit against the actual received bytes,
+            // not only trusted GitHub metadata.
+            if UpdateDownloadLimitPolicy.exceedsLimit(
+                written: 0,
+                contentLength: response.expectedContentLength,
+                maxBytes: maxPackageBytes
+            ) {
+                removeIfExists(destination)
+                return failDownload(UpdateMessages.packageTooLarge)
+            }
+            if let attrs = try? fileManager.attributesOfItem(atPath: destination.path),
+               let actualSize = (attrs[.size] as? NSNumber)?.int64Value,
+               UpdateDownloadLimitPolicy.exceedsLimit(written: actualSize, maxBytes: maxPackageBytes) {
+                removeIfExists(destination)
+                return failDownload(UpdateMessages.packageTooLarge)
             }
 
+            let verifiedHash = try await verifyChecksum(
+                asset: checksumAsset,
+                packageName: safeName,
+                packageURL: destination
+            )
             let result = UpdateDownloadResult(
                 fileURL: destination,
                 packageName: safeName,
-                verified: actualHash != nil,
-                sha256: actualHash
+                verified: true,
+                sha256: verifiedHash
             )
             log("[Update] Download completed (verified=\(result.verified))", .info)
             return .downloaded(result)
@@ -1165,6 +1476,9 @@ final class UpdateCheckerCore {
     ) async throws -> String {
         guard UpdateURLPolicy.isSecureHTTPS(asset.downloadURL) else {
             throw UpdateDownloadFailure(message: UpdateMessages.invalidURL)
+        }
+        guard UpdateURLPolicy.isTrustedAssetURL(asset.downloadURL) else {
+            throw UpdateDownloadFailure(message: UpdateMessages.untrustedURL)
         }
         let request = UpdateRequestFactory.assetRequest(
             url: asset.downloadURL,
@@ -1242,11 +1556,19 @@ enum UpdateInstallHandoff {
         return FileManager.default.fileExists(atPath: url.path)
     }
 
+    /// True only when the downloaded package is safe to hand to Installer.app:
+    /// it must exist inside the updates directory AND the checksum must have
+    /// been verified.
+    static func canOpenInstaller(at url: URL, within directory: URL? = nil, verified: Bool) -> Bool {
+        verified && isDownloadedPackage(url, within: directory)
+    }
+
     /// Opens the downloaded `.pkg` in Installer.app so the user confirms the
-    /// installation in the system UI. Apfelbindung never installs silently.
+    /// installation in the system UI. Apfelbindung never installs silently and
+    /// refuses unverified packages.
     @MainActor
-    static func openInstaller(at url: URL, within directory: URL? = nil) -> Bool {
-        guard isDownloadedPackage(url, within: directory) else { return false }
+    static func openInstaller(at url: URL, within directory: URL? = nil, verified: Bool) -> Bool {
+        guard canOpenInstaller(at: url, within: directory, verified: verified) else { return false }
         #if canImport(AppKit)
         return NSWorkspace.shared.open(url)
         #else
@@ -1340,7 +1662,7 @@ final class UpdateChecker: ObservableObject {
         downloadGeneration += 1
         let generation = downloadGeneration
         downloadTask?.cancel()
-        let expectedBytes = max(0, info.packageAsset?.size ?? 0)
+        let expectedBytes = min(max(0, info.packageAsset?.size ?? 0), core.maxPackageBytes)
         downloadState = .downloading(
             UpdateDownloadProgress(receivedBytes: 0, expectedBytes: expectedBytes)
         )
@@ -1369,10 +1691,11 @@ final class UpdateChecker: ObservableObject {
     }
 
     func openDownloadedInstaller() -> Bool {
-        guard case .downloaded(let result) = downloadState else { return false }
+        guard case .downloaded(let result) = downloadState, result.verified else { return false }
         return UpdateInstallHandoff.openInstaller(
             at: result.fileURL,
-            within: core.downloadDirectory
+            within: core.downloadDirectory,
+            verified: result.verified
         )
     }
 

@@ -369,7 +369,9 @@ enum SFTPPolicy {
         case ignoreDisabled
         case ignoreUnsupportedType
         case unsupportedServerRequest
-        case acceptSession
+        /// Validated session details are stored as pending; mounting requires an
+        /// explicit local user action and never happens automatically.
+        case storeSession
         case rejectMalformed(SFTPRejectReason)
     }
 
@@ -392,7 +394,9 @@ enum SFTPPolicy {
         case .startBrowsingRequest:
             return .unsupportedServerRequest
         case .session:
-            return .acceptSession
+            // Never auto-mount an incoming session; store it so the user can
+            // explicitly confirm mounting from the UI.
+            return .storeSession
         case .malformed(let reason):
             return .rejectMalformed(reason)
         case .unsupportedType:
@@ -543,6 +547,7 @@ enum SSHFSCommandBuilder {
         var arguments: [String] = [
             source,
             mountPoint.path,
+            "-p", String(info.port),
             "-o", "StrictHostKeyChecking=accept-new",
             "-o", "reconnect",
             "-o", "ServerAliveInterval=15",

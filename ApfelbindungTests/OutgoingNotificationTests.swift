@@ -178,6 +178,71 @@ final class OutgoingNotificationTests: XCTestCase {
         XCTAssertTrue(NotificationLoopGuard(capacity: 0).seenIDs.isEmpty)
     }
 
+    func testFileReceivedLocalSourceContentLoopGuardHookAndWiring() throws {
+        let content = try XCTUnwrap(
+            OutgoingNotificationCodec.fileReceivedContent(uniqueID: "transfer-1", filename: "folder/photo.jpg")
+        )
+        XCTAssertEqual(content.id, "file-received-transfer-1")
+        XCTAssertEqual(content.appName, "Apfelbindung")
+        XCTAssertEqual(content.title, String(localized: "File Received"))
+        XCTAssertEqual(content.text, "photo.jpg", "Only the sanitized filename is forwarded")
+        XCTAssertNil(OutgoingNotificationCodec.fileReceivedContent(uniqueID: "transfer-2", filename: ""))
+        let longName = OutgoingNotificationCodec.fileReceivedContent(
+            uniqueID: "transfer-3",
+            filename: String(repeating: "a", count: 600) + ".jpg"
+        )
+        XCTAssertLessThanOrEqual(longName?.text.utf8.count ?? 999, 256)
+
+        let device = Device(id: "test-device", name: "Test", type: "phone")
+        let plugin = SendNotificationsPlugin(device: device)
+        XCTAssertFalse(plugin.isOutgoingNotificationBlocked(id: "remote-42"))
+        plugin.noteIncomingRemoteNotification(id: "remote-42")
+        XCTAssertTrue(plugin.isOutgoingNotificationBlocked(id: "remote-42"))
+        XCTAssertTrue(plugin.isOutgoingNotificationBlocked(id: "apfelbindung:remote-42"))
+        XCTAssertFalse(plugin.isOutgoingNotificationBlocked(id: "file-received-transfer-1"))
+
+        let service = OutgoingNotificationService()
+        var sent: [NetworkPacket] = []
+        let fileOutcome = service.sendLocalNotification(
+            id: content.id,
+            appName: content.appName,
+            title: content.title,
+            text: content.text,
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            transport: { sent.append($0) }
+        )
+        XCTAssertEqual(fileOutcome, .sent(id: "apfelbindung:file-received-transfer-1"))
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?.body["title"]?.value as? String, String(localized: "File Received"))
+        service.noteIncomingRemoteNotification(id: "remote-42")
+        let echo = service.sendLocalNotification(
+            id: "remote-42",
+            appName: "Apfelbindung",
+            title: "Echo",
+            text: "Should not send",
+            isPaired: true,
+            isPluginEnabled: true,
+            isExperimentalEnabled: true,
+            transport: { sent.append($0) }
+        )
+        XCTAssertEqual(echo, .suppressed(.duplicate))
+        XCTAssertEqual(sent.count, 1)
+
+        let root = testRepoRoot(filePath: #filePath)
+        let shareSource = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Plugins/SharePlugin.swift"),
+            encoding: .utf8
+        )
+        let notificationSource = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Plugins/NotificationPlugin.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(shareSource.contains("sendFileReceivedNotification"), "File-received source must be wired")
+        XCTAssertTrue(notificationSource.contains("noteIncomingRemoteNotification"), "Incoming loop hook must be wired")
+    }
+
     func testOutgoingNotificationServiceTransportSuppressionAndReset() {
         let service = OutgoingNotificationService()
         var sentPackets: [NetworkPacket] = []

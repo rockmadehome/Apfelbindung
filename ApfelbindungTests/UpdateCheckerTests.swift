@@ -34,13 +34,13 @@ final class UpdateCheckerTests: XCTestCase {
 
     private func makeAsset(
         _ name: String,
-        url: String = "https://example.com/asset",
+        url: String = "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/Apfelbindung-4.1.0.pkg",
         size: Int64 = 1,
         contentType: String? = nil
     ) -> GitHubReleaseAsset {
         GitHubReleaseAsset(
             name: name,
-            downloadURL: URL(string: url) ?? URL(string: "https://example.com/fallback")!,
+            downloadURL: URL(string: url) ?? URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/fallback.pkg")!,
             size: size,
             contentType: contentType
         )
@@ -115,8 +115,22 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(UpdateURLPolicy.isSecureHTTPS(URL(string: "ftp://example.com/a.pkg")))
         XCTAssertFalse(UpdateURLPolicy.isSecureHTTPS(URL(string: "file:///tmp/a.pkg")))
         XCTAssertFalse(UpdateURLPolicy.isSecureHTTPS(nil))
-        XCTAssertTrue(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://example.com/x")!)))
+        XCTAssertFalse(UpdateURLPolicy.isSecureHTTPS(URL(string: "https://github.com:8443/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg")))
+
+        let trustedReleaseURL = "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg"
+        XCTAssertTrue(UpdateURLPolicy.isTrustedAssetURL(URL(string: trustedReleaseURL)))
+        XCTAssertTrue(UpdateURLPolicy.isTrustedGitHubURL(UpdateCheckerConstants.latestReleaseURL))
+        XCTAssertTrue(UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://objects.githubusercontent.com/x")))
+        XCTAssertTrue(UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://release-assets.githubusercontent.com/x")))
+        XCTAssertFalse(UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://example.com/a.pkg")))
+        XCTAssertFalse(UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://github.com/other/Apfelbindung/releases/download/v4.0.0/a.pkg")))
+        XCTAssertFalse(UpdateURLPolicy.isTrustedAssetURL(URL(string: "https://github.com/rockmadehome/Apfelbindung/raw/main/a.pkg")))
+        XCTAssertFalse(UpdateURLPolicy.isTrustedAssetURL(URL(string: "http://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg")))
+        XCTAssertTrue(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://release-assets.githubusercontent.com/x")!)))
+        XCTAssertTrue(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: trustedReleaseURL)!)))
+        XCTAssertFalse(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "https://example.com/x")!)))
         XCTAssertFalse(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "http://example.com/x")!)))
+        XCTAssertFalse(UpdateURLPolicy.allowsRedirect(to: URLRequest(url: URL(string: "http://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/a.pkg")!)))
 
         let request = UpdateRequestFactory.releaseRequest(currentVersion: SemanticVersion.parse("4.0.0"))
         XCTAssertEqual(request.url, UpdateCheckerConstants.latestReleaseURL)
@@ -191,11 +205,23 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(parseError(releaseData(tag: "not-a-version")), .invalidVersion)
         XCTAssertEqual(parseError(releaseData(html: "http://example.com/release")), .invalidHTMLURL)
         XCTAssertEqual(parseError(releaseData(html: "not a url")), .invalidHTMLURL)
+        XCTAssertEqual(parseError(releaseData(html: "https://example.com/release")), .untrustedHTMLURL)
+        XCTAssertEqual(parseError(releaseData(html: "https://github.com/other/repo/releases/tag/v4.1.0")), .untrustedHTMLURL)
         XCTAssertEqual(parseError(releaseData(assets: [[
             "name": "evil.pkg",
             "browser_download_url": "http://example.com/evil.pkg",
             "size": 1
         ]])), .invalidAssetURL)
+        XCTAssertEqual(parseError(releaseData(assets: [[
+            "name": "evil.pkg",
+            "browser_download_url": "https://example.com/evil.pkg",
+            "size": 1
+        ]])), .untrustedAssetURL)
+        XCTAssertEqual(parseError(releaseData(assets: [[
+            "name": "evil.pkg",
+            "browser_download_url": "https://github.com/other/repo/releases/download/v4.1.0/evil.pkg",
+            "size": 1
+        ]])), .untrustedAssetURL)
         XCTAssertEqual(parseError(releaseData(assets: [[
             "name": "missing-url.pkg"
         ]])), .invalidAssetURL)
@@ -204,7 +230,7 @@ final class UpdateCheckerTests: XCTestCase {
         ]])), .malformedJSON)
         guard case .success(let negativeSize) = GitHubReleaseParser.parse(releaseData(assets: [[
             "name": "a.pkg",
-            "browser_download_url": "https://example.com/a.pkg",
+            "browser_download_url": "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/a.pkg",
             "size": -5
         ]])) else {
             XCTFail("Negative size is clamped")
@@ -247,6 +273,14 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(
             UpdateAssetSelector.select(assets: [makeAsset("Apfelbindung-4.0.0.dmg")], version: version),
             .empty
+        )
+        XCTAssertEqual(
+            UpdateAssetSelector.select(
+                assets: [makeAsset("Apfelbindung-4.0.0.pkg", url: "https://example.com/Apfelbindung-4.0.0.pkg")],
+                version: version
+            ),
+            .empty,
+            "Untrusted HTTPS hosts must not be selected"
         )
         XCTAssertEqual(UpdateAssetSelector.select(assets: [], version: version), .empty)
         XCTAssertTrue(UpdateAssetSelection.empty.package == nil && UpdateAssetSelection.empty.checksum == nil)
@@ -316,7 +350,19 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.invalidVersion), UpdateMessages.invalidVersion)
         XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.invalidHTMLURL), UpdateMessages.invalidURL)
         XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.invalidAssetURL), UpdateMessages.invalidURL)
+        XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.untrustedHTMLURL), UpdateMessages.untrustedURL)
+        XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.untrustedAssetURL), UpdateMessages.untrustedURL)
         XCTAssertEqual(UpdateErrorMapper.message(for: UpdateParseError.responseTooLarge), UpdateMessages.responseTooLarge)
+        XCTAssertEqual(UpdateErrorMapper.message(for: UpdateTransportError.untrustedURL), UpdateMessages.untrustedURL)
+        XCTAssertEqual(UpdateErrorMapper.message(for: UpdateTransportError.untrustedRedirect), UpdateMessages.untrustedRedirect)
+        XCTAssertEqual(UpdateErrorMapper.message(for: UpdateTransportError.packageTooLarge), UpdateMessages.packageTooLarge)
+        XCTAssertFalse(UpdateMessages.checksumRequired.isEmpty)
+        XCTAssertTrue(UpdateDownloadLimitPolicy.exceedsLimit(written: 11, maxBytes: 10))
+        XCTAssertTrue(UpdateDownloadLimitPolicy.exceedsLimit(written: 1, expected: 11, maxBytes: 10))
+        XCTAssertTrue(UpdateDownloadLimitPolicy.exceedsLimit(written: 1, contentLength: 11, maxBytes: 10))
+        XCTAssertFalse(UpdateDownloadLimitPolicy.exceedsLimit(written: 10, expected: 10, contentLength: 10, maxBytes: 10))
+        XCTAssertFalse(UpdateDownloadLimitPolicy.exceedsLimit(written: 1, expected: -1, maxBytes: 10))
+        XCTAssertTrue(UpdateDownloadLimitPolicy.exceedsLimit(written: 0, maxBytes: 0))
         XCTAssertEqual(UpdateErrorMapper.message(for: URLError(.notConnectedToInternet)), UpdateMessages.networkUnavailable)
         XCTAssertEqual(UpdateErrorMapper.message(for: URLError(.timedOut)), UpdateMessages.timeout)
         XCTAssertEqual(UpdateErrorMapper.message(for: URLError(.cancelled)), UpdateMessages.cancelled)
@@ -491,6 +537,25 @@ final class UpdateCheckerTests: XCTestCase {
         let badNamePackage = await core.download(info: makeInfo(package: makeAsset("../a.pkg", url: packageURL.absoluteString, size: 10)))
         XCTAssertEqual(badNamePackage, .failed(message: UpdateMessages.invalidPackageName))
 
+        let checksumAsset = makeAsset(
+            "Apfelbindung-4.1.0.pkg.sha256",
+            url: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/Apfelbindung-4.1.0.pkg.sha256",
+            size: 80,
+            contentType: "text/plain"
+        )
+        let missingChecksum = await core.download(info: makeInfo(package: makeAsset("Apfelbindung-4.1.0.pkg", url: packageURL.absoluteString, size: 10), checksum: nil))
+        XCTAssertEqual(missingChecksum, .failed(message: UpdateMessages.checksumRequired))
+        let untrustedPackage = await core.download(info: makeInfo(
+            package: makeAsset("Apfelbindung-4.1.0.pkg", url: "https://example.com/Apfelbindung-4.1.0.pkg", size: 10),
+            checksum: checksumAsset
+        ))
+        XCTAssertEqual(untrustedPackage, .failed(message: UpdateMessages.untrustedURL))
+        let untrustedChecksum = await core.download(info: makeInfo(
+            package: makeAsset("Apfelbindung-4.1.0.pkg", url: packageURL.absoluteString, size: 10),
+            checksum: makeAsset("Apfelbindung-4.1.0.pkg.sha256", url: "https://example.com/Apfelbindung-4.1.0.pkg.sha256")
+        ))
+        XCTAssertEqual(untrustedChecksum, .failed(message: UpdateMessages.untrustedURL))
+
         let handoff = UpdateInstallHandoff.defaultDownloadDirectory()
         XCTAssertTrue(handoff.isFileURL)
         let handoffDirectory = try makeTestTempDirectory("update-handoff-tests")
@@ -513,5 +578,161 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(UpdateInstallHandoff.isDownloadedPackage(handoffDirectory.appendingPathComponent("missing.pkg"), within: handoffDirectory))
         XCTAssertFalse(UpdateInstallHandoff.isDownloadedPackage(URL(fileURLWithPath: "/tmp/evil.dmg"), within: handoffDirectory))
         XCTAssertFalse(UpdateInstallHandoff.isDownloadedPackage(handoffDirectory.appendingPathComponent("../outside.pkg"), within: handoffDirectory))
+        XCTAssertTrue(UpdateInstallHandoff.canOpenInstaller(at: packageFile, within: handoffDirectory, verified: true))
+        XCTAssertFalse(UpdateInstallHandoff.canOpenInstaller(at: packageFile, within: handoffDirectory, verified: false))
+        XCTAssertFalse(UpdateInstallHandoff.canOpenInstaller(at: siblingFile, within: handoffDirectory, verified: true))
+    }
+
+    @MainActor
+    func testUnverifiedInstallerHandoffIsRefused() throws {
+        let directory = try makeTestTempDirectory("update-unverified-handoff")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let package = directory.appendingPathComponent("Apfelbindung-4.1.0.pkg")
+        try Data("pkg".utf8).write(to: package)
+        XCTAssertFalse(UpdateInstallHandoff.openInstaller(at: package, within: directory, verified: false))
+        XCTAssertFalse(UpdateInstallHandoff.canOpenInstaller(at: package, within: directory, verified: false))
+    }
+
+    @MainActor
+    func testDownloadChecksumRequirementSizeLimitAndVerification() async throws {
+        let directory = try makeTestTempDirectory("update-download-tests")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let packageName = "Apfelbindung-4.1.0.pkg"
+        let payload = Data("abc".utf8)
+        let expectedHash = UpdateSHA256Hasher.hash(data: payload)
+        let packageAsset = makeAsset(
+            packageName,
+            url: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/\(packageName)",
+            size: Int64(payload.count)
+        )
+        let checksumAsset = makeAsset(
+            "\(packageName).sha256",
+            url: "https://github.com/rockmadehome/Apfelbindung/releases/download/v4.1.0/\(packageName).sha256",
+            size: 80,
+            contentType: "text/plain"
+        )
+        func info(_ package: GitHubReleaseAsset?, _ checksum: GitHubReleaseAsset?) -> UpdateInfo {
+            UpdateInfo(
+                version: SemanticVersion.parse("4.1.0")!,
+                tagName: "v4.1.0",
+                htmlURL: URL(string: "https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.1.0")!,
+                body: "",
+                publishedAt: nil,
+                packageAsset: package,
+                checksumAsset: checksum
+            )
+        }
+
+        let missingChecksumTransport = WritingUpdateTransport(
+            sendResponse: .success(UpdateHTTPResponse(data: Data(), statusCode: 200)),
+            downloadPayload: payload
+        )
+        let missingChecksumCore = UpdateCheckerCore(
+            transport: missingChecksumTransport,
+            currentVersion: SemanticVersion.parse("4.0.0"),
+            downloadDirectory: directory,
+            log: { _, _ in }
+        )
+        let missingState = await missingChecksumCore.download(info: info(packageAsset, nil))
+        XCTAssertEqual(missingState, .failed(message: UpdateMessages.checksumRequired))
+        XCTAssertEqual(missingChecksumTransport.downloadCount, 0)
+        XCTAssertEqual(missingChecksumTransport.sendCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent(packageName).path))
+
+        let verifiedTransport = WritingUpdateTransport(
+            sendResponse: .success(UpdateHTTPResponse(
+                data: Data("\(expectedHash)  \(packageName)\n".utf8),
+                statusCode: 200
+            )),
+            downloadPayload: payload
+        )
+        let verifiedCore = UpdateCheckerCore(
+            transport: verifiedTransport,
+            currentVersion: SemanticVersion.parse("4.0.0"),
+            downloadDirectory: directory,
+            log: { _, _ in }
+        )
+        let verifiedState = await verifiedCore.download(info: info(packageAsset, checksumAsset))
+        guard case .downloaded(let result) = verifiedState else {
+            XCTFail("Verified download should succeed, got \(verifiedState)")
+            return
+        }
+        XCTAssertTrue(result.verified)
+        XCTAssertEqual(result.sha256, expectedHash)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: result.fileURL.path))
+
+        let oversizedDirectory = try makeTestTempDirectory("update-oversized-tests")
+        defer { try? FileManager.default.removeItem(at: oversizedDirectory) }
+        let oversizedTransport = WritingUpdateTransport(
+            sendResponse: .success(UpdateHTTPResponse(data: Data("\(expectedHash)  \(packageName)\n".utf8), statusCode: 200)),
+            downloadPayload: payload
+        )
+        let oversizedCore = UpdateCheckerCore(
+            transport: oversizedTransport,
+            currentVersion: SemanticVersion.parse("4.0.0"),
+            downloadDirectory: oversizedDirectory,
+            maxPackageBytes: Int64(payload.count - 1),
+            log: { _, _ in }
+        )
+        let oversizedState = await oversizedCore.download(info: info(packageAsset, checksumAsset))
+        XCTAssertEqual(oversizedState, .failed(message: UpdateMessages.packageTooLarge))
+        XCTAssertEqual(oversizedTransport.sendCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oversizedDirectory.appendingPathComponent(packageName).path))
+
+        let mismatchTransport = WritingUpdateTransport(
+            sendResponse: .success(UpdateHTTPResponse(
+                data: Data("\(String(repeating: "b", count: 64))  \(packageName)\n".utf8),
+                statusCode: 200
+            )),
+            downloadPayload: payload
+        )
+        let mismatchDirectory = try makeTestTempDirectory("update-mismatch-tests")
+        defer { try? FileManager.default.removeItem(at: mismatchDirectory) }
+        let mismatchCore = UpdateCheckerCore(
+            transport: mismatchTransport,
+            currentVersion: SemanticVersion.parse("4.0.0"),
+            downloadDirectory: mismatchDirectory,
+            log: { _, _ in }
+        )
+        let mismatchState = await mismatchCore.download(info: info(packageAsset, checksumAsset))
+        XCTAssertEqual(mismatchState, .failed(message: UpdateMessages.checksumMismatch))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mismatchDirectory.appendingPathComponent(packageName).path))
+    }
+}
+
+private final class WritingUpdateTransport: UpdateTransport, @unchecked Sendable {
+    let sendResponse: Result<UpdateHTTPResponse, Error>
+    let downloadPayload: Data
+    private let lock = NSLock()
+    private(set) var sendCount = 0
+    private(set) var downloadCount = 0
+
+    init(sendResponse: Result<UpdateHTTPResponse, Error>, downloadPayload: Data) {
+        self.sendResponse = sendResponse
+        self.downloadPayload = downloadPayload
+    }
+
+    func send(_ request: URLRequest) async throws -> UpdateHTTPResponse {
+        lock.lock()
+        sendCount += 1
+        lock.unlock()
+        return try sendResponse.get()
+    }
+
+    func download(
+        _ request: URLRequest,
+        to destination: URL,
+        onProgress: @escaping @Sendable (Int64, Int64) -> Void
+    ) async throws -> UpdateHTTPResponse {
+        lock.lock()
+        downloadCount += 1
+        lock.unlock()
+        try FileManager.default.createDirectory(
+            at: destination.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try downloadPayload.write(to: destination, options: .atomic)
+        onProgress(Int64(downloadPayload.count), Int64(downloadPayload.count))
+        return UpdateHTTPResponse(statusCode: 200, headers: [:], expectedContentLength: Int64(downloadPayload.count))
     }
 }

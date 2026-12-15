@@ -153,4 +153,40 @@ final class LogRedactorTests: XCTestCase {
         XCTAssertFalse(multiline.contains("\n"))
         XCTAssertTrue(multiline.contains("\\n"))
     }
+
+    func testSensitiveCallSitesDoNotLogRawValuesAndLogPermissionsAreRestrictive() throws {
+        let root = testRepoRoot(filePath: #filePath)
+        let verKey = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Network/VerificationKeyHelper.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(verKey.contains("[VerKey] Computed:"), "Verification key value must not be logged")
+        XCTAssertFalse(verKey.contains("v8 key with timestamp \\("), "Pairing timestamp must not be logged")
+        XCTAssertTrue(verKey.contains("Verification key computed"))
+
+        let share = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Plugins/SharePlugin.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(share.contains("Received URL: \\("), "Raw shared URL must not be logged")
+        XCTAssertFalse(share.contains("Rejected non-HTTP URL scheme: \\("), "Rejected URL value must not be logged")
+        XCTAssertTrue(share.contains("scheme=\\(scheme), host="))
+
+        let connection = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Network/KDEConnection.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(connection.contains("let preview ="), "Invalid packets must not log a raw preview")
+        XCTAssertFalse(connection.contains("bytes): \\(preview)"))
+        XCTAssertTrue(connection.contains("Skipped invalid packet (\\(line.count) bytes)"))
+
+        XCTAssertEqual(KLog.directoryPermissions, 0o700)
+        XCTAssertEqual(KLog.filePermissions, 0o600)
+        let logger = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/Core/Logger.swift"),
+            encoding: .utf8
+        )
+        XCTAssertTrue(logger.contains("directoryPermissions"))
+        XCTAssertTrue(logger.contains("filePermissions"))
+    }
 }

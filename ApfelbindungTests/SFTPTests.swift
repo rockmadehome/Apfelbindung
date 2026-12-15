@@ -129,7 +129,11 @@ final class SFTPTests: XCTestCase {
         XCTAssertEqual(SFTPPolicy.incomingDecision(for: .session(info), isPaired: false, isPluginEnabled: true), .ignoreUnpaired)
         XCTAssertEqual(SFTPPolicy.incomingDecision(for: .session(info), isPaired: true, isPluginEnabled: false), .ignoreDisabled)
         XCTAssertEqual(SFTPPolicy.incomingDecision(for: .startBrowsingRequest, isPaired: true, isPluginEnabled: true), .unsupportedServerRequest)
-        XCTAssertEqual(SFTPPolicy.incomingDecision(for: .session(info), isPaired: true, isPluginEnabled: true), .acceptSession)
+        XCTAssertEqual(
+            SFTPPolicy.incomingDecision(for: .session(info), isPaired: true, isPluginEnabled: true),
+            .storeSession,
+            "Incoming sessions are stored as pending and never auto-mounted"
+        )
         XCTAssertEqual(
             SFTPPolicy.incomingDecision(for: .malformed(.invalidHost), isPaired: true, isPluginEnabled: true),
             .rejectMalformed(.invalidHost)
@@ -202,6 +206,12 @@ final class SFTPTests: XCTestCase {
         XCTAssertEqual(command?.mountPoint, mountPoint.path)
         XCTAssertEqual(command?.usesPasswordStdin, true)
         XCTAssertEqual(command?.arguments.first, "alice@example.com:/home/alice")
+        let args = command?.arguments ?? []
+        if let portIndex = args.firstIndex(of: "-p") {
+            XCTAssertEqual(args[portIndex + 1], "2222", "Session port must be passed to sshfs")
+        } else {
+            XCTFail("sshfs arguments must include -p <port>")
+        }
         XCTAssertTrue(command?.arguments.contains("StrictHostKeyChecking=accept-new") ?? false)
         XCTAssertTrue(command?.arguments.contains("password_stdin") ?? false)
         XCTAssertFalse(command?.arguments.contains("secret") ?? true, "Password never appears in arguments")
