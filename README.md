@@ -294,7 +294,7 @@ The current logic test suite is run with:
 ```
 
 It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local run
-(2026-12-15, E2E Block 1 fix pass) is **2418/2418 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
+(2026-12-15, permission-sync fix pass) is **2430/2430 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
 target (`ApfelbindungTests`, shared scheme test action) is run with:
 
 ```bash
@@ -305,7 +305,7 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-The latest local run is **114 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
+The latest local run is **115 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
 workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) runs the logic tests,
 the XCTest suite, a Debug build, and a Release build with `CODE_SIGNING_ALLOWED=NO`. The
 remote GitHub Actions workflow has not been run on GitHub in this working branch (no push).
@@ -329,8 +329,8 @@ and generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in th
 root. The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package
 name, package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
 
-The current local arm64 build (post-E2E Block 1 fixes, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,355,002 bytes**, 3.2 MB) with
-SHA-256 `c592f0c04c0ec65ad92002f96075d22f4920da7d7adc469b2a6aec04ad1431b0`. Its binary reports
+The current local arm64 build (permission-sync fix pass, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,360,118 bytes**, 3.2 MB) with
+SHA-256 `eb63143a93efb1966e89921d410467464940960cdc9906a21975f1b4d6a0e87d`. Its binary reports
 `lipo -archs` = `arm64`, metadata version `4.0.0`, `hostArchitectures="arm64"`, all 8
 `CFBundleLocalizations`, and 8 `.lproj` folders each with 828 `Localizable.strings` keys and
 `InfoPlist.strings`; the extracted app passed an isolated arm64 launch smoke test.
@@ -390,7 +390,7 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   applies only to the superseded universal-default artifact, not to this optional artifact.
 - **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
   with the current default arm64 package SHA-256
-  (`c592f0c04c0ec65ad92002f96075d22f4920da7d7adc469b2a6aec04ad1431b0`, matching
+  (`eb63143a93efb1966e89921d410467464940960cdc9906a21975f1b4d6a0e87d`, matching
   `Apfelbindung-4.0.0.pkg.sha256`) and locally validated with `ruby -c`, `brew style`, and the
   offline Homebrew auditor (`AUDIT OK`). No tap or Homebrew Cask submission exists, and
   official submission is blocked until a signed and notarized build exists (plus separate
@@ -402,10 +402,10 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   recommends not closing until the real-device E2E matrix runs. Documented security residuals
   R-01 (saved local paths in logs), R-02 (unbounded discovery-driven outbound attempts) and R-03
   (SFTP first-mount TOFU) remain open/low in `.companion/local/reports/security-4.0.md`.
-- **Tests/CI:** 2418/2418 logic checks and 114 XCTest tests pass locally; `build.yml` runs
+- **Tests/CI:** 2430/2430 logic checks and 115 XCTest tests pass locally; `build.yml` runs
   logic tests + XCTest + Debug/Release builds with signing disabled. Remote CI has not run
   because nothing was pushed. Local packaging validation:
-  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,355,002 bytes**, 3.2 MB) with
+  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,360,118 bytes**, 3.2 MB) with
   `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`;
   `lipo -archs` reports `arm64`; package `Distribution` reports version `4.0.0` and
   `hostArchitectures="arm64"`; the packaged app contains all 8 locales and passed an isolated

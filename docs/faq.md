@@ -100,6 +100,35 @@ pair fresh. See [Migrating from KonnectMac](migration-from-konnectmac.md).
 
 ## Permissions and platform limits
 
+### System Settings shows Accessibility or Input Monitoring ON after replacing an unsigned/ad-hoc build, but the feature is denied
+
+Apfelbindung 4.0.0 is distributed as an **ad-hoc signed** build. Every rebuild or replaced copy
+of `/Applications/Apfelbindung.app` has a different code directory hash (CDHash), so macOS TCC
+can keep the Accessibility or Input Monitoring switch visibly **ON** for the previous identity
+while denying the new binary. This is expected on each development rebuild. Fix it by opening
+**System Settings → Privacy & Security → Accessibility** and **Input Monitoring**, switching
+Apfelbindung **off and back on**, or removing it with **−** and re-adding
+`/Applications/Apfelbindung.app`, then pressing **Re-check** in Apfelbindung. A clean final
+install grants once and keeps working until the app is replaced; a Developer ID-signed and
+notarized build would preserve the permission identity across upgrades, but signing is out of
+scope for 4.0.0. See [Installing an unsigned build](unsigned-install.md#permissions-show-on-but-the-app-still-cannot-use-accessibility-or-input-monitoring).
+
+### Notifications are enabled in System Settings but the app or Settings list looks stale
+
+Apfelbindung refreshes the notification authorization state automatically on launch, when the
+app becomes active, and when you open **Settings → Permissions** or the menu bar popover;
+**Re-check** forces another read without prompting. macOS can still keep a stale Notifications
+icon, settings entry, or cached permission display from a previous install. Refresh it by
+re-registering the app with LaunchServices and/or logging out and back in:
+
+```bash
+/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Apfelbindung.app
+```
+
+Then quit and reopen Apfelbindung, or log out and back in if System Settings still shows the old
+entry. Also confirm the app is the current `/Applications/Apfelbindung.app` (not a copy in
+Downloads or a build folder) and check the `[App] Notifications: status=…` line in the log.
+
 ### Notifications do not appear or OTP/SMS codes are missing on Android 15+
 
 - Allow Notifications for Apfelbindung in macOS System Settings.

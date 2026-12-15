@@ -59,6 +59,32 @@ enum PermissionRequestPolicy {
     }
 }
 
+/// Classification of macOS notification authorization without importing
+/// UserNotifications in the pure-testable layer. `UNAuthorizationStatus` raw
+/// values are stable: 0 notDetermined, 1 denied, 2 authorized, 3 provisional,
+/// 4 ephemeral. Authorized, provisional and ephemeral all count as granted.
+enum NotificationPermissionState: String, Equatable {
+    case notDetermined
+    case denied
+    case granted
+    case unknown
+
+    init(rawValue: Int) {
+        switch rawValue {
+        case 0: self = .notDetermined
+        case 1: self = .denied
+        case 2, 3, 4: self = .granted
+        default: self = .unknown
+        }
+    }
+
+    var isGranted: Bool { self == .granted }
+
+    static func isGranted(rawValue: Int) -> Bool {
+        NotificationPermissionState(rawValue: rawValue).isGranted
+    }
+}
+
 enum InputDispatchDecision: Equatable {
     case ignoreUnpaired
     case ignoreDisabled

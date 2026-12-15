@@ -131,12 +131,19 @@ struct MenuBarView: View {
         .frame(width: 300)
         .tint(AppTheme.green)
         .environment(\.locale, localization.locale)
-        .onAppear { checkNotifications() }
+        .onAppear {
+            checkNotifications()
+            PermissionCenter.shared.refreshNotifications()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            checkNotifications()
+        }
     }
 
     private func checkNotifications() {
         UNUserNotificationCenter.current().getNotificationSettings { s in
-            DispatchQueue.main.async { notificationsEnabled = s.authorizationStatus == .authorized }
+            let enabled = notificationAuthorizationGranted(s.authorizationStatus)
+            DispatchQueue.main.async { notificationsEnabled = enabled }
         }
     }
 }

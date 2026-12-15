@@ -411,7 +411,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
         DeviceManager.shared.start()
 
         UNUserNotificationCenter.current().getNotificationSettings { settings in
-            let granted = settings.authorizationStatus == .authorized
+            let granted = NotificationPermissionState(rawValue: settings.authorizationStatus.rawValue).isGranted
             KLog.log("[App] Notifications: status=\(settings.authorizationStatus.rawValue) alert=\(settings.alertSetting.rawValue) sound=\(settings.soundSetting.rawValue) banner=\(settings.alertStyle.rawValue)")
             // Never prompt automatically at launch. Onboarding and Preferences
             // request authorization only from an explicit user action.
@@ -419,6 +419,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
                 KLog.log("[App] Notifications not requested yet; user can allow it from onboarding or Settings")
             } else if !granted {
                 KLog.log("[App] WARNING: Notifications not authorized. Users should enable in System Settings > Notifications > Apfelbindung")
+            }
+            // Keep the shared UI permission state in sync with the launch
+            // preflight. refreshNotifications only reads settings; no prompt.
+            Task { @MainActor in
+                PermissionCenter.shared.refreshNotifications()
             }
         }
     }

@@ -4434,6 +4434,19 @@ private func testAccessibilityPermissionPolicy() {
         AccessibilityPermissionStatus.notDetermined.actionMessage.contains("System Settings")
     )
 
+    checkEqual("T31 notifications notDetermined maps to notDetermined", NotificationPermissionState(rawValue: 0), .notDetermined)
+    checkEqual("T31 notifications denied maps to denied", NotificationPermissionState(rawValue: 1), .denied)
+    checkEqual("T31 notifications authorized maps to granted", NotificationPermissionState(rawValue: 2), .granted)
+    checkEqual("T31 notifications provisional maps to granted", NotificationPermissionState(rawValue: 3), .granted)
+    checkEqual("T31 notifications ephemeral maps to granted", NotificationPermissionState(rawValue: 4), .granted)
+    checkEqual("T31 notifications unknown raw value maps to unknown", NotificationPermissionState(rawValue: 99), .unknown)
+    check("T31 notifications authorized is granted", NotificationPermissionState.isGranted(rawValue: 2))
+    check("T31 notifications provisional is granted", NotificationPermissionState.isGranted(rawValue: 3))
+    check("T31 notifications ephemeral is granted", NotificationPermissionState.isGranted(rawValue: 4))
+    check("T31 notifications denied is not granted", !NotificationPermissionState.isGranted(rawValue: 1))
+    check("T31 notifications notDetermined is not granted", !NotificationPermissionState.isGranted(rawValue: 0))
+    check("T31 notifications unknown is not granted", !NotificationPermissionState.isGranted(rawValue: 99))
+
     checkEqual(
         "T31 gate rejects unpaired device even with permission",
         RemoteInputPolicy.decision(isPaired: false, isEnabled: true, status: .granted),

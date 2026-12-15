@@ -45,6 +45,11 @@ final class PermissionCenter: ObservableObject {
                 self?.refreshAll()
             }
         }
+
+        // Preflight as soon as the center exists so UI opened while the app is
+        // already active never shows a stale "Not requested" state. This only
+        // reads settings and never triggers a prompt.
+        refreshNotifications()
     }
 
     /// Refreshes every permission state without prompting.
@@ -172,18 +177,22 @@ func contactsDisplayColor(_ state: ContactsAuthorizationState) -> Color {
     state == .authorized ? .green : AppTheme.amber
 }
 
+func notificationAuthorizationGranted(_ status: UNAuthorizationStatus) -> Bool {
+    NotificationPermissionState(rawValue: status.rawValue).isGranted
+}
+
 func notificationDisplayText(_ status: UNAuthorizationStatus) -> String {
-    switch status {
-    case .authorized, .provisional, .ephemeral: return String(localized: "Granted")
+    switch NotificationPermissionState(rawValue: status.rawValue) {
+    case .granted: return String(localized: "Granted")
     case .denied: return String(localized: "Denied")
     case .notDetermined: return String(localized: "Not requested")
-    @unknown default: return String(localized: "Unknown")
+    case .unknown: return String(localized: "Unknown")
     }
 }
 
 func notificationDisplayColor(_ status: UNAuthorizationStatus) -> Color {
-    switch status {
-    case .authorized, .provisional, .ephemeral: return .green
+    switch NotificationPermissionState(rawValue: status.rawValue) {
+    case .granted: return .green
     case .denied: return AppTheme.danger
     default: return AppTheme.amber
     }
@@ -299,6 +308,7 @@ struct PermissionsPanelView: View {
             }
             .padding(16)
         }
+        .onAppear { permissions.refreshAll() }
     }
 }
 

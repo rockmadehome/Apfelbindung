@@ -13,7 +13,7 @@ Linux desktop peer or optional `sshfs`/macFUSE installation).
   component triggers a deprecation warning and real Intel hardware verification is not
   available; use Apple Silicon for this E2E session.
 - **Local automated baseline (not a substitute for this guide):** logic tests
-  `2418/2418 checks passed`; XCTest `114 tests, 0 failures`; Debug/Release `arm64` builds;
+  `2430/2430 checks passed`; XCTest `115 tests, 0 failures`; Debug/Release `arm64` builds;
   packaged app contains 8 `.lproj` folders with 828 `Localizable.strings` keys each and
   `InfoPlist.strings`; isolated arm64 launch smoke passed. These prove contracts and packaging,
   **not** live phone behavior.
@@ -39,6 +39,23 @@ Linux desktop peer or optional `sshfs`/macFUSE installation).
 5. **Evidence return:** completed tables (or IDs with results), redacted screenshots/video, the
    `pmset -g assertions` capture for PL-24, `which sshfs`/macFUSE status for PL-21, and a redacted
    log excerpt for the privacy checks.
+
+### Unsigned/ad-hoc build permission caveat
+
+Apfelbindung 4.0.0 is ad-hoc signed, so replacing `/Applications/Apfelbindung.app` with a new
+build changes its CDHash. macOS may leave the **Accessibility** or **Input Monitoring** toggle
+visibly ON in System Settings while denying the new binary. If remote input, presenter keys,
+digitizer, or input sharing fails despite an ON toggle, open **System Settings → Privacy &
+Security → Accessibility** and **Input Monitoring**, toggle Apfelbindung off/on (or remove with
+**−** and re-add `/Applications/Apfelbindung.app`), then press **Re-check** in Apfelbindung.
+Repeat this after each development rebuild; a clean final install grants once, and a Developer
+ID-signed build would preserve the permission identity across updates (signing is out of scope
+for 4.0.0). A stale macOS **Notifications** settings icon/entry can also persist from an earlier
+install; it refreshes after LaunchServices re-registration
+(`.../LaunchServices.framework/Support/lsregister -f /Applications/Apfelbindung.app`) and/or
+logging out and back in. Apfelbindung itself refreshes notification status on launch, on
+activation, and on opening **Settings → Permissions** or the menu bar popover; **Re-check**
+forces another non-prompting preflight.
 
 ## A. Plugin matrix (PL-01 … PL-25)
 
@@ -430,7 +447,7 @@ windows (main, settings, onboarding, notification views, presenter), menu bar/me
 and dynamic plugin names/descriptions/errors. Local automated coverage: `LocalizationTests`
 (16 tests, 828 keys × 8 languages, placeholders/format specifiers, fallback, picker labels,
 preferences category labels/custom bar, persistence, runtime swizzle) and logic checks T47/T49
-(`2418` total). Real UI/screenshot checks are
+(`2430` total). Real UI/screenshot checks are
 pending user.
 
 | ID | Language / behavior check | Expected observable result | Required setup | Local automated coverage (note only) | Status |

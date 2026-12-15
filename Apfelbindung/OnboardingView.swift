@@ -483,8 +483,9 @@ struct OnboardingView: View {
 
     private func checkNotifications() {
         UNUserNotificationCenter.current().getNotificationSettings { settings in
+            let granted = notificationAuthorizationGranted(settings.authorizationStatus)
             DispatchQueue.main.async {
-                notificationGranted = settings.authorizationStatus == .authorized
+                notificationGranted = granted
             }
         }
     }
@@ -493,6 +494,7 @@ struct OnboardingView: View {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             DispatchQueue.main.async {
                 notificationGranted = granted
+                PermissionCenter.shared.refreshNotifications()
                 if !granted {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings")!)
                 }

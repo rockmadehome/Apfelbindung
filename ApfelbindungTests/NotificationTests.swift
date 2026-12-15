@@ -1,4 +1,5 @@
 import XCTest
+import UserNotifications
 
 @MainActor
 final class NotificationTests: XCTestCase {
@@ -19,6 +20,24 @@ final class NotificationTests: XCTestCase {
             isClearable: false,
             imageKey: nil
         )
+    }
+
+    func testNotificationPermissionClassification() {
+        XCTAssertEqual(NotificationPermissionState(rawValue: UNAuthorizationStatus.notDetermined.rawValue), .notDetermined)
+        XCTAssertEqual(NotificationPermissionState(rawValue: UNAuthorizationStatus.denied.rawValue), .denied)
+        XCTAssertEqual(NotificationPermissionState(rawValue: UNAuthorizationStatus.authorized.rawValue), .granted)
+        XCTAssertEqual(NotificationPermissionState(rawValue: UNAuthorizationStatus.provisional.rawValue), .granted)
+        // UNAuthorizationStatus.ephemeral is iOS-only (raw value 4); classification still
+        // treats that raw value as granted for cross-platform status values.
+        XCTAssertEqual(NotificationPermissionState(rawValue: 4), .granted)
+        XCTAssertEqual(NotificationPermissionState(rawValue: 99), .unknown)
+
+        XCTAssertTrue(NotificationPermissionState(rawValue: UNAuthorizationStatus.authorized.rawValue).isGranted)
+        XCTAssertTrue(NotificationPermissionState(rawValue: UNAuthorizationStatus.provisional.rawValue).isGranted)
+        XCTAssertTrue(NotificationPermissionState(rawValue: 4).isGranted)
+        XCTAssertFalse(NotificationPermissionState(rawValue: UNAuthorizationStatus.denied.rawValue).isGranted)
+        XCTAssertFalse(NotificationPermissionState(rawValue: UNAuthorizationStatus.notDetermined.rawValue).isGranted)
+        XCTAssertFalse(NotificationPermissionState(rawValue: 99).isGranted)
     }
 
     func testNotificationItemIDAndSystemIdentifier() {
