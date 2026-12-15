@@ -62,9 +62,9 @@ macOS 14 (Sonoma) or later.
 | **SMS & MMS** | Per-device conversations and threads, sending, delivery failure state with retry/discard, mark read, incoming MMS attachment download with progress/cancel/retry, open/save; outbound MMS attachments are out of scope |
 | **Clipboard** | Text plus file/image clipboard sync (`kdeconnect.clipboard.file`), separate per-device send/receive controls, size/error handling |
 | **File transfer** | Encrypted TLS payload transfer with progress, cancel, retry, cleanup, checksum verification; drag onto the menu bar icon, quick action, or Services |
-| **Remote input & presenter** | Mousepad, remote keyboard, presenter red-dot/laser pointer overlay and slide/fullscreen/escape/zoom keys, presenter window with local exit, digitizer (pen/tablet), Input Sharing with kill switch; Accessibility/Input Monitoring permission gating and screensaver inhibit |
+| **Remote input & presenter** | Mousepad, remote keyboard, presenter red-dot/laser pointer overlay and slide/fullscreen/escape/zoom keys, presenter window with local exit, digitizer (pen/tablet), Input Sharing with kill switch (requires a compatible desktop KDE Connect client; current Android clients lack `shareinputdevices` so the toggle is grayed out with the localized unsupported message); Accessibility/Input Monitoring permission gating and screensaver inhibit |
 | **Media & volume** | Control the Mac's media player from the phone and show now-playing (Android-compatible `playerList`/`pos`/action flow); remote phone player discovery, selection and controls; Mac system volume/mute via CoreAudio (`sinkList`) and remote phone volume streams |
-| **Remote commands** | User-managed command list run directly with `Process` (no shell interpolation), confirmation dialog for sensitive commands, stdout/stderr/exit code output, unknown-command rejection |
+| **Remote commands** | Android-compatible Run Commands protocol (`kdeconnect.runcommand` JSON-string `commandList` + `canAddCommand`, `request` `requestCommandList`/`stop`/`setup`/`key`, `output` `commandStarted`/chunked 5-line `commandOutput`/`commandFinished` with integer id and exit code); user-managed command list run directly with `Process` (no shell interpolation), confirmation dialog for sensitive commands, stdout/stderr/exit code output, unknown-command rejection; in-app **Mock phone request** card with safe/confirmation samples and one-click simulation through the same handler path as Android |
 | **Find, lock, connectivity, contacts** | Find phone; find this Mac (loud sound + visual alert + temporary volume raise/restore); lock Mac/phone; connectivity report (network type/signal); contacts sharing and contact-name enrichment in SMS/notifications |
 | **SFTP (optional)** | Optional `sshfs`/macFUSE integration for SFTP sessions requested from a paired device; incoming session details are stored as pending and mounted only after an explicit local **Mount** action, using the validated session port; confined mount directory, memory-only credentials, clear missing-`sshfs` state, no in-app SFTP server |
 | **Battery, ping, direct connect** | Battery level and low-battery alerts, bidirectional ping, connect-by-IP for Tailscale/VLANs, reconnect/backoff and sleep/wake recovery |
@@ -93,6 +93,16 @@ release items remain pending/blocked as listed in [ROADMAP.md](ROADMAP.md):
   certificate pinning enforced at the TLS connection boundary before identity/packet dispatch,
   pairing confirmations bound to the confirmed certificate, and pairing timestamp/replay
   protections.
+- ✅ Remote capability negotiation: `incomingCapabilities`/`outgoingCapabilities` from identity
+  are stored on the device (last known set persisted per paired device); unsupported plugin
+  rows/toggles, overview cards/quick actions, Messages, Commands, Remote Input, Presenter
+  window and menu-bar/sidebar actions are grayed out/disabled with **Not supported** and the
+  localized message “This feature is not supported by the KDE Connect client on the other
+  machine.” (Spanish: “Esta función no es compatible con el cliente de KDE Connect de la otra
+  máquina.”) in all 8 languages. Input Sharing is explicitly gated on remote
+  `kdeconnect.shareinputdevices`/`.request` support so it is grayed out on current Android
+  clients; `sendnotifications` requires remote incoming `kdeconnect.notification`;
+  `remotesystemvolume` delegates to `systemvolume`; unknown capabilities are never grayed out.
 - ❌ Not applicable on macOS: virtual monitor.
 
 See **[ROADMAP.md](ROADMAP.md)** for the full area-by-area status, evidence status, and the
@@ -294,7 +304,7 @@ The current logic test suite is run with:
 ```
 
 It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local run
-(2026-12-15, permission-sync fix pass) is **2430/2430 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
+(2026-12-15, S18 review-fix pass) is **2505/2505 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
 target (`ApfelbindungTests`, shared scheme test action) is run with:
 
 ```bash
@@ -305,7 +315,7 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-The latest local run is **115 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
+The latest local run is **120 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
 workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) runs the logic tests,
 the XCTest suite, a Debug build, and a Release build with `CODE_SIGNING_ALLOWED=NO`. The
 remote GitHub Actions workflow has not been run on GitHub in this working branch (no push).
@@ -329,10 +339,10 @@ and generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in th
 root. The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package
 name, package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
 
-The current local arm64 build (permission-sync fix pass, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,360,118 bytes**, 3.2 MB) with
-SHA-256 `eb63143a93efb1966e89921d410467464940960cdc9906a21975f1b4d6a0e87d`. Its binary reports
+The current local arm64 build (S18 review-fix pass, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,470,908 bytes**, 3.3 MB) with
+SHA-256 `cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1`. Its binary reports
 `lipo -archs` = `arm64`, metadata version `4.0.0`, `hostArchitectures="arm64"`, all 8
-`CFBundleLocalizations`, and 8 `.lproj` folders each with 828 `Localizable.strings` keys and
+`CFBundleLocalizations`, and 8 `.lproj` folders each with 842 `Localizable.strings` keys and
 `InfoPlist.strings`; the extracted app passed an isolated arm64 launch smoke test.
 
 Verify the default artifact and install:
@@ -390,7 +400,7 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   applies only to the superseded universal-default artifact, not to this optional artifact.
 - **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
   with the current default arm64 package SHA-256
-  (`eb63143a93efb1966e89921d410467464940960cdc9906a21975f1b4d6a0e87d`, matching
+  (`cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1`, matching
   `Apfelbindung-4.0.0.pkg.sha256`) and locally validated with `ruby -c`, `brew style`, and the
   offline Homebrew auditor (`AUDIT OK`). No tap or Homebrew Cask submission exists, and
   official submission is blocked until a signed and notarized build exists (plus separate
@@ -402,10 +412,10 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   recommends not closing until the real-device E2E matrix runs. Documented security residuals
   R-01 (saved local paths in logs), R-02 (unbounded discovery-driven outbound attempts) and R-03
   (SFTP first-mount TOFU) remain open/low in `.companion/local/reports/security-4.0.md`.
-- **Tests/CI:** 2430/2430 logic checks and 115 XCTest tests pass locally; `build.yml` runs
+- **Tests/CI:** 2505/2505 logic checks and 120 XCTest tests pass locally; `build.yml` runs
   logic tests + XCTest + Debug/Release builds with signing disabled. Remote CI has not run
   because nothing was pushed. Local packaging validation:
-  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,360,118 bytes**, 3.2 MB) with
+  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,470,908 bytes**, 3.3 MB) with
   `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`;
   `lipo -archs` reports `arm64`; package `Distribution` reports version `4.0.0` and
   `hostArchitectures="arm64"`; the packaged app contains all 8 locales and passed an isolated

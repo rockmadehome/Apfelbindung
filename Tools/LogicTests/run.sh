@@ -10,6 +10,7 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Core/KeepAliveProfile.swift" \
   "$ROOT/Apfelbindung/Core/ConnectionPacket.swift" \
   "$ROOT/Apfelbindung/Core/PluginManifest.swift" \
+  "$ROOT/Apfelbindung/Core/PluginCompatibility.swift" \
   "$ROOT/Apfelbindung/Core/PairingPolicy.swift" \
   "$ROOT/Apfelbindung/Core/PayloadTransfer.swift" \
   "$ROOT/Apfelbindung/Core/ContactsService.swift" \

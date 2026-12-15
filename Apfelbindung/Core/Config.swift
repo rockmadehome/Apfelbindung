@@ -132,6 +132,7 @@ class Config: ObservableObject {
         UserDefaults.standard.removeObject(forKey: "notificationApps_\(id)")
         UserDefaults.standard.removeObject(forKey: "notificationAppRules_\(id)")
         UserDefaults.standard.removeObject(forKey: "sendNotificationsEnabled_\(id)")
+        UserDefaults.standard.removeObject(forKey: "remoteCapabilities_\(id)")
     }
 
     func savedDeviceName(for id: String) -> String? {
@@ -169,6 +170,26 @@ class Config: ObservableObject {
 
     func allSavedDeviceIPs() -> [String: String] {
         return UserDefaults.standard.dictionary(forKey: "pairedDeviceIPs") as? [String: String] ?? [:]
+    }
+
+    /// Last-known remote capabilities for a paired device, retained across
+    /// relaunch so capability-based UI gating does not flash supported/unsupported.
+    func saveRemoteCapabilities(_ capabilities: RemoteCapabilities, for id: String) {
+        guard capabilities.known else { return }
+        let payload: [String: [String]] = [
+            "incoming": Array(capabilities.incoming).sorted(),
+            "outgoing": Array(capabilities.outgoing).sorted()
+        ]
+        UserDefaults.standard.set(payload, forKey: "remoteCapabilities_\(id)")
+    }
+
+    func remoteCapabilities(for id: String) -> RemoteCapabilities? {
+        guard let payload = UserDefaults.standard.dictionary(forKey: "remoteCapabilities_\(id)"),
+              let incoming = payload["incoming"] as? [String],
+              let outgoing = payload["outgoing"] as? [String] else {
+            return nil
+        }
+        return RemoteCapabilities(incoming: Set(incoming), outgoing: Set(outgoing), known: true)
     }
 
     /// Pair timestamps that completed a pairing for this device. Kept across

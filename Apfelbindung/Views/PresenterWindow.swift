@@ -146,7 +146,13 @@ struct PresenterView: View {
     @ViewBuilder
     private var content: some View {
         if let device = manager.devices[deviceId] {
-            if let plugin = device.plugins["presenter"] as? PresenterPlugin {
+            if !device.isPluginSupported("presenter") {
+                PresenterUnavailableView(
+                    device: device,
+                    message: device.unsupportedFeatureMessage,
+                    badgeText: String(localized: "Not supported")
+                )
+            } else if let plugin = device.plugins["presenter"] as? PresenterPlugin {
                 PresenterActiveView(device: device, plugin: plugin)
             } else {
                 PresenterUnavailableView(
@@ -355,6 +361,7 @@ private struct PresenterActiveView: View {
 private struct PresenterUnavailableView: View {
     @ObservedObject var device: Device
     let message: String
+    var badgeText: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -362,7 +369,7 @@ private struct PresenterUnavailableView: View {
                 Text("Presenter")
                     .font(.system(size: 18, weight: .bold))
                 Spacer()
-                StatusBadge(text: String(localized: "Unavailable"), color: .secondary)
+                StatusBadge(text: badgeText ?? String(localized: "Unavailable"), color: .secondary)
             }
             Text(String(format: String(localized: "%@ · %@"), device.name, connectionStateLabel(for: device)))
                 .font(.system(size: 11))

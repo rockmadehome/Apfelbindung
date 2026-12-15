@@ -422,6 +422,11 @@ class DeviceManager: ObservableObject {
         // Device name/type are persisted only after TLS pin authentication or pairing.
         let device = getOrCreateDevice(id: deviceId, name: deviceName, type: deviceType)
         device.tcpPort = safePort
+        if !Config.shared.isPaired(deviceId: deviceId) {
+            // Discovery identity is unauthenticated: update in-memory gating only,
+            // never persist capabilities for paired behavior from UDP broadcasts.
+            device.applyRemoteCapabilities(RemoteCapabilities.parse(identityBody: packet.body.mapValues { $0.value }))
+        }
         if device.connectionState == .disconnected {
             self.updateDeviceState(device, to: .discovered)
         }
@@ -905,8 +910,37 @@ class DeviceManager: ObservableObject {
             }
         }
 
+        applyIdentityCapabilities(
+            packet: packet,
+            to: device,
+            isPaired: isPaired,
+            isPairedAuthorized: isPairedAuthorized
+        )
+
         guard conn.tlsEstablished else { return false }
         return finalizeConnection(deviceId: deviceId, conn: conn)
+    }
+
+    /// Refreshes remote capabilities from a validated identity. Paired,
+    /// certificate-authorized identities are persisted and trigger a plugin
+    /// reload when a live session changes capabilities; unpaired candidates
+    /// are updated in memory only (never trusted for persisted paired behavior).
+    private func applyIdentityCapabilities(
+        packet: NetworkPacket,
+        to device: Device,
+        isPaired: Bool,
+        isPairedAuthorized: Bool
+    ) {
+        let capabilities = RemoteCapabilities.parse(identityBody: packet.body.mapValues { $0.value })
+        guard capabilities.known else { return }
+        if isPaired && isPairedAuthorized {
+            let changed = device.applyRemoteCapabilities(capabilities, persist: true)
+            if changed, device.connectionState == .paired, device.kdeConn?.running == true {
+                reloadPlugins(for: device.id)
+            }
+        } else if !isPaired {
+            device.applyRemoteCapabilities(capabilities)
+        }
     }
 
     /// Validates TLS + peer certificate authorization BEFORE inserting any
@@ -1743,6 +1777,9 @@ class DeviceManager: ObservableObject {
         pairingState.markPaired(deviceId: device.id, timestamp: effectiveTimestamp, now: Date())
         syncPendingPairRequests()
         self.updateDeviceState(device, to: .paired)
+        if device.capabilitiesKnown {
+            Config.shared.saveRemoteCapabilities(device.remoteCapabilities, for: device.id)
+        }
 
         if let acceptanceTimestamp = sendAcceptanceTimestamp {
             conn.send(NetworkPacket.pairPacket(pair: true, timestamp: acceptanceTimestamp))

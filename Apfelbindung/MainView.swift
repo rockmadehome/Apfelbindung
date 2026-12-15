@@ -232,17 +232,23 @@ private struct SelectedDeviceQuickActions: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 QuickActionButton(icon: "bell", label: String(localized: "Ping")) {
+                    guard device.isPluginSupported("ping") else { return }
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
                 }
-                .disabled(!isOnline)
+                .disabled(!isOnline || !device.isPluginSupported("ping"))
+                .help(device.isPluginSupported("ping") ? String(localized: "Ping") : device.unsupportedFeatureMessage)
                 QuickActionButton(icon: "location.fill", label: String(localized: "Find")) {
+                    guard device.isPluginSupported("findmyphone") else { return }
                     (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
                 }
-                .disabled(!isOnline)
+                .disabled(!isOnline || !device.isPluginSupported("findmyphone"))
+                .help(device.isPluginSupported("findmyphone") ? String(localized: "Find") : device.unsupportedFeatureMessage)
                 QuickActionButton(icon: "paperplane.fill", label: String(localized: "Send")) {
+                    guard device.isPluginSupported("share") else { return }
                     AppDelegate.instance?.sendFileFor(device: device)
                 }
-                .disabled(!isOnline)
+                .disabled(!isOnline || !device.isPluginSupported("share"))
+                .help(device.isPluginSupported("share") ? String(localized: "Send") : device.unsupportedFeatureMessage)
             }
         }
     }

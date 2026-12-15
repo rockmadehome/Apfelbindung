@@ -9,23 +9,58 @@ enum RunCommandPacketCodec {
 
     static let maxIdentifierBytes = 256
     static let maxListNameBytes = 256
+    static let maxOutputLinesPerPacket = 5
 
     struct ListEntry: Equatable {
         let id: String
         let name: String
     }
 
-    /// Canonical KDE Connect command list body: command id -> display name.
-    static func encodeListBody(_ commands: [RunCommand]) -> [String: Any] {
-        var body: [String: Any] = [:]
-        for command in commands {
-            body[command.id] = command.name
-        }
-        return body
+    enum Request: Equatable {
+        case requestCommandList
+        case stop
+        case setup
+        case run(String)
+        case invalid
     }
 
-    /// Tolerantly decodes a command list from the canonical flat map or from
-    /// nested `commands` / `commandlist` maps and arrays. Invalid entries are
+    /// Display-only command string sent in the Android/desktop list packet and
+    /// `commandStarted` packet. Never executed through a shell: process launch
+    /// always uses `RunCommandProcessSpec` (`executableURL` + exact arguments).
+    static func displayCommandString(for command: RunCommand) -> String {
+        ([command.executable] + command.arguments).map(displayQuote).joined(separator: " ")
+    }
+
+    private static func displayQuote(_ value: String) -> String {
+        if value.isEmpty { return "''" }
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-")
+        if value.unicodeScalars.allSatisfy({ safe.contains($0) }) {
+            return value
+        }
+        return "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Android/desktop list packet body: `commandList` is a JSON string mapping
+    /// command key -> {"name": displayName, "command": displayCommand}.
+    /// `canAddCommand` stays false because remote setup/add is not implemented.
+    static func encodeListBody(_ commands: [RunCommand], canAddCommand: Bool = false) -> [String: Any] {
+        var commandMap: [String: [String: String]] = [:]
+        for command in commands {
+            commandMap[command.id] = [
+                "name": command.name,
+                "command": displayCommandString(for: command)
+            ]
+        }
+        let data = (try? JSONSerialization.data(withJSONObject: commandMap, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return [
+            "commandList": String(decoding: data, as: UTF8.self),
+            "canAddCommand": canAddCommand
+        ]
+    }
+
+    /// Tolerantly decodes a command list from the Android JSON string,
+    /// direct `commandList` containers, legacy nested `commands`/`commandlist`
+    /// maps/arrays or the legacy flat id -> name map. Invalid entries are
     /// ignored; duplicates keep the first occurrence.
     static func parseListBody(_ body: [String: Any]) -> [ListEntry] {
         var entries: [ListEntry] = []
@@ -41,21 +76,45 @@ enum RunCommandPacketCodec {
             entries.append(ListEntry(id: id, name: name))
         }
 
-        let nested = body["commands"] ?? body["commandlist"]
-        if let dict = nested as? [String: Any] {
-            for (key, value) in dict {
-                append(idCandidate: key, nameCandidate: value)
+        func parseMapOrArray(_ container: Any) {
+            if let dict = container as? [String: Any] {
+                for (key, value) in dict {
+                    if let object = value as? [String: Any] {
+                        append(
+                            idCandidate: key,
+                            nameCandidate: object["name"] ?? object["label"] ?? object["command"]
+                        )
+                    } else {
+                        append(idCandidate: key, nameCandidate: value)
+                    }
+                }
+            } else if let array = container as? [Any] {
+                for item in array {
+                    guard let object = item as? [String: Any] else { continue }
+                    append(
+                        idCandidate: object["id"] ?? object["key"],
+                        nameCandidate: object["name"] ?? object["label"]
+                    )
+                }
             }
-        } else if let array = nested as? [Any] {
-            for item in array {
-                guard let object = item as? [String: Any] else { continue }
-                append(
-                    idCandidate: object["id"] ?? object["key"],
-                    nameCandidate: object["name"] ?? object["label"]
-                )
+        }
+
+        func parseContainer(_ container: Any) {
+            if let string = container as? String {
+                guard let data = string.data(using: .utf8),
+                      let parsed = try? JSONSerialization.jsonObject(with: data, options: []) else { return }
+                parseMapOrArray(parsed)
+                return
             }
+            parseMapOrArray(container)
+        }
+
+        if let commandList = body["commandList"] {
+            parseContainer(commandList)
+        } else if let nested = body["commands"] ?? body["commandlist"] {
+            parseContainer(nested)
         } else {
-            for (key, value) in body {
+            for (key, value) in body where key != "canAddCommand" {
                 append(idCandidate: key, nameCandidate: value)
             }
         }
@@ -63,16 +122,74 @@ enum RunCommandPacketCodec {
         return entries.sorted { $0.id < $1.id }
     }
 
-    /// Parses the `command` field from `kdeconnect.runcommand.request`.
-    /// Returns nil for missing, non-string, empty, oversized or control-laden
-    /// identifiers so callers reject them before any lookup or execution.
-    static func parseRequestIdentifier(_ body: [String: Any]) -> String? {
-        guard let raw = body["command"] as? String else { return nil }
-        return sanitizeIdentifier(raw)
+    /// Parses `kdeconnect.runcommand.request` bodies from Android/desktop and
+    /// legacy peers: `requestCommandList`, `stop`, `setup`, or a command key
+    /// (`key`, with legacy `command` fallback).
+    static func parseRequest(_ body: [String: Any]) -> Request {
+        if isTruthy(body["requestCommandList"]) { return .requestCommandList }
+        if let rawKey = present(body, "key") {
+            guard let string = rawKey as? String, let id = sanitizeIdentifier(string) else { return .invalid }
+            return .run(id)
+        }
+        if let rawLegacy = present(body, "command") {
+            guard let string = rawLegacy as? String, let id = sanitizeIdentifier(string) else { return .invalid }
+            return .run(id)
+        }
+        if isTruthy(body["setup"]) { return .setup }
+        if isTruthy(body["stop"]) { return .stop }
+        return .invalid
     }
 
-    static func encodeOutputBody(_ outcome: RunCommandOutcome) -> [String: Any] {
-        outcome.packetBody()
+    /// Returns the run identifier for a `key`/legacy `command` request only;
+    /// control requests return nil.
+    static func parseRequestIdentifier(_ body: [String: Any]) -> String? {
+        if case .run(let id) = parseRequest(body) { return id }
+        return nil
+    }
+
+    static func encodeStartedBody(commandDisplay: String, executionId: Int) -> [String: Any] {
+        ["commandStarted": true, "command": commandDisplay, "id": executionId]
+    }
+
+    static func encodeOutputBody(stdout: [String], stderr: [String], executionId: Int) -> [String: Any] {
+        ["commandOutput": true, "stdout": stdout, "stderr": stderr, "id": executionId]
+    }
+
+    static func encodeFinishedBody(success: Bool, exitCode: Int, executionId: Int) -> [String: Any] {
+        ["commandFinished": true, "success": success, "exitCode": exitCode, "id": executionId]
+    }
+
+    static func encodeFinishedBody(outcome: RunCommandOutcome, executionId: Int) -> [String: Any] {
+        encodeFinishedBody(success: outcome.succeeded, exitCode: Int(outcome.exitCode), executionId: executionId)
+    }
+
+    /// Splits process output into output lines without trailing line endings.
+    static func lineChunks(_ text: String, maxLines: Int = maxOutputLinesPerPacket) -> [[String]] {
+        guard maxLines > 0, !text.isEmpty else { return [] }
+        var lines = text.components(separatedBy: "\n")
+        if let last = lines.last, last.isEmpty { lines.removeLast() }
+        lines = lines.map { line in line.hasSuffix("\r") ? String(line.dropLast()) : line }
+        guard !lines.isEmpty else { return [] }
+        var chunks: [[String]] = []
+        var index = 0
+        while index < lines.count {
+            let end = min(index + maxLines, lines.count)
+            chunks.append(Array(lines[index..<end]))
+            index = end
+        }
+        return chunks
+    }
+
+    /// Chunked `commandOutput` packets (at most 5 lines each) for an outcome.
+    static func encodeOutputBodies(outcome: RunCommandOutcome, executionId: Int) -> [[String: Any]] {
+        var bodies: [[String: Any]] = []
+        for chunk in lineChunks(outcome.stdout) {
+            bodies.append(encodeOutputBody(stdout: chunk, stderr: [], executionId: executionId))
+        }
+        for chunk in lineChunks(outcome.stderr) {
+            bodies.append(encodeOutputBody(stdout: [], stderr: chunk, executionId: executionId))
+        }
+        return bodies
     }
 
     static func sanitizeIdentifier(_ raw: String) -> String? {
@@ -83,6 +200,28 @@ enum RunCommandPacketCodec {
         }
         guard !hasUnsafeScalar else { return nil }
         return trimmed
+    }
+
+    private static func present(_ body: [String: Any], _ key: String) -> Any? {
+        guard let value = body[key], !(value is NSNull) else { return nil }
+        return value
+    }
+
+    private static func isTruthy(_ value: Any?) -> Bool {
+        guard let value, !(value is NSNull) else { return false }
+        if let bool = value as? Bool { return bool }
+        if let string = value as? String {
+            switch string.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+            case "true", "1", "yes": return true
+            default: return false
+            }
+        }
+        if let number = value as? NSNumber {
+            let type = String(cString: number.objCType)
+            if type == "c" || type == "B" { return number.boolValue }
+            return number.doubleValue != 0
+        }
+        return false
     }
 }
 
@@ -100,6 +239,10 @@ enum RunCommandPolicy {
         guard let identifier = RunCommandPacketCodec.parseRequestIdentifier(body) else {
             return .rejectInvalid
         }
+        return decision(identifier: identifier, commands: commands)
+    }
+
+    static func decision(identifier: String, commands: [RunCommand]) -> RunCommandDecision {
         if let match = commands.first(where: { $0.id == identifier }) {
             return match.requiresConfirmation ? .requireConfirmation(match) : .execute(match)
         }
@@ -121,6 +264,9 @@ struct RunCommandPendingConfirmation: Equatable {
 enum RunCommandRequestHandling: Equatable {
     case ignoredUnpaired
     case ignoredDisconnected
+    case requestCommandList
+    case stopRequested
+    case setupIgnored
     case rejectedInvalid
     case rejectedUnknown
     case rejectedConfirmationPending
@@ -165,25 +311,36 @@ struct RunCommandStateMachine {
     ) -> RunCommandRequestHandling {
         guard isPaired else { return .ignoredUnpaired }
         guard isConnected else { return .ignoredDisconnected }
-        switch RunCommandPolicy.decision(body: body, commands: commands) {
-        case .rejectInvalid:
-            return .rejectedInvalid
-        case .rejectUnknown:
-            return .rejectedUnknown
-        case .execute(let command):
-            return .execute(command)
-        case .requireConfirmation(let command):
-            if pendingConfirmation != nil {
-                return .rejectedConfirmationPending
+        switch RunCommandPacketCodec.parseRequest(body) {
+        case .requestCommandList:
+            return .requestCommandList
+        case .stop:
+            return .stopRequested
+        case .setup:
+            return .setupIgnored
+        case .run(let identifier):
+            switch RunCommandPolicy.decision(identifier: identifier, commands: commands) {
+            case .rejectInvalid:
+                return .rejectedInvalid
+            case .rejectUnknown:
+                return .rejectedUnknown
+            case .execute(let command):
+                return .execute(command)
+            case .requireConfirmation(let command):
+                if pendingConfirmation != nil {
+                    return .rejectedConfirmationPending
+                }
+                let pending = RunCommandPendingConfirmation(
+                    commandId: command.id,
+                    commandName: command.name,
+                    deviceId: deviceId,
+                    requestedAt: now
+                )
+                pendingConfirmation = pending
+                return .awaitingConfirmation(pending)
             }
-            let pending = RunCommandPendingConfirmation(
-                commandId: command.id,
-                commandName: command.name,
-                deviceId: deviceId,
-                requestedAt: now
-            )
-            pendingConfirmation = pending
-            return .awaitingConfirmation(pending)
+        case .invalid:
+            return .rejectedInvalid
         }
     }
 
@@ -214,6 +371,18 @@ enum RunCommandExitCodes {
     static let cancelledByUser: Int32 = -2
     static let notConfigured: Int32 = -3
     static let timedOut: Int32 = 124
+}
+
+/// Per-plugin incrementing integer execution IDs used by the Android/desktop
+/// `commandStarted` / `commandOutput` / `commandFinished` packets.
+struct RunCommandExecutionIDGenerator: Equatable {
+    private(set) var nextID: Int = 1
+
+    mutating func allocate() -> Int {
+        let id = nextID
+        nextID = nextID == Int.max ? 1 : nextID + 1
+        return id
+    }
 }
 
 enum RunCommandTimeoutPolicy {
@@ -352,19 +521,6 @@ struct RunCommandOutcome: Equatable, Sendable {
             timedOut: timedOut,
             timeoutSeconds: timeoutSeconds
         )
-    }
-
-    func packetBody() -> [String: Any] {
-        var body: [String: Any] = [
-            "command": commandId,
-            "output": outputText,
-            "exitCode": Int(exitCode),
-            "truncated": truncated
-        ]
-        if timedOut { body["timedOut"] = true }
-        if cancelled { body["cancelled"] = true }
-        if !stderr.isEmpty { body["errorOutput"] = stderr }
-        return body
     }
 
     static func launchFailed(commandId: String, message: String) -> RunCommandOutcome {
@@ -596,7 +752,8 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
     private let store: RunCommandStore
     private var state = RunCommandStateMachine()
     private var storeObserver: NSObjectProtocol?
-    private var activeHandles: [UUID: RunCommandProcessHandle] = [:]
+    private var executionIDs = RunCommandExecutionIDGenerator()
+    private var activeHandles: [Int: RunCommandProcessHandle] = [:]
     private var isActive = false
     private let executionQueue = DispatchQueue(
         label: "apfelbindung.runcommand",
@@ -628,7 +785,7 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
         isActive = false
         removeStoreObserver()
         _ = state.clearPending()
-        cancelActiveExecutions()
+        cancelAndClearActiveExecutions()
         syncFromState()
     }
 
@@ -644,7 +801,7 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
         isActive = false
         removeStoreObserver()
         _ = state.clearPending()
-        cancelActiveExecutions()
+        cancelAndClearActiveExecutions()
         syncFromState()
     }
 
@@ -664,6 +821,14 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
             KLog.log("[RunCommand] Ignoring request from unpaired device")
         case .ignoredDisconnected:
             KLog.log("[RunCommand] Ignoring request while disconnected")
+        case .requestCommandList:
+            KLog.log("[RunCommand] Received requestCommandList")
+            announceCommandList()
+        case .stopRequested:
+            KLog.log("[RunCommand] Stop requested")
+            cancelActiveExecutions()
+        case .setupIgnored:
+            KLog.log("[RunCommand] Ignored setup request")
         case .rejectedInvalid:
             KLog.log("[RunCommand] Rejected invalid command request")
         case .rejectedUnknown:
@@ -698,11 +863,13 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
             return false
         case .cancelled(let pending):
             KLog.log("[RunCommand] Confirmation denied commandId=\(pending.commandId)")
-            finish(RunCommandOutcome.cancelledByUser(commandId: pending.commandId))
+            let executionId = executionIDs.allocate()
+            finish(RunCommandOutcome.cancelledByUser(commandId: pending.commandId), executionId: executionId)
             return true
         case .commandRemoved(let pending):
             KLog.log("[RunCommand] Confirmed command is no longer configured commandId=\(pending.commandId)")
-            finish(RunCommandOutcome.notConfigured(commandId: pending.commandId))
+            let executionId = executionIDs.allocate()
+            finish(RunCommandOutcome.notConfigured(commandId: pending.commandId), executionId: executionId)
             return true
         case .execute(let command):
             guard isActive, isDeviceConnected else {
@@ -754,7 +921,7 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
 
     private func announceCommandList() {
         guard isActive, isDevicePaired, isDeviceConnected else { return }
-        let rawBody = RunCommandPacketCodec.encodeListBody(state.commands)
+        let rawBody = RunCommandPacketCodec.encodeListBody(state.commands, canAddCommand: false)
         let body = rawBody.mapValues { AnyCodable($0) }
         device.send(NetworkPacket(type: RunCommandPacketCodec.listType, body: body))
         KLog.log("[RunCommand] Announced \(state.commands.count) commands")
@@ -763,19 +930,24 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
     // MARK: - Execution
 
     private func execute(_ command: RunCommand) {
-        guard isActive else { return }
+        guard isActive, isDevicePaired, isDeviceConnected else { return }
+        let executionId = executionIDs.allocate()
+        let displayCommand = RunCommandPacketCodec.displayCommandString(for: command)
+        sendOutputBody(RunCommandPacketCodec.encodeStartedBody(
+            commandDisplay: displayCommand,
+            executionId: executionId
+        ))
+        KLog.log("[RunCommand] Started commandId=\(command.id) execution=\(executionId)")
         guard let spec = RunCommandProcessSpec.make(for: command) else {
             finish(RunCommandOutcome.launchFailed(
                 commandId: command.id,
                 message: String(localized: "Invalid executable path")
-            ))
+            ), executionId: executionId)
             return
         }
         let handle = RunCommandProcessHandle()
-        let executionId = UUID()
         activeHandles[executionId] = handle
         isRunning = true
-        KLog.log("[RunCommand] Started commandId=\(command.id)")
         executionQueue.async { [weak self] in
             let outcome = RunCommandProcessRunner.run(
                 spec: spec,
@@ -790,34 +962,45 @@ final class RunCommandPlugin: PluginProtocol, ObservableObject {
         }
     }
 
-    private func completeExecution(executionId: UUID, commandId: String, outcome: RunCommandOutcome) {
+    private func completeExecution(executionId: Int, commandId: String, outcome: RunCommandOutcome) {
         activeHandles.removeValue(forKey: executionId)
         isRunning = !activeHandles.isEmpty
-        KLog.log("[RunCommand] Finished commandId=\(commandId) exit=\(outcome.exitCode)")
+        KLog.log("[RunCommand] Finished commandId=\(commandId) execution=\(executionId) exit=\(outcome.exitCode)")
         guard isActive else { return }
         state.recordOutcome(outcome)
         syncFromState()
-        guard !outcome.cancelled else { return }
-        sendOutput(outcome)
+        emitCompletion(outcome, executionId: executionId)
     }
 
-    private func finish(_ outcome: RunCommandOutcome) {
+    private func finish(_ outcome: RunCommandOutcome, executionId: Int) {
         state.recordOutcome(outcome)
         syncFromState()
-        sendOutput(outcome)
+        emitCompletion(outcome, executionId: executionId)
     }
 
-    private func sendOutput(_ outcome: RunCommandOutcome) {
+    private func emitCompletion(_ outcome: RunCommandOutcome, executionId: Int) {
         guard isActive, isDevicePaired, isDeviceConnected else { return }
-        let body = RunCommandPacketCodec.encodeOutputBody(outcome).mapValues { AnyCodable($0) }
+        for body in RunCommandPacketCodec.encodeOutputBodies(outcome: outcome, executionId: executionId) {
+            sendOutputBody(body)
+        }
+        sendOutputBody(RunCommandPacketCodec.encodeFinishedBody(outcome: outcome, executionId: executionId))
+        KLog.log("[RunCommand] Sent output commandId=\(outcome.commandId) execution=\(executionId) exit=\(outcome.exitCode)")
+    }
+
+    private func sendOutputBody(_ rawBody: [String: Any]) {
+        guard isActive, isDevicePaired, isDeviceConnected else { return }
+        let body = rawBody.mapValues { AnyCodable($0) }
         device.send(NetworkPacket(type: RunCommandPacketCodec.outputType, body: body))
-        KLog.log("[RunCommand] Sent output commandId=\(outcome.commandId) exit=\(outcome.exitCode)")
     }
 
     private func cancelActiveExecutions() {
         for (_, handle) in activeHandles {
             handle.cancel()
         }
+    }
+
+    private func cancelAndClearActiveExecutions() {
+        cancelActiveExecutions()
         activeHandles.removeAll()
         isRunning = false
     }

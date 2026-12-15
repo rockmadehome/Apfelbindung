@@ -178,4 +178,134 @@ final class PluginCapabilityTests: XCTestCase {
             )
         }
     }
+    // MARK: - Remote capability negotiation and compatibility gating (S18)
+
+    func testRemoteCapabilityParsingAndCompatibilityMatrix() {
+        let unknown = RemoteCapabilities.parse(identityBody: [:])
+        XCTAssertFalse(unknown.known)
+        XCTAssertTrue(PluginCompatibility.isSupported(pluginId: "inputsharing", remote: unknown))
+
+        let parsed = RemoteCapabilities.parse(identityBody: [
+            "incomingCapabilities": ["kdeconnect.ping", "kdeconnect.runcommand", 7, NSNull(), " "],
+            "outgoingCapabilities": ["kdeconnect.ping", "kdeconnect.runcommand.request"]
+        ])
+        XCTAssertTrue(parsed.known)
+        XCTAssertEqual(parsed.incoming, ["kdeconnect.ping", "kdeconnect.runcommand"])
+        XCTAssertEqual(parsed.outgoing, ["kdeconnect.ping", "kdeconnect.runcommand.request"])
+
+        let android = RemoteCapabilities(
+            incoming: [
+                "kdeconnect.pair", "kdeconnect.ping", "kdeconnect.battery.request",
+                "kdeconnect.notification", "kdeconnect.notification.request",
+                "kdeconnect.clipboard", "kdeconnect.clipboard.connect",
+                "kdeconnect.telephony.request_mute", "kdeconnect.findmyphone.request",
+                "kdeconnect.share.request",
+                "kdeconnect.sms.request", "kdeconnect.sms.request_conversations",
+                "kdeconnect.sms.request_conversation", "kdeconnect.sms.request_attachment",
+                "kdeconnect.contacts.response_uids_timestamps", "kdeconnect.contacts.response_vcards",
+                "kdeconnect.lock.request", "kdeconnect.connectivity_report.request",
+                "kdeconnect.runcommand", "kdeconnect.runcommand.output",
+                "kdeconnect.mpris", "kdeconnect.mpris.request",
+                "kdeconnect.systemvolume", "kdeconnect.systemvolume.request",
+                "kdeconnect.mousepad.request", "kdeconnect.mousepad.keyboardstate",
+                "kdeconnect.digitizer", "kdeconnect.digitizer.session"
+            ],
+            outgoing: [
+                "kdeconnect.pair", "kdeconnect.ping", "kdeconnect.battery",
+                "kdeconnect.notification", "kdeconnect.notification.request",
+                "kdeconnect.notification.reply", "kdeconnect.notification.action",
+                "kdeconnect.clipboard", "kdeconnect.clipboard.connect",
+                "kdeconnect.telephony", "kdeconnect.findmyphone.request",
+                "kdeconnect.share.request",
+                "kdeconnect.sms.messages", "kdeconnect.sms.attachment_file",
+                "kdeconnect.contacts.request_all_uids_timestamps", "kdeconnect.contacts.request_vcards_by_uid",
+                "kdeconnect.lock", "kdeconnect.connectivity_report",
+                "kdeconnect.runcommand.request",
+                "kdeconnect.mpris", "kdeconnect.mpris.request",
+                "kdeconnect.systemvolume", "kdeconnect.systemvolume.request",
+                "kdeconnect.mousepad.request", "kdeconnect.mousepad.keyboardstate",
+                "kdeconnect.remotekeyboard", "kdeconnect.presenter",
+                "kdeconnect.digitizer", "kdeconnect.digitizer.session"
+            ],
+            known: true
+        )
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "inputsharing", remote: android))
+        for id in ["presenter", "mousepad", "remotekeyboard", "digitizer", "runcommand",
+                   "mpriscontrol", "mprisremote", "systemvolume", "remotesystemvolume",
+                   "notification", "clipboard", "sms", "contacts", "sendnotifications",
+                   "ping", "findmyphone", "share", "lockdevice", "battery"] {
+            XCTAssertTrue(PluginCompatibility.isSupported(pluginId: id, remote: android), id)
+        }
+        XCTAssertTrue(PluginCompatibility.isSupported(pluginId: "screensaver-inhibit", remote: RemoteCapabilities(incoming: [], outgoing: [], known: true)))
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "inputsharing", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.mousepad.request"], outgoing: ["kdeconnect.mousepad.request"], known: true
+        )), "input sharing must not be inferred from mousepad.request overlap")
+        XCTAssertTrue(PluginCompatibility.isSupported(pluginId: "inputsharing", remote: RemoteCapabilities(
+            incoming: [], outgoing: ["kdeconnect.shareinputdevices"], known: true
+        )))
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "sendnotifications", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.ping"], outgoing: ["kdeconnect.notification"], known: true
+        )))
+        XCTAssertTrue(PluginCompatibility.isSupported(pluginId: "sendnotifications", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.notification"], outgoing: [], known: true
+        )))
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "remotesystemvolume", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.ping"], outgoing: ["kdeconnect.ping"], known: true
+        )))
+        XCTAssertTrue(PluginCompatibility.isSupported(pluginId: "remotesystemvolume", remote: android))
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "presenter", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.presenter"], outgoing: [], known: true
+        )))
+        XCTAssertFalse(PluginCompatibility.isSupported(pluginId: "mousepad", remote: RemoteCapabilities(
+            incoming: ["kdeconnect.mousepad.request"], outgoing: [], known: true
+        )))
+
+        let manifest = PluginManifests.manifest(for: "inputsharing")
+        XCTAssertNotNil(manifest)
+        if let manifest {
+            XCTAssertFalse(PluginCompatibility.isSupported(manifest: manifest, remote: android))
+        }
+    }
+
+    @MainActor
+    func testDeviceCapabilityGatingAndPersistenceAcrossRelaunch() {
+        let id = "capability-device-\(UUID().uuidString)"
+        XCTAssertNil(Config.shared.remoteCapabilities(for: id))
+
+        let device = Device(id: id, name: "Capability Phone")
+        XCTAssertFalse(device.capabilitiesKnown)
+        XCTAssertTrue(device.isPluginSupported("inputsharing"), "Unknown capabilities must not gray out features")
+        XCTAssertTrue(device.isPluginSupported("presenter"))
+
+        let android = RemoteCapabilities(
+            incoming: ["kdeconnect.mousepad.request", "kdeconnect.runcommand"],
+            outgoing: ["kdeconnect.presenter", "kdeconnect.runcommand.request", "kdeconnect.mousepad.request"],
+            known: true
+        )
+        XCTAssertTrue(device.applyRemoteCapabilities(android, persist: true))
+        XCTAssertTrue(device.capabilitiesKnown)
+        XCTAssertEqual(device.remoteCapabilities, android)
+        XCTAssertFalse(device.isPluginSupported("inputsharing"))
+        XCTAssertTrue(device.isPluginSupported("presenter"))
+        XCTAssertTrue(device.isPluginSupported("mousepad"))
+        XCTAssertTrue(device.isPluginSupported("runcommand"))
+        XCTAssertFalse(device.unsupportedFeatureMessage.isEmpty)
+        XCTAssertEqual(Config.shared.remoteCapabilities(for: id), android)
+
+        // Persisted capabilities load on a paired Device after relaunch.
+        XCTAssertTrue(Config.shared.savePairedDevice(id: id, certData: Data([0x30, 0x00])))
+        defer { Config.shared.removePairedDevice(id: id) }
+        let reloaded = Device(id: id, name: "Capability Phone")
+        XCTAssertTrue(reloaded.capabilitiesKnown)
+        XCTAssertEqual(reloaded.remoteCapabilities, android)
+        XCTAssertFalse(reloaded.isPluginSupported("inputsharing"))
+
+        // Unknown capabilities are ignored and typed payloads do not break gating.
+        XCTAssertFalse(device.applyRemoteCapabilities(.unknown))
+        XCTAssertEqual(device.remoteCapabilities, android)
+
+        Config.shared.removePairedDevice(id: id)
+        XCTAssertNil(Config.shared.remoteCapabilities(for: id))
+    }
+
 }

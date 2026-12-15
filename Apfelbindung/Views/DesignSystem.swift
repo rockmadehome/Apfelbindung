@@ -312,3 +312,55 @@ struct TransportButton: View {
         .help(label)
     }
 }
+
+// MARK: - Remote compatibility UI
+
+/// Compact localized notice shown when the remote KDE Connect client lacks the
+/// capability needed by a feature. `message` must be the localized unsupported
+/// message (`device.unsupportedFeatureMessage`).
+struct UnsupportedFeatureNotice: View {
+    let message: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 5) {
+            Image(systemName: "nosign")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            Text(message)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Grayed card used in overview/panel surfaces when the remote client does not
+/// implement the capability required by the feature.
+struct UnsupportedFeatureCard: View {
+    let title: String
+    let message: String
+    var systemImage: String? = nil
+
+    var body: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 8) {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                }
+                UnsupportedFeatureNotice(message: message)
+            }
+        }
+        .opacity(0.78)
+    }
+}

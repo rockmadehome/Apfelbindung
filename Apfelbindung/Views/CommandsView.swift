@@ -10,9 +10,30 @@ struct CommandsView: View {
     @State private var pendingDeletion: RunCommand?
     @State private var statusMessage: String?
     @State private var isStatusError = false
+    @State private var mockSelectedCommandId: String = ""
+    @State private var mockStatus: String?
+    @State private var mockStatusIsError = false
 
     private var plugin: RunCommandPlugin? {
         device.plugins["runcommand"] as? RunCommandPlugin
+    }
+
+    private var runCommandsSupported: Bool {
+        device.isPluginSupported("runcommand")
+    }
+
+    private var isPairedAndConnected: Bool {
+        device.connectionState == .paired
+            && Config.shared.isPaired(deviceId: device.id)
+            && device.kdeConn?.running == true
+    }
+
+    private var canSimulateMock: Bool {
+        plugin != nil && runCommandsSupported && isPairedAndConnected
+    }
+
+    private var selectedMockCommand: RunCommand? {
+        commands.first { $0.id == mockSelectedCommandId }
     }
 
     var body: some View {
@@ -21,6 +42,14 @@ struct CommandsView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if !runCommandsSupported {
+                        BannerView(
+                            icon: "nosign",
+                            title: String(localized: "Not supported"),
+                            message: device.unsupportedFeatureMessage,
+                            tint: AppTheme.amber
+                        )
+                    }
                     if plugin == nil {
                         BannerView(
                             icon: "exclamationmark.triangle.fill",
@@ -33,6 +62,7 @@ struct CommandsView: View {
                         commandListCard
                         outputSection
                     }
+                    mockPhoneRequestCard
                     BannerView(
                         icon: "info.circle",
                         title: String(localized: "Confirmation and safety"),
@@ -50,9 +80,16 @@ struct CommandsView: View {
             }
         }
         .tint(AppTheme.green)
-        .onAppear { commands = RunCommandStore.shared.all }
+        .onAppear {
+            commands = RunCommandStore.shared.all
+            reconcileMockSelection()
+        }
         .onReceive(NotificationCenter.default.publisher(for: RunCommandStore.didChangeNotification)) { _ in
             commands = RunCommandStore.shared.all
+            reconcileMockSelection()
+        }
+        .onChange(of: commands.map(\.id)) { _, _ in
+            reconcileMockSelection()
         }
         .sheet(item: $editorRequest) { request in
             CommandEditorView(existing: request.existing) { saved in
@@ -139,7 +176,13 @@ struct CommandsView: View {
 
     @ViewBuilder
     private var outputSection: some View {
-        if let plugin {
+        if !runCommandsSupported {
+            UnsupportedFeatureCard(
+                title: String(localized: "Last command output"),
+                message: device.unsupportedFeatureMessage,
+                systemImage: "terminal.fill"
+            )
+        } else if let plugin {
             RunCommandOutputCard(device: device, plugin: plugin)
         } else {
             CardView {
@@ -152,6 +195,153 @@ struct CommandsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    private var mockPhoneRequestCard: some View {
+        CardView {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("Mock phone request")
+                                .font(.system(size: 13, weight: .semibold))
+                            if !runCommandsSupported {
+                                StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                            }
+                        }
+                        Text("Simulates a Run Commands request from the paired phone using the same path as Android. Use it to test without a phone.")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    if let plugin, plugin.isRunning {
+                        StatusBadge(text: String(localized: "Running…"), color: AppTheme.green)
+                    }
+                }
+
+                if !runCommandsSupported {
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                } else if !canSimulateMock {
+                    Text("Mock requests require a paired, connected device with Run Commands enabled.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if commands.isEmpty {
+                        Text("No commands configured yet. Create a sample command to simulate a phone request.")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        HStack(spacing: 8) {
+                            Picker("Command", selection: $mockSelectedCommandId) {
+                                ForEach(commands) { command in
+                                    Text(command.name).tag(command.id)
+                                }
+                            }
+                            .frame(maxWidth: 280)
+                            .accessibilityLabel(String(localized: "Command"))
+                            Button("Simulate request") {
+                                simulateMockRequest()
+                            }
+                            .controlSize(.small)
+                            .buttonStyle(.borderedProminent)
+                            .tint(AppTheme.green)
+                            .disabled(selectedMockCommand == nil)
+                        }
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("Safe sample") { addSampleCommand(requiresConfirmation: false) }
+                        Button("Confirmation sample") { addSampleCommand(requiresConfirmation: true) }
+                    }
+                    .controlSize(.small)
+                    .buttonStyle(.bordered)
+                }
+
+                if let mockStatus {
+                    Text(mockStatus)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(mockStatusIsError ? AppTheme.danger : AppTheme.green)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func reconcileMockSelection() {
+        if commands.contains(where: { $0.id == mockSelectedCommandId }) { return }
+        mockSelectedCommandId = commands.first?.id ?? ""
+    }
+
+    private func simulateMockRequest() {
+        mockStatus = nil
+        mockStatusIsError = false
+        guard runCommandsSupported else {
+            mockStatus = device.unsupportedFeatureMessage
+            mockStatusIsError = true
+            return
+        }
+        guard let plugin else {
+            mockStatus = String(localized: "Mock requests require a paired, connected device with Run Commands enabled.")
+            mockStatusIsError = true
+            return
+        }
+        guard isPairedAndConnected else {
+            mockStatus = String(localized: "Mock requests require a paired, connected device with Run Commands enabled.")
+            mockStatusIsError = true
+            return
+        }
+        guard let command = selectedMockCommand else {
+            mockStatus = String(localized: "No commands configured yet. Create a sample command to simulate a phone request.")
+            mockStatusIsError = true
+            return
+        }
+        // Same request packet and handler path as KDE Connect Android RunCommandPlugin.
+        let packet = NetworkPacket(
+            type: RunCommandPacketCodec.requestType,
+            body: ["key": AnyCodable(command.id)]
+        )
+        plugin.handle(packet: packet)
+        mockStatus = String(localized: "Simulated request sent.")
+        mockStatusIsError = false
+    }
+
+    private func addSampleCommand(requiresConfirmation: Bool) {
+        mockStatus = nil
+        mockStatusIsError = false
+        let executable = "/bin/echo"
+        let arguments = requiresConfirmation ? ["Confirmado"] : ["Hola desde Apfelbindung"]
+        if let existing = commands.first(where: {
+            $0.executable == executable
+                && $0.arguments == arguments
+                && $0.requiresConfirmation == requiresConfirmation
+        }) {
+            mockSelectedCommandId = existing.id
+            return
+        }
+        let name = requiresConfirmation
+            ? String(localized: "Sample echo (confirmation)")
+            : String(localized: "Sample echo")
+        if let existing = commands.first(where: { $0.name == name && $0.arguments == arguments }) {
+            mockSelectedCommandId = existing.id
+            return
+        }
+        let result = RunCommandStore.shared.add(
+            name: name,
+            executable: executable,
+            arguments: arguments,
+            requiresConfirmation: requiresConfirmation
+        )
+        switch result {
+        case .success(let saved):
+            commands = RunCommandStore.shared.all
+            mockSelectedCommandId = saved.id
+        case .failure:
+            mockStatus = String(localized: "Could not add sample command.")
+            mockStatusIsError = true
         }
     }
 

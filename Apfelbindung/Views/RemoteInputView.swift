@@ -96,6 +96,10 @@ private struct MousepadKeyboardCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
+        let mousepadSupported = device.isPluginSupported("mousepad")
+        let keyboardSupported = device.isPluginSupported("remotekeyboard")
+        let presenterSupported = device.isPluginSupported("presenter")
+        let anySupported = mousepadSupported || keyboardSupported || presenterSupported
         CardView {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .top) {
@@ -107,13 +111,19 @@ private struct MousepadKeyboardCard: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    StatusBadge(
-                        text: device.connectionState == .paired ? String(localized: "Ready") : String(localized: "Offline"),
-                        color: device.connectionState == .paired ? .green : .secondary
-                    )
+                    if anySupported {
+                        StatusBadge(
+                            text: device.connectionState == .paired ? String(localized: "Ready") : String(localized: "Offline"),
+                            color: device.connectionState == .paired ? .green : .secondary
+                        )
+                    } else {
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
                 }
 
-                if let mousepad = device.plugins["mousepad"] as? MousepadPlugin {
+                if !mousepadSupported {
+                    UnsupportedInlineRow(device: device, title: String(localized: "Cursor, clicks and scroll"))
+                } else if let mousepad = device.plugins["mousepad"] as? MousepadPlugin {
                     MousepadPluginRow(plugin: mousepad, isOnline: device.connectionState == .paired)
                 } else {
                     Text("Mousepad is disabled for this device.")
@@ -123,7 +133,9 @@ private struct MousepadKeyboardCard: View {
 
                 Divider()
 
-                if let keyboard = device.plugins["remotekeyboard"] as? RemoteKeyboardPlugin {
+                if !keyboardSupported {
+                    UnsupportedInlineRow(device: device, title: String(localized: "Keyboard"))
+                } else if let keyboard = device.plugins["remotekeyboard"] as? RemoteKeyboardPlugin {
                     RemoteKeyboardPluginRow(plugin: keyboard, isOnline: device.connectionState == .paired)
                 } else {
                     Text("Remote Keyboard is disabled for this device.")
@@ -238,7 +250,23 @@ private struct PresenterInlineRow: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["presenter"] as? PresenterPlugin {
+        if !device.isPluginSupported("presenter") {
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Presenter session")
+                            .font(.system(size: 11, weight: .semibold))
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                }
+                Spacer()
+                Button("Open Window") { PresenterWindowManager.shared.open(deviceId: device.id) }
+                    .controlSize(.small)
+                    .disabled(true)
+            }
+            .opacity(0.78)
+        } else if let plugin = device.plugins["presenter"] as? PresenterPlugin {
             PresenterInlineObserved(device: device, plugin: plugin)
         } else {
             HStack(alignment: .center, spacing: 8) {
@@ -406,7 +434,9 @@ private struct InputSharingInlineStatus: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
+        if !device.isPluginSupported("inputsharing") {
+            StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+        } else if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
             InputSharingInlineObserved(plugin: plugin)
         } else {
             StatusBadge(text: String(localized: "Disabled"), color: .secondary)
@@ -432,7 +462,12 @@ private struct DigitizerCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["digitizer"] as? DigitizerPlugin {
+        if !device.isPluginSupported("digitizer") {
+            UnsupportedFeatureCard(
+                title: String(localized: "Digitizer (pen / tablet)"),
+                message: device.unsupportedFeatureMessage
+            )
+        } else if let plugin = device.plugins["digitizer"] as? DigitizerPlugin {
             DigitizerObservedContent(plugin: plugin, isOnline: device.connectionState == .paired)
         } else {
             CardView {
@@ -551,7 +586,24 @@ private struct InputSharingCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
+        if !device.isPluginSupported("inputsharing") {
+            if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
+                InputSharingObservedContent(device: device, plugin: plugin)
+            } else {
+                CardView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .top) {
+                            Text("Input sharing")
+                                .font(.system(size: 13, weight: .semibold))
+                            Spacer()
+                            StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                        }
+                        UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                    }
+                    .opacity(0.78)
+                }
+            }
+        } else if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
             InputSharingObservedContent(device: device, plugin: plugin)
         } else {
             CardView {
@@ -575,6 +627,7 @@ private struct InputSharingObservedContent: View {
     @State private var localError: String?
 
     private var isOnline: Bool { device.connectionState == .paired }
+    private var isSupported: Bool { device.isPluginSupported("inputsharing") }
 
     var body: some View {
         CardView {
@@ -588,13 +641,21 @@ private struct InputSharingObservedContent: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    StatusBadge(
-                        text: plugin.isCapturing ? String(localized: "Sharing") : (plugin.isSharingEnabled ? String(localized: "Active") : (plugin.isRemoteControlActive ? String(localized: "Remote control") : String(localized: "Off"))),
-                        color: plugin.isSharingEnabled || plugin.isRemoteControlActive ? .green : .secondary
-                    )
+                    if isSupported {
+                        StatusBadge(
+                            text: plugin.isCapturing ? String(localized: "Sharing") : (plugin.isSharingEnabled ? String(localized: "Active") : (plugin.isRemoteControlActive ? String(localized: "Remote control") : String(localized: "Off"))),
+                            color: plugin.isSharingEnabled || plugin.isRemoteControlActive ? .green : .secondary
+                        )
+                    } else {
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
                 }
 
-                if !isOnline {
+                if !isSupported {
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                        .opacity(0.85)
+                }
+                if !isOnline && isSupported {
                     Text(String(format: String(localized: "Connect %@ before enabling input sharing."), device.name))
                         .font(.system(size: 10))
                         .foregroundStyle(.secondary)
@@ -634,6 +695,7 @@ private struct InputSharingObservedContent: View {
                 Toggle("Share keyboard and mouse with this device", isOn: Binding(
                     get: { plugin.isSharingEnabled },
                     set: { enabled in
+                        guard device.isPluginSupported("inputsharing") else { return }
                         killSwitchMessage = nil
                         localError = nil
                         plugin.setSharingEnabled(enabled)
@@ -645,8 +707,9 @@ private struct InputSharingObservedContent: View {
                 ))
                 .toggleStyle(.switch)
                 .controlSize(.small)
-                .disabled(!isOnline)
+                .disabled(!isOnline || !isSupported)
                 .accessibilityLabel(String(format: String(localized: "Share keyboard and mouse with %@"), device.name))
+                .opacity(isSupported ? 1 : 0.55)
 
                 if let error = plugin.lastError ?? localError {
                     Text(error)
@@ -709,6 +772,7 @@ private struct PresenterSectionCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
+        let supported = device.isPluginSupported("presenter")
         CardView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top) {
@@ -720,7 +784,9 @@ private struct PresenterSectionCard: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if let plugin = device.plugins["presenter"] as? PresenterPlugin {
+                    if !supported {
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    } else if let plugin = device.plugins["presenter"] as? PresenterPlugin {
                         StatusBadge(
                             text: plugin.isSessionActive ? String(localized: "Active") : String(localized: "Idle"),
                             color: plugin.isSessionActive ? .green : .secondary
@@ -730,7 +796,10 @@ private struct PresenterSectionCard: View {
                     }
                 }
 
-                if let plugin = device.plugins["presenter"] as? PresenterPlugin {
+                if !supported {
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                        .opacity(0.85)
+                } else if let plugin = device.plugins["presenter"] as? PresenterPlugin {
                     PresenterSectionObserved(device: device, plugin: plugin)
                 } else {
                     Text("Presenter plugin is disabled for this device. Enable it in the plugin list to open the presenter window and receive slide controls.")
@@ -740,6 +809,7 @@ private struct PresenterSectionCard: View {
                 }
             }
         }
+        .opacity(supported ? 1 : 0.82)
     }
 }
 
@@ -798,5 +868,22 @@ private func digitizerToolLabel(_ tool: DigitizerTool) -> String {
     switch tool {
     case .pen: return String(localized: "Pen")
     case .rubber: return String(localized: "Rubber")
+    }
+}
+
+private struct UnsupportedInlineRow: View {
+    @ObservedObject var device: Device
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+            }
+            UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+        }
+        .opacity(0.78)
     }
 }

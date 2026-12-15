@@ -77,7 +77,7 @@ final class LocalizationTests: XCTestCase {
         let sourceLanguage = catalog["sourceLanguage"] as? String
         XCTAssertEqual(sourceLanguage, "en")
         let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
-        XCTAssertEqual(strings.count, 828, "Expected 828 localization keys in the catalog")
+        XCTAssertEqual(strings.count, 842, "Expected 842 localization keys in the catalog")
 
         var missing: [String] = []
         var extraLanguages: [String] = []
@@ -115,6 +115,60 @@ final class LocalizationTests: XCTestCase {
         XCTAssertTrue(missing.isEmpty, "Localization gaps: \(missing.prefix(10).joined(separator: "; "))")
         XCTAssertTrue(extraLanguages.isEmpty, "Unexpected language sets: \(extraLanguages.prefix(5).joined(separator: "; "))")
         XCTAssertTrue(specifierMismatches.isEmpty, "Format specifier mismatches: \(specifierMismatches.prefix(10).joined(separator: "; "))")
+    }
+
+    func testUnsupportedFeatureAndMockCommandKeysCoverAllEightLanguages() throws {
+        let catalog = try loadCatalog("Localizable.xcstrings")
+        let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
+        let keys = [
+            "This feature is not supported by the KDE Connect client on the other machine.",
+            "Not supported",
+            "Mock phone request",
+            "Simulates a Run Commands request from the paired phone using the same path as Android. Use it to test without a phone.",
+            "Command",
+            "Simulate request",
+            "Safe sample",
+            "Confirmation sample",
+            "No commands configured yet. Create a sample command to simulate a phone request.",
+            "Mock requests require a paired, connected device with Run Commands enabled.",
+            "Simulated request sent.",
+            "Sample echo",
+            "Sample echo (confirmation)",
+            "Could not add sample command."
+        ]
+        for key in keys {
+            for language in allLanguages {
+                let value = try catalogValue(key, language: language, in: strings)
+                XCTAssertFalse(
+                    value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    "\(key) (\(language)) must not be empty"
+                )
+            }
+        }
+        XCTAssertEqual(
+            try catalogValue(
+                "This feature is not supported by the KDE Connect client on the other machine.",
+                language: "es",
+                in: strings
+            ),
+            "Esta función no es compatible con el cliente de KDE Connect de la otra máquina."
+        )
+        XCTAssertEqual(
+            try catalogValue(
+                "This feature is not supported by the KDE Connect client on the other machine.",
+                language: "de",
+                in: strings
+            ),
+            "Diese Funktion wird vom KDE Connect-Client auf dem anderen Gerät nicht unterstützt."
+        )
+        XCTAssertEqual(
+            try catalogValue("Not supported", language: "es", in: strings),
+            "No compatible"
+        )
+        XCTAssertEqual(
+            try catalogValue("Mock phone request", language: "es", in: strings),
+            "Simular petición del teléfono"
+        )
     }
 
     func testFormatSpecifierParityIncludesPositionalPrecisionAndLiteralPercent() throws {

@@ -3159,15 +3159,42 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
     let commands = [safe, destructive, duplicateA, duplicateB]
 
     let listBody = RunCommandPacketCodec.encodeListBody([safe, destructive])
-    checkEqual("T25 canonical list maps id to name", listBody["safe-1"] as? String, "List files")
-    checkEqual("T25 canonical list includes confirmation command", listBody["danger-1"] as? String, "Clean cache")
+    checkEqual("T25 Android list body sets canAddCommand false", listBody["canAddCommand"] as? Bool, false)
+    guard let listJSON = listBody["commandList"] as? String,
+          let listData = listJSON.data(using: .utf8),
+          let decodedMap = try? JSONSerialization.jsonObject(with: listData) as? [String: [String: String]] else {
+        check("T25 Android commandList is a JSON string map", false)
+        return
+    }
+    checkEqual("T25 Android commandList maps id to name", decodedMap["safe-1"]?["name"], "List files")
+    checkEqual("T25 Android commandList maps id to display command", decodedMap["safe-1"]?["command"], "/bin/ls -1")
+    checkEqual("T25 Android commandList includes confirmation command", decodedMap["danger-1"]?["name"], "Clean cache")
     checkEqual(
-        "T25 canonical list round-trips",
+        "T25 Android commandList round-trips through tolerant parser",
         RunCommandPacketCodec.parseListBody(listBody),
         [
             .init(id: "danger-1", name: "Clean cache"),
             .init(id: "safe-1", name: "List files")
         ]
+    )
+    checkEqual(
+        "T25 direct commandList map with name/command objects is decoded",
+        RunCommandPacketCodec.parseListBody([
+            "commandList": [
+                "b": ["name": "Bee", "command": "/bin/echo b"],
+                "a": ["name": "Aye", "command": "/bin/echo a"]
+            ]
+        ]),
+        [.init(id: "a", name: "Aye"), .init(id: "b", name: "Bee")]
+    )
+    checkEqual(
+        "T25 display command string quotes spaces and shell metacharacters safely",
+        RunCommandPacketCodec.displayCommandString(for: RunCommand(
+            name: "Quoted",
+            executable: "/bin/echo",
+            arguments: ["hello world", "a;b", "it's"]
+        )),
+        "/bin/echo 'hello world' 'a;b' 'it'\\''s'"
     )
     checkEqual(
         "T25 nested commands map is decoded",
@@ -3217,7 +3244,21 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
         [.init(id: "same", name: "First")]
     )
 
-    checkEqual("T25 request identifier parsed", RunCommandPacketCodec.parseRequestIdentifier(["command": "safe-1"]), "safe-1")
+    checkEqual("T25 key request identifier parsed", RunCommandPacketCodec.parseRequestIdentifier(["key": "safe-1"]), "safe-1")
+    checkEqual("T25 legacy command request identifier parsed", RunCommandPacketCodec.parseRequestIdentifier(["command": "safe-1"]), "safe-1")
+    checkEqual("T25 Android request body parses as run", RunCommandPacketCodec.parseRequest(["key": " safe-1 "]), .run("safe-1"))
+    checkEqual("T25 legacy request body parses as run", RunCommandPacketCodec.parseRequest(["command": "safe-1"]), .run("safe-1"))
+    checkEqual("T25 requestCommandList parses", RunCommandPacketCodec.parseRequest(["requestCommandList": true]), .requestCommandList)
+    checkEqual("T25 stop request parses", RunCommandPacketCodec.parseRequest(["stop": true]), .stop)
+    checkEqual("T25 setup request parses", RunCommandPacketCodec.parseRequest(["setup": true]), .setup)
+    checkEqual("T25 non-string key is invalid", RunCommandPacketCodec.parseRequest(["key": 5]), .invalid)
+    checkEqual("T25 empty request body is invalid", RunCommandPacketCodec.parseRequest([:]), .invalid)
+    check(
+        "T25 control requests are not run identifiers",
+        RunCommandPacketCodec.parseRequestIdentifier(["requestCommandList": true]) == nil
+            && RunCommandPacketCodec.parseRequestIdentifier(["stop": true]) == nil
+            && RunCommandPacketCodec.parseRequestIdentifier(["setup": true]) == nil
+    )
     checkEqual(
         "T25 request identifier trims surrounding whitespace",
         RunCommandPacketCodec.parseRequestIdentifier(["command": "  safe-1  "]),
@@ -3237,6 +3278,11 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
     checkEqual(
         "T25 policy resolves configured id",
         RunCommandPolicy.decision(body: ["command": "safe-1"], commands: commands),
+        .execute(safe)
+    )
+    checkEqual(
+        "T25 policy resolves Android key request body",
+        RunCommandPolicy.decision(body: ["key": "safe-1"], commands: commands),
         .execute(safe)
     )
     checkEqual(
@@ -3290,8 +3336,28 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
     check("T25 ignored/rejected requests record no execution", state.lastOutcome == nil)
     check("T25 ignored/rejected requests leave no pending confirmation", state.pendingConfirmation == nil)
     checkEqual(
+        "T25 requestCommandList handled without execution",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["requestCommandList": true], deviceId: "phone", now: t0),
+        .requestCommandList
+    )
+    checkEqual(
+        "T25 stop request handled",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["stop": true], deviceId: "phone", now: t0),
+        .stopRequested
+    )
+    checkEqual(
+        "T25 setup request ignored",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["setup": true], deviceId: "phone", now: t0),
+        .setupIgnored
+    )
+    checkEqual(
         "T25 paired connected safe command executes",
         state.handleRequest(isPaired: true, isConnected: true, body: ["command": "safe-1"], deviceId: "phone", now: t0),
+        .execute(safe)
+    )
+    checkEqual(
+        "T25 paired connected key request executes",
+        state.handleRequest(isPaired: true, isConnected: true, body: ["key": "safe-1"], deviceId: "phone", now: t0),
         .execute(safe)
     )
 
@@ -3399,13 +3465,48 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
         cancelled: false,
         timeoutSeconds: 0
     )
-    let outputBody = RunCommandPacketCodec.encodeOutputBody(failedOutcome)
-    checkEqual("T25 output packet carries command id", outputBody["command"] as? String, "danger-1")
-    checkEqual("T25 output packet carries exit code", outputBody["exitCode"] as? Int, 2)
-    checkEqual("T25 output packet combines stdout and stderr", outputBody["output"] as? String, "out\nerr\n[output truncated]")
-    checkEqual("T25 output packet carries error output", outputBody["errorOutput"] as? String, "err")
-    checkEqual("T25 output packet signals truncation", outputBody["truncated"] as? Bool, true)
+    let startedBody = RunCommandPacketCodec.encodeStartedBody(
+        commandDisplay: RunCommandPacketCodec.displayCommandString(for: destructive),
+        executionId: 7
+    )
+    checkEqual("T25 started packet signals commandStarted", startedBody["commandStarted"] as? Bool, true)
+    checkEqual("T25 started packet carries display command", startedBody["command"] as? String, "/bin/rm -rf .build")
+    checkEqual("T25 started packet carries integer id", startedBody["id"] as? Int, 7)
+
+    let outputBodies = RunCommandPacketCodec.encodeOutputBodies(outcome: failedOutcome, executionId: 7)
+    checkEqual("T25 failed outcome emits stdout and stderr packets", outputBodies.count, 2)
+    checkEqual("T25 stdout packet carries commandOutput flag", outputBodies.first?["commandOutput"] as? Bool, true)
+    checkEqual("T25 stdout packet carries stdout lines", outputBodies.first?["stdout"] as? [String], ["out"])
+    checkEqual("T25 stdout packet carries empty stderr", outputBodies.first?["stderr"] as? [String], [])
+    checkEqual("T25 stdout packet carries integer id", outputBodies.first?["id"] as? Int, 7)
+    checkEqual("T25 stderr packet carries stderr lines", outputBodies.last?["stderr"] as? [String], ["err"])
+    checkEqual("T25 stderr packet carries empty stdout", outputBodies.last?["stdout"] as? [String], [])
+
+    let failedFinished = RunCommandPacketCodec.encodeFinishedBody(outcome: failedOutcome, executionId: 7)
+    checkEqual("T25 finished packet carries commandFinished flag", failedFinished["commandFinished"] as? Bool, true)
+    checkEqual("T25 finished packet carries success false", failedFinished["success"] as? Bool, false)
+    checkEqual("T25 finished packet carries exit code", failedFinished["exitCode"] as? Int, 2)
+    checkEqual("T25 finished packet carries integer id", failedFinished["id"] as? Int, 7)
     check("T25 failed outcome is not success", !failedOutcome.succeeded)
+
+    let manyLines = RunCommandOutcome(
+        commandId: "many",
+        exitCode: 0,
+        stdout: (1...12).map { "out\($0)" }.joined(separator: "\n") + "\n",
+        stderr: "err1\r\nerr2\n",
+        truncated: false,
+        timedOut: false,
+        cancelled: false,
+        timeoutSeconds: 0
+    )
+    let manyBodies = RunCommandPacketCodec.encodeOutputBodies(outcome: manyLines, executionId: 9)
+    checkEqual("T25 output is chunked into 5-line packets", manyBodies.map { ($0["stdout"] as? [String])?.count ?? 0 }, [5, 5, 2, 0])
+    checkEqual("T25 stderr chunk is split to 5 lines max", manyBodies.map { ($0["stderr"] as? [String])?.count ?? 0 }, [0, 0, 0, 2])
+    checkEqual("T25 chunked stderr strips CRLF", manyBodies[3]["stderr"] as? [String], ["err1", "err2"])
+    checkEqual("T25 chunked stdout keeps order", manyBodies[2]["stdout"] as? [String], ["out11", "out12"])
+    checkEqual("T25 all chunks share execution id", Set(manyBodies.compactMap { $0["id"] as? Int }), Set([9]))
+    checkEqual("T25 line chunker returns no packets for empty output", RunCommandPacketCodec.lineChunks("").count, 0)
+    checkEqual("T25 line chunker handles maxLines cap", RunCommandPacketCodec.lineChunks("a\nb\nc", maxLines: 2), [["a", "b"], ["c"]])
 
     let timeoutOutcome = RunCommandOutcome(
         commandId: "slow-1",
@@ -3417,23 +3518,27 @@ private func testRunCommandProtocolPolicyAndConfirmation() {
         cancelled: false,
         timeoutSeconds: 30
     )
-    let timeoutBody = RunCommandPacketCodec.encodeOutputBody(timeoutOutcome)
-    checkEqual("T25 timed out outcome sends timeout exit code", timeoutBody["exitCode"] as? Int, 124)
-    checkEqual("T25 timed out outcome flags timeout", timeoutBody["timedOut"] as? Bool, true)
-    checkEqual(
-        "T25 timed out output explains failure",
-        timeoutBody["output"] as? String,
-        "slow\n[command timed out after 30s]"
-    )
+    let timeoutBody = RunCommandPacketCodec.encodeFinishedBody(outcome: timeoutOutcome, executionId: 8)
+    checkEqual("T25 timed out finished packet sends timeout exit code", timeoutBody["exitCode"] as? Int, 124)
+    checkEqual("T25 timed out finished packet is not success", timeoutBody["success"] as? Bool, false)
     check("T25 timed out outcome is never success", !timeoutOutcome.succeeded)
 
     let deniedOutcome = RunCommandOutcome.cancelledByUser(commandId: "danger-1")
     checkEqual("T25 denied confirmation uses cancelled exit code", deniedOutcome.exitCode, RunCommandExitCodes.cancelledByUser)
     check("T25 denied confirmation is never success", !deniedOutcome.succeeded)
     check("T25 denied confirmation output is explicit", deniedOutcome.outputText.contains("cancelled"))
+    let deniedBody = RunCommandPacketCodec.encodeFinishedBody(outcome: deniedOutcome, executionId: 10)
+    checkEqual("T25 denied confirmation finished packet is not success", deniedBody["success"] as? Bool, false)
+    checkEqual("T25 denied confirmation finished packet carries cancelled exit code", deniedBody["exitCode"] as? Int, -2)
     let removedOutcome = RunCommandOutcome.notConfigured(commandId: "danger-1")
     checkEqual("T25 removed command uses not-configured code", removedOutcome.exitCode, RunCommandExitCodes.notConfigured)
     check("T25 removed command is never success", !removedOutcome.succeeded)
+    let removedBody = RunCommandPacketCodec.encodeFinishedBody(outcome: removedOutcome, executionId: 11)
+    checkEqual("T25 removed command finished packet is not success", removedBody["success"] as? Bool, false)
+    checkEqual("T25 removed command finished packet carries not-configured code", removedBody["exitCode"] as? Int, -3)
+
+    var generator = RunCommandExecutionIDGenerator()
+    checkEqual("T25 execution id generator increments", [generator.allocate(), generator.allocate(), generator.allocate()], [1, 2, 3])
 }
 
 // MARK: - T26 (US-18): exact args/no shell, output bounds, exit codes and timeout
@@ -3587,7 +3692,7 @@ private func testRunCommandExecution() {
 
 private enum RunCommandProcessCodecHelper {
     static func exitCode(in outcome: RunCommandOutcome) -> Int? {
-        RunCommandPacketCodec.encodeOutputBody(outcome)["exitCode"] as? Int
+        RunCommandPacketCodec.encodeFinishedBody(outcome: outcome, executionId: 1)["exitCode"] as? Int
     }
 }
 
@@ -8675,6 +8780,135 @@ private func testLocalizationResolutionAndDisplayNames() {
     check("T47 every concrete language has labels", AppLanguage.concreteLanguages.allSatisfy { !$0.displayName(in: .en).isEmpty && !AppLanguage.systemDisplayName(in: $0).isEmpty && !AppLanguage.languageLabel(in: $0).isEmpty })
 }
 
+// MARK: - T50: remote capability parsing and plugin compatibility matrix
+
+private func testRemoteCapabilitiesAndCompatibility() {
+    print("\nT50 — remote capability parsing and plugin compatibility")
+
+    let unknown = RemoteCapabilities.parse(identityBody: [:])
+    checkEqual("T50 identity without capability fields is unknown", unknown, .unknown)
+    check("T50 unknown remote capabilities treat every plugin as supported",
+          PluginCompatibility.isSupported(pluginId: "inputsharing", remote: unknown))
+
+    let parsed = RemoteCapabilities.parse(identityBody: [
+        "incomingCapabilities": ["kdeconnect.ping", "kdeconnect.runcommand", "kdeconnect.runcommand.output", "  ", 5, NSNull()],
+        "outgoingCapabilities": ["kdeconnect.ping", "kdeconnect.runcommand.request", "kdeconnect.runcommand.request"],
+        "deviceId": "peer"
+    ])
+    checkEqual("T50 incoming capabilities parse strings and ignore malformed entries", parsed.incoming, Set(["kdeconnect.ping", "kdeconnect.runcommand", "kdeconnect.runcommand.output"]))
+    checkEqual("T50 outgoing capabilities parse and deduplicate", parsed.outgoing, Set(["kdeconnect.ping", "kdeconnect.runcommand.request"]))
+    check("T50 identity with capability arrays is known", parsed.known)
+    checkEqual("T50 malformed capability values produce empty known sets",
+               RemoteCapabilities.parse(identityBody: ["incomingCapabilities": 42, "outgoingCapabilities": [true]]),
+               RemoteCapabilities(incoming: [], outgoing: [], known: true))
+
+    // Realistic KDE Connect Android 1.34+ capability sets (no shareinputdevices plugin).
+    let androidIncoming: Set<String> = [
+        "kdeconnect.pair", "kdeconnect.ping", "kdeconnect.battery.request",
+        "kdeconnect.notification", "kdeconnect.notification.request",
+        "kdeconnect.clipboard", "kdeconnect.clipboard.connect", "kdeconnect.clipboard.file",
+        "kdeconnect.telephony.request_mute", "kdeconnect.findmyphone.request",
+        "kdeconnect.share.request",
+        "kdeconnect.sms.request", "kdeconnect.sms.request_conversations",
+        "kdeconnect.sms.request_conversation", "kdeconnect.sms.request_attachment",
+        "kdeconnect.contacts.response_uids_timestamps", "kdeconnect.contacts.response_vcards",
+        "kdeconnect.lock.request", "kdeconnect.connectivity_report.request",
+        "kdeconnect.runcommand", "kdeconnect.runcommand.output",
+        "kdeconnect.mpris", "kdeconnect.mpris.request",
+        "kdeconnect.systemvolume", "kdeconnect.systemvolume.request",
+        "kdeconnect.mousepad.request", "kdeconnect.mousepad.keyboardstate",
+        "kdeconnect.digitizer", "kdeconnect.digitizer.session"
+    ]
+    let androidOutgoing: Set<String> = [
+        "kdeconnect.pair", "kdeconnect.ping", "kdeconnect.battery",
+        "kdeconnect.notification", "kdeconnect.notification.request",
+        "kdeconnect.notification.reply", "kdeconnect.notification.action",
+        "kdeconnect.clipboard", "kdeconnect.clipboard.connect",
+        "kdeconnect.telephony", "kdeconnect.findmyphone.request",
+        "kdeconnect.share.request",
+        "kdeconnect.sms.messages", "kdeconnect.sms.attachment_file",
+        "kdeconnect.contacts.request_all_uids_timestamps", "kdeconnect.contacts.request_vcards_by_uid",
+        "kdeconnect.lock", "kdeconnect.connectivity_report",
+        "kdeconnect.runcommand.request",
+        "kdeconnect.mpris", "kdeconnect.mpris.request",
+        "kdeconnect.systemvolume", "kdeconnect.systemvolume.request",
+        "kdeconnect.mousepad.request", "kdeconnect.mousepad.keyboardstate",
+        "kdeconnect.remotekeyboard", "kdeconnect.presenter",
+        "kdeconnect.digitizer", "kdeconnect.digitizer.session"
+    ]
+    let android = RemoteCapabilities(incoming: androidIncoming, outgoing: androidOutgoing, known: true)
+    check("T50 Android-like inputsharing is unsupported", !PluginCompatibility.isSupported(pluginId: "inputsharing", remote: android))
+    for id in ["presenter", "mousepad", "remotekeyboard", "digitizer", "runcommand",
+               "mpriscontrol", "mprisremote", "systemvolume", "notification", "clipboard",
+               "sms", "contacts", "ping", "findmyphone", "share", "lockdevice", "battery"] {
+        check("T50 Android-like \(id) is supported", PluginCompatibility.isSupported(pluginId: id, remote: android))
+    }
+    check("T50 Android notification receive supports sendnotifications",
+          PluginCompatibility.isSupported(pluginId: "sendnotifications", remote: android))
+    check("T50 absent remote incoming notification grays out sendnotifications",
+          !PluginCompatibility.isSupported(
+            pluginId: "sendnotifications",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.ping"], outgoing: ["kdeconnect.notification"], known: true)
+          ))
+    check("T50 sendnotifications only checks remote incoming notification",
+          PluginCompatibility.isSupported(
+            pluginId: "sendnotifications",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.notification"], outgoing: [], known: true)
+          ))
+    check("T50 mousepad outgoing-only plugin requires remote outgoing match",
+          !PluginCompatibility.isSupported(
+            pluginId: "mousepad",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.mousepad.request"], outgoing: [], known: true)
+          ))
+    check("T50 presenter requires remote outgoing presenter",
+          !PluginCompatibility.isSupported(
+            pluginId: "presenter",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.presenter"], outgoing: [], known: true)
+          ))
+    check("T50 remotesystemvolume delegates to systemvolume when supported",
+          PluginCompatibility.isSupported(pluginId: "remotesystemvolume", remote: android))
+    check("T50 remotesystemvolume delegates to systemvolume when unsupported",
+          !PluginCompatibility.isSupported(
+            pluginId: "remotesystemvolume",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.ping"], outgoing: ["kdeconnect.ping"], known: true)
+          ))
+    check("T50 screensaver-inhibit local-only is always supported",
+          PluginCompatibility.isSupported(
+            pluginId: "screensaver-inhibit",
+            remote: RemoteCapabilities(incoming: [], outgoing: [], known: true)
+          ))
+    check("T50 inputsharing supported by desktop shareinputdevices either direction",
+          PluginCompatibility.isSupported(
+            pluginId: "inputsharing",
+            remote: RemoteCapabilities(incoming: ["kdeconnect.shareinputdevices"], outgoing: [], known: true)
+          )
+            && PluginCompatibility.isSupported(
+                pluginId: "inputsharing",
+                remote: RemoteCapabilities(incoming: [], outgoing: ["kdeconnect.shareinputdevices.request"], known: true)
+            ))
+    check("T50 inputsharing not inferred from mousepad.request overlap",
+          !PluginCompatibility.isSupported(
+            pluginId: "inputsharing",
+            remote: RemoteCapabilities(
+                incoming: ["kdeconnect.mousepad.request"],
+                outgoing: ["kdeconnect.mousepad.request"],
+                known: true
+            )
+          ))
+    check("T50 empty known remote capabilities gray out capability plugins",
+          !PluginCompatibility.isSupported(
+            pluginId: "ping",
+            remote: RemoteCapabilities(incoming: [], outgoing: [], known: true)
+          ))
+    check("T50 unknown plugin id is not grayed out",
+          PluginCompatibility.isSupported(
+            pluginId: "custom-plugin",
+            remote: RemoteCapabilities(incoming: [], outgoing: [], known: true)
+          ))
+    check("T50 unsupported message key is set",
+          !PluginCompatibility.unsupportedMessageKey.isEmpty)
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -8726,6 +8960,7 @@ testSMSAttachmentMatching()
 testLocalizationResolutionAndDisplayNames()
 testPresenterPointerOverlayAndMousepadMapping()
 testPreferencesCategories()
+testRemoteCapabilitiesAndCompatibility()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

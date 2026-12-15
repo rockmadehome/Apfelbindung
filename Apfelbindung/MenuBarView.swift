@@ -156,6 +156,12 @@ private struct DeviceCard: View {
     @ObservedObject private var manager = DeviceManager.shared
 
     private var isOnline: Bool { device.connectionState == .paired }
+    private var pingSupported: Bool { device.isPluginSupported("ping") }
+    private var findSupported: Bool { device.isPluginSupported("findmyphone") }
+    private var sendSupported: Bool { device.isPluginSupported("share") }
+    private var hasUnsupportedQuickAction: Bool {
+        !pingSupported || !findSupported || !sendSupported
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -212,24 +218,48 @@ private struct DeviceCard: View {
             .accessibilityAddTraits(.isButton)
 
             HStack(spacing: 6) {
-                ActionChip(String(localized: "Ping"), icon: "bell", disabled: !isOnline) {
+                ActionChip(
+                    String(localized: "Ping"),
+                    icon: "bell",
+                    disabled: !isOnline || !pingSupported,
+                    helpText: pingSupported ? nil : device.unsupportedFeatureMessage
+                ) {
+                    guard device.isPluginSupported("ping") else { return }
                     manager.selectDevice(device.id)
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip(String(localized: "Find"), icon: "location", disabled: !isOnline) {
+                ActionChip(
+                    String(localized: "Find"),
+                    icon: "location",
+                    disabled: !isOnline || !findSupported,
+                    helpText: findSupported ? nil : device.unsupportedFeatureMessage
+                ) {
+                    guard device.isPluginSupported("findmyphone") else { return }
                     manager.selectDevice(device.id)
                     (device.plugins["findmyphone"] as? FindMyPhonePlugin)?.ringPhone()
                 }
                 .frame(maxWidth: .infinity)
-                ActionChip(String(localized: "Send"), icon: "paperplane", disabled: !isOnline) {
+                ActionChip(
+                    String(localized: "Send"),
+                    icon: "paperplane",
+                    disabled: !isOnline || !sendSupported,
+                    helpText: sendSupported ? nil : device.unsupportedFeatureMessage
+                ) {
+                    guard device.isPluginSupported("share") else { return }
                     manager.selectDevice(device.id)
                     AppDelegate.instance?.sendFileFor(device: device)
                 }
                 .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 6)
+            .padding(.bottom, hasUnsupportedQuickAction ? 4 : 6)
+
+            if hasUnsupportedQuickAction {
+                UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 6)
+            }
 
             Divider().padding(.horizontal, 14)
         }
@@ -248,13 +278,15 @@ private struct ActionChip: View {
     let title: String
     let icon: String
     var disabled: Bool = false
+    var helpText: String? = nil
     let action: () -> Void
     @State private var hovered = false
 
-    init(_ title: String, icon: String, disabled: Bool = false, action: @escaping () -> Void) {
+    init(_ title: String, icon: String, disabled: Bool = false, helpText: String? = nil, action: @escaping () -> Void) {
         self.title = title
         self.icon = icon
         self.disabled = disabled
+        self.helpText = helpText
         self.action = action
     }
 
@@ -278,7 +310,9 @@ private struct ActionChip: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled)
+        .help(helpText ?? title)
         .accessibilityLabel(title)
+        .accessibilityHint(helpText ?? "")
     }
 }
 

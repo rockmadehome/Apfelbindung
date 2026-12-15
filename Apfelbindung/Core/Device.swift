@@ -12,6 +12,9 @@ class Device: ObservableObject, Identifiable {
     @Published var connectionState: ConnectionState = .disconnected
     @Published var batteryLevel: Int = -1
     @Published var batteryCharging: Bool = false
+    @Published var remoteIncomingCapabilities: Set<String> = []
+    @Published var remoteOutgoingCapabilities: Set<String> = []
+    @Published var capabilitiesKnown: Bool = false
     var tcpPort: UInt16 = 0
     var plugins: [String: any PluginProtocol] = [:]
     var kdeConn: KDEConnection?
@@ -22,7 +25,50 @@ class Device: ObservableObject, Identifiable {
         self.type = type
         if Config.shared.isPaired(deviceId: id) {
             self.connectionState = .paired
+            if let capabilities = Config.shared.remoteCapabilities(for: id) {
+                self.remoteIncomingCapabilities = capabilities.incoming
+                self.remoteOutgoingCapabilities = capabilities.outgoing
+                self.capabilitiesKnown = capabilities.known
+            }
         }
+    }
+
+    var remoteCapabilities: RemoteCapabilities {
+        RemoteCapabilities(
+            incoming: remoteIncomingCapabilities,
+            outgoing: remoteOutgoingCapabilities,
+            known: capabilitiesKnown
+        )
+    }
+
+    /// Applies capabilities parsed from an identity packet. Unknown/partial
+    /// payloads are ignored; persistence is reserved for authenticated paired
+    /// identities so UDP discovery cannot poison paired behavior.
+    @discardableResult
+    func applyRemoteCapabilities(_ capabilities: RemoteCapabilities, persist: Bool = false) -> Bool {
+        guard capabilities.known else { return false }
+        let changed = remoteIncomingCapabilities != capabilities.incoming
+            || remoteOutgoingCapabilities != capabilities.outgoing
+            || !capabilitiesKnown
+        remoteIncomingCapabilities = capabilities.incoming
+        remoteOutgoingCapabilities = capabilities.outgoing
+        capabilitiesKnown = capabilities.known
+        if persist {
+            Config.shared.saveRemoteCapabilities(capabilities, for: id)
+        }
+        return changed
+    }
+
+    func isPluginSupported(_ id: String) -> Bool {
+        PluginCompatibility.isSupported(pluginId: id, remote: remoteCapabilities)
+    }
+
+    func isPluginSupported(_ manifest: PluginManifest) -> Bool {
+        PluginCompatibility.isSupported(manifest: manifest, remote: remoteCapabilities)
+    }
+
+    var unsupportedFeatureMessage: String {
+        PluginCompatibility.unsupportedMessage
     }
 
     func send(_ packet: NetworkPacket) {

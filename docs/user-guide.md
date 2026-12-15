@@ -143,6 +143,31 @@ Updates, Privacy, About) so all categories remain visible in all 8 languages and
 Plugins that are disabled for a device ignore that device's packets and show as disabled in
 the UI; enabling or disabling a plugin for one device does not change another device.
 
+### Compatibility with the remote KDE Connect client
+
+Apfelbindung reads the `incomingCapabilities` and `outgoingCapabilities` arrays from the
+remote device's `kdeconnect.identity` packets (and retains the last known set per paired device
+across relaunches). If the remote client does not advertise the capability a feature needs,
+that feature is shown grayed out with a **Not supported** badge and a localized explanation
+instead of actionable controls: plugin toggles in **Settings → Plugins** and the device
+overview grid are disabled, quick actions and cards are disabled or replaced by an
+unsupported card, and the relevant action buttons in Messages, Commands, Remote Input and the
+Presenter window are disabled. Local data management (for example editing the command list)
+remains available. Before identity capabilities are received, features are treated as
+supported to avoid false warnings, and the UI updates live when capabilities arrive or change.
+
+The message is shown in the currently selected language, for example:
+
+- English: “This feature is not supported by the KDE Connect client on the other machine.”
+- Español: “Esta función no es compatible con el cliente de KDE Connect de la otra máquina.”
+- Deutsch: “Diese Funktion wird vom KDE Connect-Client auf dem anderen Gerät nicht unterstützt.”
+
+The same localized message is available in all 8 languages (français, português, italiano,
+日本語, 简体中文). In particular, **Input Sharing** requires a remote client that supports
+`kdeconnect.shareinputdevices`; current KDE Connect Android clients do not ship that plugin,
+so the Input Sharing toggle is disabled with this message on an Android phone. Input Sharing
+works only with a compatible desktop KDE Connect client that advertises the capability.
+
 ## Features
 
 ### Notifications and calls
@@ -207,13 +232,35 @@ the UI; enabling or disabling a plugin for one device does not change another de
 
 - Open the **Commands** section to manage a persistent list of commands (name, executable,
   arguments, and **Requires explicit confirmation on the Mac before running**).
-- Commands are announced to paired devices with the Run Commands plugin enabled. When the
-  phone asks to run one, Apfelbindung launches the executable directly with its arguments—no
-  shell interpolation. Relative paths and unknown commands are rejected.
+- Make sure the **Run Commands** plugin is enabled for the device in **Settings → Plugins**
+  and in KDE Connect on Android (**Settings → Plugin settings → Run Commands**), then
+  reconnect the phone if needed.
+- Commands are announced using the upstream KDE Connect Android/desktop Run Commands protocol:
+  `kdeconnect.runcommand` carries `commandList` as a JSON string mapping each command key to
+  `{"name": …, "command": …}` plus `canAddCommand: false`; incoming
+  `kdeconnect.runcommand.request` packets handle `requestCommandList`, `stop`, `setup`
+  (ignored) and `key` (legacy `command` also accepted). Execution reports
+  `kdeconnect.runcommand.output` packets with an incrementing integer id:
+  `commandStarted`, chunked `commandOutput` (`stdout`/`stderr` arrays, at most 5 lines per
+  packet), and `commandFinished` with `success` and `exitCode`.
+- When the phone asks to run a command, Apfelbindung launches the executable directly with its
+  arguments—no shell interpolation. Relative paths and unknown commands are rejected.
 - Commands marked for confirmation show an **Allow & Execute** / **Deny** dialog on the Mac;
-  dismissing the dialog denies the request. Output, stderr, exit code, timeout (30 seconds),
-  and truncation (16 KB per stream) are shown in the Commands view and returned to the phone.
+  dismissing the dialog denies the request and returns a failed/cancelled result to the phone.
+  Output, stderr, exit code, timeout (30 seconds), and truncation (16 KB per stream) are shown
+  in the Commands view and returned to the phone.
 - The executable path must be absolute or start with `~/` (for example `/usr/bin/osascript`).
+- **Mock phone request** (test without Android): the Commands view includes a **Mock phone
+  request** card. Click **Safe sample** to create (or select, if already present) a
+  `/bin/echo` command with argument `Hola desde Apfelbindung` (no confirmation), or
+  **Confirmation sample** to create `/bin/echo` with `Confirmado` and confirmation required.
+  Choose a command in the picker and click **Simulate request**. The simulation builds the
+  same `kdeconnect.runcommand.request` packet with `key` and calls the same plugin handler as
+  an incoming phone request, so the confirmation sheet, output card, logs and result handling
+  are identical to the Android path. It requires a paired, connected device with the Run
+  Commands plugin enabled; otherwise the card explains the missing requirement. If the remote
+  client does not support Run Commands, the card is disabled with the localized unsupported
+  message.
 
 ### Remote input, presenter and screen sharing
 
@@ -239,9 +286,14 @@ the UI; enabling or disabling a plugin for one device does not change another de
   sessions, requires Accessibility, rejects malformed/out-of-range packets, and releases the
   session at session end or device disconnect.
 - **Input Sharing** shares this Mac's keyboard and mouse with a paired device using a
-  listen-only event tap. It requires both **Accessibility** and **Input Monitoring**; there is
-  a **Kill Switch: Release Input** button, and disabling the toggle, disconnecting, receiving a
-  stop request, or quitting releases capture immediately. Control returns to the Mac.
+  listen-only event tap. It requires both **Accessibility** and **Input Monitoring**, and a
+  remote KDE Connect client that supports `kdeconnect.shareinputdevices` (compatible desktop
+  clients). Current KDE Connect Android clients do not include that plugin, so the toggle is
+  disabled and grayed out with the localized **Not supported** message instead of trying to
+  start capture. On compatible remotes, there is a **Kill Switch: Release Input** button, and
+  disabling the toggle, disconnecting, receiving a stop request, or quitting releases capture
+  immediately. Control returns to the Mac; the kill switch remains available even when the
+  remote is unsupported.
 
 ### Find, lock, battery and connectivity
 

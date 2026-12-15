@@ -19,6 +19,8 @@ struct MessagesView: View {
     }
 
     private var isOnline: Bool { device.connectionState == .paired }
+    private var smsSupported: Bool { device.isPluginSupported("sms") }
+    private var canSendRemote: Bool { isOnline && smsSupported && smsPlugin != nil }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -60,7 +62,16 @@ struct MessagesView: View {
             .padding(.top, 14)
             .padding(.bottom, 10)
 
-            if smsPlugin == nil {
+            if !smsSupported {
+                BannerView(
+                    icon: "exclamationmark.triangle.fill",
+                    title: String(localized: "Not supported"),
+                    message: device.unsupportedFeatureMessage,
+                    tint: AppTheme.amber
+                )
+                .padding(.horizontal, 10)
+                .padding(.bottom, 8)
+            } else if smsPlugin == nil {
                 BannerView(
                     icon: "exclamationmark.triangle.fill",
                     title: String(localized: "SMS plugin disabled"),
@@ -97,7 +108,7 @@ struct MessagesView: View {
                     EmptyStatePane(
                         icon: "message",
                         title: String(localized: "No Conversations"),
-                        message: isOnline && smsPlugin != nil
+                        message: canSendRemote
                             ? String(format: String(localized: "Pulling conversations from %@…"), device.name)
                             : String(localized: "Connect a paired device with SMS enabled to see messages.")
                     )
@@ -137,11 +148,12 @@ struct MessagesView: View {
     }
 
     private func requestConversation(_ threadId: Int64) {
+        guard smsSupported else { return }
         smsPlugin?.requestConversation(threadId: threadId)
     }
 
     private func markRead(threadId: Int64) {
-        if let plugin = smsPlugin {
+        if smsSupported, let plugin = smsPlugin {
             plugin.markThreadRead(threadId: threadId)
         } else {
             _ = smsStore.markThreadRead(deviceId: device.id, threadId: threadId)
@@ -150,7 +162,8 @@ struct MessagesView: View {
 
     private func sendSMS() {
         let trimmed = messageText
-        guard !trimmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+        guard smsSupported,
+              !trimmed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let threadId = selectedThreadId,
               let convo = conversations.first(where: { $0.id == threadId }),
               let plugin = smsPlugin else { return }
@@ -181,7 +194,7 @@ struct MessagesView: View {
                     EmptyStatePane(
                         icon: "bubble.left.and.bubble.right",
                         title: String(localized: "No messages yet"),
-                        message: isOnline && smsPlugin != nil
+                        message: canSendRemote
                             ? String(format: String(localized: "Messages will appear when %@ returns this conversation."), device.name)
                             : String(localized: "Connect the device to load this conversation.")
                     )
@@ -192,7 +205,7 @@ struct MessagesView: View {
                                 ForEach(msgs) { msg in
                                     MessageBubbleRow(
                                         message: msg,
-                                        isOnline: isOnline,
+                                        isOnline: canSendRemote,
                                         onRetryDelivery: { smsPlugin?.retrySMS(messageID: msg.id) },
                                         onDiscardDelivery: { smsPlugin?.discardSMS(messageID: msg.id) },
                                         onDownloadAttachment: { attachment in
@@ -268,7 +281,7 @@ struct MessagesView: View {
                     markRead(threadId: threadId)
                 }
                 .controlSize(.small)
-                .disabled(convo.unreadCount == 0)
+                .disabled(convo.unreadCount == 0 || !smsSupported)
             }
             Button("Refresh") {
                 if let threadId = selectedThreadId {
@@ -276,7 +289,7 @@ struct MessagesView: View {
                 }
             }
             .controlSize(.small)
-            .disabled(smsPlugin == nil || !isOnline)
+            .disabled(smsPlugin == nil || !isOnline || !smsSupported)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -287,18 +300,18 @@ struct MessagesView: View {
             TextField("Type a message…", text: $messageText)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { sendSMS() }
-                .disabled(smsPlugin == nil)
+                .disabled(smsPlugin == nil || !smsSupported)
             Button(action: sendSMS) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.system(size: 22))
                     .foregroundColor(
-                        messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || smsPlugin == nil
+                        messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || smsPlugin == nil || !smsSupported
                             ? .secondary
                             : AppTheme.green
                     )
             }
             .buttonStyle(.plain)
-            .disabled(messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || smsPlugin == nil)
+            .disabled(messageText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || smsPlugin == nil || !smsSupported)
             .accessibilityLabel("Send message")
         }
         .padding(.horizontal, 12)
@@ -529,9 +542,11 @@ private struct MessageBubbleRow: View {
             Button("Retry", action: onRetryDelivery)
                 .buttonStyle(.link)
                 .font(.system(size: 9, weight: .semibold))
+                .disabled(!isOnline)
             Button("Discard", action: onDiscardDelivery)
                 .buttonStyle(.link)
                 .font(.system(size: 9))
+                .disabled(!isOnline)
         }
     }
 }

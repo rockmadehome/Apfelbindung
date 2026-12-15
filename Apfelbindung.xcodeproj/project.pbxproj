@@ -83,6 +83,7 @@
 		A10000000000000000000091 /* LocalizationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000091 /* LocalizationManager.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
+		A10000000000000000000092 /* PluginCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000092 /* PluginCompatibility.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
 		A10000000000000000000028 /* PairingPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* PairingPolicy.swift */; };
 		A10000000000000000000029 /* PayloadTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* PayloadTransfer.swift */; };
@@ -128,6 +129,7 @@
 		A30000000000000000000019 /* PairingPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* PairingPolicy.swift */; };
 		A30000000000000000000020 /* PayloadTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* PayloadTransfer.swift */; };
 		A30000000000000000000021 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
+		A30000000000000000000092 /* PluginCompatibility.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000092 /* PluginCompatibility.swift */; };
 		A30000000000000000000022 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
 		A30000000000000000000023 /* ReconnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* ReconnectPolicy.swift */; };
 		A30000000000000000000024 /* RunCommandStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004D /* RunCommandStore.swift */; };
@@ -209,6 +211,7 @@
 		B1000000000000000000001A /* KeepAliveProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepAliveProfile.swift; sourceTree = "<group>"; };
 		B10000000000000000000025 /* ConnectionPacket.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionPacket.swift; sourceTree = "<group>"; };
 		B10000000000000000000026 /* PluginManifest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginManifest.swift; sourceTree = "<group>"; };
+		B10000000000000000000092 /* PluginCompatibility.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCompatibility.swift; sourceTree = "<group>"; };
 		B10000000000000000000027 /* PluginRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginRegistry.swift; sourceTree = "<group>"; };
 		B10000000000000000000028 /* PairingPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPolicy.swift; sourceTree = "<group>"; };
 		B10000000000000000000029 /* PayloadTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PayloadTransfer.swift; sourceTree = "<group>"; };
@@ -396,6 +399,7 @@
 				B1000000000000000000001A /* KeepAliveProfile.swift */,
 				B10000000000000000000025 /* ConnectionPacket.swift */,
 				B10000000000000000000026 /* PluginManifest.swift */,
+				B10000000000000000000092 /* PluginCompatibility.swift */,
 				B10000000000000000000027 /* PluginRegistry.swift */,
 				B10000000000000000000028 /* PairingPolicy.swift */,
 				B10000000000000000000029 /* PayloadTransfer.swift */,
@@ -595,6 +599,7 @@
 				A1000000000000000000001A /* KeepAliveProfile.swift in Sources */,
 				A10000000000000000000025 /* ConnectionPacket.swift in Sources */,
 				A10000000000000000000026 /* PluginManifest.swift in Sources */,
+				A10000000000000000000092 /* PluginCompatibility.swift in Sources */,
 				A10000000000000000000027 /* PluginRegistry.swift in Sources */,
 				A10000000000000000000028 /* PairingPolicy.swift in Sources */,
 				A10000000000000000000029 /* PayloadTransfer.swift in Sources */,
@@ -700,6 +705,7 @@
 				A30000000000000000000019 /* PairingPolicy.swift in Sources */,
 				A30000000000000000000020 /* PayloadTransfer.swift in Sources */,
 				A30000000000000000000021 /* PluginManifest.swift in Sources */,
+				A30000000000000000000092 /* PluginCompatibility.swift in Sources */,
 				A30000000000000000000022 /* PluginRegistry.swift in Sources */,
 				A30000000000000000000023 /* ReconnectPolicy.swift in Sources */,
 				A30000000000000000000024 /* RunCommandStore.swift in Sources */,

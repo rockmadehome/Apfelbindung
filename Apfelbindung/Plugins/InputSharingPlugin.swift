@@ -487,6 +487,16 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
             return
         }
 
+        guard device.isPluginSupported("inputsharing") else {
+            _ = lifecycle.setUserEnabled(false, decision: .stopCapture)
+            capture.stop()
+            requiresAccessibilityPermission = false
+            lastError = device.unsupportedFeatureMessage
+            publishState()
+            KLog.log("[InputSharing] Sharing blocked: remote client does not support input sharing", level: .warn)
+            return
+        }
+
         let permission = capture.currentPermission(requestListenAccessIfNeeded: true)
         permissionState = permission
         let decision = InputSharingPolicy.decision(
@@ -593,6 +603,14 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
             }
         case .enableRequested:
             lastIncomingRequestAt = Date()
+            guard device.isPluginSupported("inputsharing") else {
+                _ = lifecycle.incomingDisable()
+                capture.stop()
+                lastError = device.unsupportedFeatureMessage
+                publishState()
+                KLog.log("[InputSharing] Ignoring remote enable request: remote client does not support input sharing", level: .warn)
+                return
+            }
             let permission = capture.currentPermission(requestListenAccessIfNeeded: false)
             permissionState = permission
             let decision = InputSharingPolicy.decision(
@@ -725,12 +743,12 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
     // MARK: - Outgoing capture
 
     private func transmitCapturedPacket(_ packet: InputCapturePacket) {
-        guard isDevicePaired, isPluginEnabled else { return }
+        guard isDevicePaired, isPluginEnabled, device.isPluginSupported("inputsharing") else { return }
         transmit(packet)
     }
 
     private func transmit(_ packet: InputCapturePacket) {
-        guard isDevicePaired, isPluginEnabled else { return }
+        guard isDevicePaired, isPluginEnabled, device.isPluginSupported("inputsharing") else { return }
         let body = packet.body.mapValues { AnyCodable($0.anyValue) }
         device.send(NetworkPacket(type: packet.type, body: body))
     }
@@ -745,6 +763,15 @@ final class InputSharingPlugin: PluginProtocol, ObservableObject {
         let status = input.refreshPermissionStatus()
         accessibilityStatus = status
 
+        if lifecycle.isSharingEnabled && !device.isPluginSupported("inputsharing") {
+            _ = lifecycle.setUserEnabled(false, decision: .stopCapture)
+            capture.stop()
+            requiresAccessibilityPermission = false
+            lastError = device.unsupportedFeatureMessage
+            publishState()
+            KLog.log("[InputSharing] Sharing stopped: remote client does not support input sharing", level: .warn)
+            return
+        }
         if lifecycle.isSharingEnabled && !capture.permissionState.canCapture {
             _ = lifecycle.permissionRevoked()
             requiresAccessibilityPermission = true

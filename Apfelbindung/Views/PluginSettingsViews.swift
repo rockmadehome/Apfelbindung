@@ -46,11 +46,12 @@ struct PluginListView: View {
     @ViewBuilder
     private func pluginRow(_ manifest: PluginManifest) -> some View {
         let enabled = config.enabledPlugins(for: device.id).contains(manifest.id)
+        let supported = device.isPluginSupported(manifest)
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Image(systemName: manifest.iconName)
                     .frame(width: 18)
-                    .foregroundColor(enabled ? AppTheme.green : .secondary)
+                    .foregroundColor((enabled && supported) ? AppTheme.green : .secondary)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
@@ -62,16 +63,24 @@ struct PluginListView: View {
                         if !manifest.defaultEnabled && manifest.id != "sendnotifications" {
                             StatusBadge(text: String(localized: "Default off"), color: .secondary)
                         }
+                        if !supported {
+                            StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                        }
                     }
                     Text(manifest.description)
                         .font(.system(size: 10))
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if !supported {
+                        UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                            .padding(.top, 2)
+                    }
                 }
                 Spacer()
                 Toggle("", isOn: Binding(
                     get: { config.enabledPlugins(for: device.id).contains(manifest.id) },
                     set: { on in
+                        guard device.isPluginSupported(manifest) else { return }
                         var enabledPlugins = config.enabledPlugins(for: device.id)
                         if on { enabledPlugins.insert(manifest.id) }
                         else { enabledPlugins.remove(manifest.id) }
@@ -82,11 +91,13 @@ struct PluginListView: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
                 .labelsHidden()
+                .disabled(!supported)
                 .accessibilityLabel(Text(String(format: String(localized: "%@ for %@"), manifest.displayName, device.name)))
             }
             .padding(.vertical, 4)
+            .opacity(supported ? 1 : 0.62)
 
-            if enabled {
+            if enabled && supported {
                 if manifest.id == "notification" {
                     Button("Notification apps…") { showNotificationApps = true }
                         .controlSize(.small)
@@ -143,7 +154,17 @@ struct SFTPPanelView: View {
     var compact: Bool = false
 
     var body: some View {
-        if let plugin = device.plugins["sftp"] as? SFTPPlugin {
+        if !device.isPluginSupported("sftp") {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    Text("SFTP")
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+            }
+            .opacity(0.75)
+        } else if let plugin = device.plugins["sftp"] as? SFTPPlugin {
             SFTPPluginPanel(device: device, plugin: plugin, compact: compact)
         } else {
             VStack(alignment: .leading, spacing: 6) {
@@ -363,6 +384,18 @@ struct SendNotificationsPanelView: View {
     }
 
     var body: some View {
+        if !device.isPluginSupported("sendnotifications") {
+            UnsupportedFeatureCard(
+                title: String(localized: "Send Mac notifications to phone"),
+                message: device.unsupportedFeatureMessage,
+                systemImage: "paperplane.fill"
+            )
+        } else {
+            cardContent
+        }
+    }
+
+    private var cardContent: some View {
         CardView {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 8) {
@@ -392,6 +425,7 @@ struct SendNotificationsPanelView: View {
                 Toggle("Enable experimental Mac-to-phone notifications for this device", isOn: Binding(
                     get: { config.sendNotificationsEnabled(for: device.id) },
                     set: { on in
+                        guard device.isPluginSupported("sendnotifications") else { return }
                         if let plugin {
                             plugin.setExperimentalEnabled(on)
                         } else {
@@ -528,30 +562,42 @@ struct NotificationAppsSettings: View {
             let comparison = (apps[$0] ?? $0).localizedStandardCompare(apps[$1] ?? $1)
             return comparison == .orderedSame ? $0 < $1 : comparison == .orderedAscending
         }
+        let supported = device.isPluginSupported("notification")
         VStack(alignment: .leading, spacing: 12) {
-            Text(String(format: String(localized: "Notification apps — %@"), device.name)).font(.headline)
-            Text("Choose which apps can show notifications on this Mac. Apps appear here once they send a notification.")
-            Text("To stop an app before it sends anything, change the notification plugin settings in KDE Connect on Android. macOS does not let Apfelbindung forward notifications from other Mac apps.")
-            if packages.isEmpty {
-                Text("No apps seen yet.").foregroundStyle(.secondary)
-                    .frame(maxHeight: .infinity)
+            HStack {
+                Text(String(format: String(localized: "Notification apps — %@"), device.name)).font(.headline)
+                if !supported {
+                    StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                }
+            }
+            if !supported {
+                UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                Spacer()
             } else {
-                List(packages, id: \.self) { package in
-                    Toggle(isOn: Binding(
-                        get: { config.receivesNotifications(from: package, for: device.id) },
-                        set: { enabled in
-                            config.setReceivesNotifications(enabled, from: package, for: device.id)
-                            if enabled {
-                                (device.plugins["notification"] as? NotificationPlugin)?.requestNotifications()
-                            } else {
-                                NotificationStore.shared.hideNotifications(for: device.id, packageName: package)
+                Text("Choose which apps can show notifications on this Mac. Apps appear here once they send a notification.")
+                Text("To stop an app before it sends anything, change the notification plugin settings in KDE Connect on Android. macOS does not let Apfelbindung forward notifications from other Mac apps.")
+                if packages.isEmpty {
+                    Text("No apps seen yet.").foregroundStyle(.secondary)
+                        .frame(maxHeight: .infinity)
+                } else {
+                    List(packages, id: \.self) { package in
+                        Toggle(isOn: Binding(
+                            get: { config.receivesNotifications(from: package, for: device.id) },
+                            set: { enabled in
+                                guard device.isPluginSupported("notification") else { return }
+                                config.setReceivesNotifications(enabled, from: package, for: device.id)
+                                if enabled {
+                                    (device.plugins["notification"] as? NotificationPlugin)?.requestNotifications()
+                                } else {
+                                    NotificationStore.shared.hideNotifications(for: device.id, packageName: package)
+                                }
                             }
-                        }
-                    )) {
-                        VStack(alignment: .leading) {
-                            Text(apps[package] ?? package)
-                            if !package.hasPrefix("app:") {
-                                Text(package).font(.caption).foregroundStyle(.secondary)
+                        )) {
+                            VStack(alignment: .leading) {
+                                Text(apps[package] ?? package)
+                                if !package.hasPrefix("app:") {
+                                    Text(package).font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }

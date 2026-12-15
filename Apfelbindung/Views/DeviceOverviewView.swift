@@ -140,7 +140,12 @@ private struct MacMediaCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["mpriscontrol"] as? MediaControlPlugin {
+        if !device.isPluginSupported("mpriscontrol") {
+            UnsupportedFeatureCard(
+                title: String(localized: "Playing now · Mac"),
+                message: device.unsupportedFeatureMessage
+            )
+        } else if let plugin = device.plugins["mpriscontrol"] as? MediaControlPlugin {
             MacMediaContent(plugin: plugin, device: device)
         } else {
             PluginDisabledCard(
@@ -271,7 +276,12 @@ private struct PhoneMediaCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["mprisremote"] as? MediaRemotePlugin {
+        if !device.isPluginSupported("mprisremote") {
+            UnsupportedFeatureCard(
+                title: String(localized: "Phone player"),
+                message: device.unsupportedFeatureMessage
+            )
+        } else if let plugin = device.plugins["mprisremote"] as? MediaRemotePlugin {
             PhoneMediaContent(plugin: plugin, device: device)
         } else {
             PluginDisabledCard(
@@ -449,11 +459,18 @@ private struct DeviceVolumeCard: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let systemVolume = device.plugins["systemvolume"] as? SystemVolumePlugin {
+        if !device.isPluginSupported("systemvolume") || !device.isPluginSupported("remotesystemvolume") {
+            UnsupportedFeatureCard(
+                title: String(localized: "Volume"),
+                message: device.unsupportedFeatureMessage
+            )
+        } else if let systemVolume = device.plugins["systemvolume"] as? SystemVolumePlugin {
             VStack(alignment: .leading, spacing: 12) {
                 MacVolumeSection(plugin: systemVolume)
                 Divider()
-                if let remote = device.plugins["remotesystemvolume"] as? RemoteSystemVolumePlugin {
+                if !device.isPluginSupported("remotesystemvolume") {
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                } else if let remote = device.plugins["remotesystemvolume"] as? RemoteSystemVolumePlugin {
                     RemoteVolumeSection(plugin: remote, device: device)
                 } else {
                     SystemRemoteVolumeSection(plugin: systemVolume, device: device)
@@ -798,15 +815,25 @@ private struct FindPhoneQuickRow: View {
     @State private var isError = false
 
     private var online: Bool { device.connectionState == .paired }
+    private var supported: Bool { device.isPluginSupported("findmyphone") }
 
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Find phone")
-                    .font(.system(size: 12, weight: .semibold))
-                Text("Makes the phone ring via kdeconnect.findmyphone.request")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text("Find phone")
+                        .font(.system(size: 12, weight: .semibold))
+                    if !supported {
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
+                }
+                if supported {
+                    Text("Makes the phone ring via kdeconnect.findmyphone.request")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                } else {
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                }
                 if let message {
                     Text(message)
                         .font(.system(size: 10))
@@ -815,6 +842,7 @@ private struct FindPhoneQuickRow: View {
             }
             Spacer()
             Button("Ring") {
+                guard supported else { return }
                 guard let plugin = device.plugins["findmyphone"] as? FindMyPhonePlugin else {
                     message = String(localized: "Find My Phone is disabled for this device.")
                     isError = true
@@ -830,8 +858,9 @@ private struct FindPhoneQuickRow: View {
                 isError = false
             }
             .controlSize(.small)
-            .disabled(!online)
+            .disabled(!online || !supported)
         }
+        .opacity(supported ? 1 : 0.68)
     }
 }
 
@@ -840,7 +869,20 @@ private struct LockPhoneQuickRow: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["lockdevice"] as? LockDevicePlugin {
+        if !device.isPluginSupported("lockdevice") {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Lock phone")
+                            .font(.system(size: 12, weight: .semibold))
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                }
+                Spacer()
+            }
+            .opacity(0.68)
+        } else if let plugin = device.plugins["lockdevice"] as? LockDevicePlugin {
             LockPhoneQuickRowObserved(device: device, plugin: plugin)
         } else {
             HStack {
@@ -904,7 +946,23 @@ private struct InputSharingQuickRow: View {
     @ObservedObject private var config = Config.shared
 
     var body: some View {
-        if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
+        if !device.isPluginSupported("inputsharing") {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Share input")
+                            .font(.system(size: 12, weight: .semibold))
+                        StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                    }
+                    UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                }
+                Spacer()
+                Button("Remote Input") { MainWindowState.shared.selectedTab = .remoteInput }
+                    .controlSize(.small)
+                    .disabled(true)
+            }
+            .opacity(0.68)
+        } else if let plugin = device.plugins["inputsharing"] as? InputSharingPlugin {
             InputSharingQuickRowObserved(device: device, plugin: plugin)
         } else {
             HStack {
@@ -974,10 +1032,11 @@ private struct DevicePluginsOverviewCard: View {
             LazyVGrid(columns: [GridItem(.flexible(), alignment: .top), GridItem(.flexible(), alignment: .top)], spacing: 8) {
                 ForEach(manifests, id: \.id) { manifest in
                     let enabled = config.enabledPlugins(for: device.id).contains(manifest.id)
+                    let supported = device.isPluginSupported(manifest)
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: manifest.iconName)
                             .font(.system(size: 12))
-                            .foregroundStyle(enabled ? AppTheme.green : .secondary)
+                            .foregroundStyle((enabled && supported) ? AppTheme.green : .secondary)
                             .frame(width: 18)
                             .padding(.top, 1)
                             .accessibilityHidden(true)
@@ -990,17 +1049,26 @@ private struct DevicePluginsOverviewCard: View {
                                     StatusBadge(text: String(localized: "Experimental"), color: AppTheme.amber)
                                 }
                                 Spacer(minLength: 0)
-                                StatusBadge(text: enabled ? String(localized: "On") : String(localized: "Off"), color: enabled ? .green : .secondary)
+                                if supported {
+                                    StatusBadge(text: enabled ? String(localized: "On") : String(localized: "Off"), color: enabled ? .green : .secondary)
+                                } else {
+                                    StatusBadge(text: String(localized: "Not supported"), color: .secondary)
+                                }
                             }
                             Text(manifest.description)
                                 .font(.system(size: 9.5))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if !supported {
+                                UnsupportedFeatureNotice(message: device.unsupportedFeatureMessage)
+                                    .padding(.top, 2)
+                            }
                         }
                         Toggle("", isOn: Binding(
                             get: { config.enabledPlugins(for: device.id).contains(manifest.id) },
                             set: { on in
+                                guard device.isPluginSupported(manifest) else { return }
                                 var enabledPlugins = config.enabledPlugins(for: device.id)
                                 if on { enabledPlugins.insert(manifest.id) }
                                 else { enabledPlugins.remove(manifest.id) }
@@ -1011,12 +1079,14 @@ private struct DevicePluginsOverviewCard: View {
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .labelsHidden()
+                        .disabled(!supported)
                         .accessibilityLabel(Text(String(format: String(localized: "%@ for %@"), manifest.displayName, device.name)))
                     }
                     .padding(9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8).fill(AppTheme.cardBackground))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.primary.opacity(0.07), lineWidth: 1))
+                    .opacity(supported ? 1 : 0.62)
                 }
             }
         }

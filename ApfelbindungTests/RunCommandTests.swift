@@ -138,7 +138,7 @@ final class RunCommandTests: XCTestCase {
 
     // MARK: - Protocol, policy, confirmation, execution
 
-    func testProtocolCodecPolicyAndConfirmationStateMachine() {
+    func testProtocolCodecPolicyAndConfirmationStateMachine() throws {
         let commands = [
             RunCommand(id: "safe", name: "Echo", executable: "/bin/echo", arguments: ["hi"]),
             RunCommand(id: "danger", name: "Delete", executable: "/bin/rm", arguments: ["-rf"], requiresConfirmation: true),
@@ -146,13 +146,35 @@ final class RunCommandTests: XCTestCase {
             RunCommand(id: "dup2", name: "SameName", executable: "/bin/echo")
         ]
         let encoded = RunCommandPacketCodec.encodeListBody(commands)
-        XCTAssertEqual(encoded.count, 4)
-        XCTAssertEqual(encoded["safe"] as? String, "Echo")
-        XCTAssertEqual(encoded["danger"] as? String, "Delete")
-        XCTAssertEqual(encoded["dup1"] as? String, "SameName")
-        XCTAssertEqual(encoded["dup2"] as? String, "SameName")
+        XCTAssertEqual(encoded["canAddCommand"] as? Bool, false)
+        let listJSON = try XCTUnwrap(encoded["commandList"] as? String)
+        let data = try XCTUnwrap(listJSON.data(using: .utf8))
+        let map = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: [String: String]])
+        XCTAssertEqual(map.count, 4)
+        XCTAssertEqual(map["safe"]?["name"], "Echo")
+        XCTAssertEqual(map["safe"]?["command"], "/bin/echo hi")
+        XCTAssertEqual(map["danger"]?["name"], "Delete")
+        XCTAssertEqual(map["danger"]?["command"], "/bin/rm -rf")
+        XCTAssertEqual(map["dup1"]?["name"], "SameName")
+        XCTAssertEqual(map["dup2"]?["name"], "SameName")
         let decodedList = RunCommandPacketCodec.parseListBody(encoded)
         XCTAssertEqual(decodedList.map(\.id), commands.map(\.id).sorted())
+        XCTAssertEqual(
+            RunCommandPacketCodec.parseListBody([
+                "commandList": "{\"a\":{\"name\":\"Aye\",\"command\":\"/bin/echo a\"},\"b\":{\"name\":\"Bee\",\"command\":\"/bin/echo b\"}}"
+            ]),
+            [.init(id: "a", name: "Aye"), .init(id: "b", name: "Bee")]
+        )
+        XCTAssertEqual(
+            RunCommandPacketCodec.parseListBody(["commandList": "not json"]),
+            []
+        )
+        XCTAssertEqual(
+            RunCommandPacketCodec.displayCommandString(for: RunCommand(
+                name: "Quoted", executable: "/bin/echo", arguments: ["hello world", "a;b", "it's"]
+            )),
+            "/bin/echo 'hello world' 'a;b' 'it'\\''s'"
+        )
 
         let nestedMap = RunCommandPacketCodec.parseListBody([
             "commands": ["b": "Bee", "a": "Aye", "bad id": "Nope", "c": "  ", "d": 5]
@@ -176,9 +198,22 @@ final class RunCommandTests: XCTestCase {
         XCTAssertTrue(RunCommandPacketCodec.parseListBody([:]).isEmpty)
 
         XCTAssertEqual(RunCommandPacketCodec.parseRequestIdentifier(["command": " safe "]), "safe")
+        XCTAssertEqual(RunCommandPacketCodec.parseRequestIdentifier(["key": " safe "]), "safe")
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["key": "safe"]), .run("safe"))
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["command": "safe"]), .run("safe"))
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["requestCommandList": true]), .requestCommandList)
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["stop": true]), .stop)
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["setup": true]), .setup)
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest(["key": 5]), .invalid)
+        XCTAssertEqual(RunCommandPacketCodec.parseRequest([:]), .invalid)
+        XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["requestCommandList": true]))
+        XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["stop": true]))
+        XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["setup": true]))
         XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["command": ""]))
+        XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["key": ""]))
         XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["command": "bad\nid"]))
         XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["command": "bad\u{0}id"]))
+        XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["key": "bad\u{0}id"]))
         XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier(["command": 5]))
         XCTAssertNil(RunCommandPacketCodec.parseRequestIdentifier([:]))
         XCTAssertNil(RunCommandPacketCodec.sanitizeIdentifier(String(repeating: "a", count: 257)))
@@ -189,6 +224,10 @@ final class RunCommandTests: XCTestCase {
         XCTAssertEqual(RunCommandPolicy.decision(body: ["command": "missing"], commands: commands), .rejectUnknown)
         XCTAssertEqual(
             RunCommandPolicy.decision(body: ["command": "safe"], commands: commands),
+            .execute(commands[0])
+        )
+        XCTAssertEqual(
+            RunCommandPolicy.decision(body: ["key": "safe"], commands: commands),
             .execute(commands[0])
         )
         XCTAssertEqual(
@@ -228,7 +267,23 @@ final class RunCommandTests: XCTestCase {
             .rejectedUnknown
         )
         XCTAssertEqual(
+            machine.handleRequest(isPaired: true, isConnected: true, body: ["requestCommandList": true], deviceId: "device-a", now: now),
+            .requestCommandList
+        )
+        XCTAssertEqual(
+            machine.handleRequest(isPaired: true, isConnected: true, body: ["stop": true], deviceId: "device-a", now: now),
+            .stopRequested
+        )
+        XCTAssertEqual(
+            machine.handleRequest(isPaired: true, isConnected: true, body: ["setup": true], deviceId: "device-a", now: now),
+            .setupIgnored
+        )
+        XCTAssertEqual(
             machine.handleRequest(isPaired: true, isConnected: true, body: ["command": "safe"], deviceId: "device-a", now: now),
+            .execute(commands[0])
+        )
+        XCTAssertEqual(
+            machine.handleRequest(isPaired: true, isConnected: true, body: ["key": "safe"], deviceId: "device-a", now: now),
             .execute(commands[0])
         )
 
@@ -270,10 +325,26 @@ final class RunCommandTests: XCTestCase {
         machine.recordOutcome(outcome)
         XCTAssertEqual(machine.lastOutcome, outcome)
         XCTAssertTrue(outcome.succeeded)
-        XCTAssertEqual(outcome.packetBody()["exitCode"] as? Int, 0)
-        XCTAssertEqual(outcome.packetBody()["output"] as? String, "ok\n")
-        XCTAssertNil(outcome.packetBody()["timedOut"])
-        XCTAssertNil(outcome.packetBody()["errorOutput"])
+        let started = RunCommandPacketCodec.encodeStartedBody(
+            commandDisplay: RunCommandPacketCodec.displayCommandString(for: commands[0]),
+            executionId: 4
+        )
+        XCTAssertEqual(started["commandStarted"] as? Bool, true)
+        XCTAssertEqual(started["command"] as? String, "/bin/echo hi")
+        XCTAssertEqual(started["id"] as? Int, 4)
+
+        let finished = RunCommandPacketCodec.encodeFinishedBody(outcome: outcome, executionId: 4)
+        XCTAssertEqual(finished["commandFinished"] as? Bool, true)
+        XCTAssertEqual(finished["success"] as? Bool, true)
+        XCTAssertEqual(finished["exitCode"] as? Int, 0)
+        XCTAssertEqual(finished["id"] as? Int, 4)
+
+        let outputs = RunCommandPacketCodec.encodeOutputBodies(outcome: outcome, executionId: 4)
+        XCTAssertEqual(outputs.count, 1)
+        XCTAssertEqual(outputs[0]["commandOutput"] as? Bool, true)
+        XCTAssertEqual(outputs[0]["stdout"] as? [String], ["ok"])
+        XCTAssertEqual(outputs[0]["stderr"] as? [String], [])
+        XCTAssertEqual(outputs[0]["id"] as? Int, 4)
     }
 
     func testExactArgumentsNoShellOutputBoundsAndExitCodes() throws {
@@ -305,9 +376,11 @@ final class RunCommandTests: XCTestCase {
         XCTAssertFalse(failure.succeeded)
         XCTAssertNotEqual(failure.exitCode, 0)
         XCTAssertFalse(failure.stderr.isEmpty)
-        let failureBody = failure.packetBody()
+        let failureBody = RunCommandPacketCodec.encodeFinishedBody(outcome: failure, executionId: 2)
         XCTAssertEqual(failureBody["exitCode"] as? Int, Int(failure.exitCode))
-        XCTAssertFalse((failureBody["errorOutput"] as? String ?? "").isEmpty)
+        XCTAssertEqual(failureBody["success"] as? Bool, false)
+        let failureOutputs = RunCommandPacketCodec.encodeOutputBodies(outcome: failure, executionId: 2)
+        XCTAssertTrue(failureOutputs.contains { !(($0["stderr"] as? [String]) ?? []).isEmpty })
         XCTAssertTrue(failure.outputText.contains(failure.stderr))
 
         let missingSpec = RunCommandProcessSpec(
@@ -342,7 +415,14 @@ final class RunCommandTests: XCTestCase {
         XCTAssertEqual(timedOut.timeoutSeconds, 1)
         XCTAssertGreaterThanOrEqual(timedOut.timeoutSeconds, 1)
         XCTAssertLessThan(elapsed, 3.0)
-        XCTAssertTrue(timedOut.packetBody()["timedOut"] as? Bool ?? false)
+        XCTAssertEqual(
+            RunCommandPacketCodec.encodeFinishedBody(outcome: timedOut, executionId: 3)["exitCode"] as? Int,
+            Int(RunCommandExitCodes.timedOut)
+        )
+        XCTAssertEqual(
+            RunCommandPacketCodec.encodeFinishedBody(outcome: timedOut, executionId: 3)["success"] as? Bool,
+            false
+        )
 
         let handle = RunCommandProcessHandle()
         handle.cancel()
@@ -366,7 +446,14 @@ final class RunCommandTests: XCTestCase {
         let cancelledOutcome = RunCommandOutcome.cancelledByUser(commandId: "c")
         XCTAssertTrue(cancelledOutcome.cancelled)
         XCTAssertFalse(cancelledOutcome.succeeded)
-        XCTAssertTrue(cancelledOutcome.packetBody()["cancelled"] as? Bool ?? false)
+        XCTAssertEqual(
+            RunCommandPacketCodec.encodeFinishedBody(outcome: cancelledOutcome, executionId: 5)["exitCode"] as? Int,
+            Int(RunCommandExitCodes.cancelledByUser)
+        )
+        XCTAssertEqual(
+            RunCommandPacketCodec.encodeFinishedBody(outcome: cancelledOutcome, executionId: 5)["success"] as? Bool,
+            false
+        )
         let notConfigured = RunCommandOutcome.notConfigured(commandId: "n")
         XCTAssertEqual(notConfigured.exitCode, RunCommandExitCodes.notConfigured)
         let launchOutcome = RunCommandOutcome.launchFailed(commandId: "l", message: "boom")
@@ -397,4 +484,120 @@ final class RunCommandTests: XCTestCase {
         XCTAssertTrue(zero.isTruncated)
         XCTAssertEqual(zero.byteCount, 0)
     }
+    // MARK: - Android RunCommand packet flow and mock request path
+
+    func testAndroidOutputChunkingLineSplittingAndExecutionIDs() {
+        let outcome = RunCommandOutcome(
+            commandId: "many",
+            exitCode: 0,
+            stdout: (1...11).map { "line\($0)" }.joined(separator: "\n") + "\n",
+            stderr: "err1\r\nerr2\n",
+            truncated: false,
+            timedOut: false,
+            cancelled: false,
+            timeoutSeconds: 0
+        )
+        let bodies = RunCommandPacketCodec.encodeOutputBodies(outcome: outcome, executionId: 42)
+        XCTAssertEqual(bodies.map { ($0["stdout"] as? [String])?.count ?? 0 }, [5, 5, 1, 0])
+        XCTAssertEqual(bodies.map { ($0["stderr"] as? [String])?.count ?? 0 }, [0, 0, 0, 2])
+        XCTAssertEqual(bodies.prefix(3).flatMap { ($0["stdout"] as? [String]) ?? [] }, (1...11).map { "line\($0)" })
+        XCTAssertEqual(bodies[3]["stderr"] as? [String], ["err1", "err2"])
+        XCTAssertTrue(bodies.allSatisfy { ($0["commandOutput"] as? Bool) == true && ($0["id"] as? Int) == 42 })
+
+        XCTAssertEqual(RunCommandPacketCodec.lineChunks(""), [])
+        XCTAssertEqual(RunCommandPacketCodec.lineChunks("a\nb\nc"), [["a", "b", "c"]])
+        XCTAssertEqual(RunCommandPacketCodec.lineChunks("a\nb\nc\n", maxLines: 2), [["a", "b"], ["c"]])
+
+        var ids = RunCommandExecutionIDGenerator()
+        XCTAssertEqual([ids.allocate(), ids.allocate(), ids.allocate()], [1, 2, 3])
+
+        let denied = RunCommandPacketCodec.encodeFinishedBody(
+            outcome: .cancelledByUser(commandId: "x"),
+            executionId: 7
+        )
+        XCTAssertEqual(denied["commandFinished"] as? Bool, true)
+        XCTAssertEqual(denied["success"] as? Bool, false)
+        XCTAssertEqual(denied["exitCode"] as? Int, Int(RunCommandExitCodes.cancelledByUser))
+        let launch = RunCommandPacketCodec.encodeFinishedBody(
+            outcome: .launchFailed(commandId: "x", message: "missing"),
+            executionId: 8
+        )
+        XCTAssertEqual(launch["success"] as? Bool, false)
+        XCTAssertEqual(launch["exitCode"] as? Int, Int(RunCommandExitCodes.launchFailed))
+    }
+
+    @MainActor
+    func testRunCommandPluginHandlesMockPhoneRequestThroughSamePath() async throws {
+        let suiteId = UUID().uuidString
+        let deviceId = "runcommand-mock-\(suiteId)"
+        let tempDirectory = try makeTestTempDirectory("runcommand-mock")
+        defer {
+            Config.shared.removePairedDevice(id: deviceId)
+            try? FileManager.default.removeItem(at: tempDirectory)
+        }
+        XCTAssertTrue(Config.shared.savePairedDevice(id: deviceId, certData: Data([0x30, 0x00])))
+
+        let store = RunCommandStore(
+            fileURL: tempDirectory.appendingPathComponent("commands.json"),
+            homeDirectory: "/Users/test"
+        )
+        let safe = try XCTUnwrap(store.add(
+            name: "Echo sample",
+            executable: "/bin/echo",
+            arguments: ["Hola desde Apfelbindung"],
+            requiresConfirmation: false
+        ).get())
+        let guarded = try XCTUnwrap(store.add(
+            name: "Confirm sample",
+            executable: "/bin/echo",
+            arguments: ["Confirmado"],
+            requiresConfirmation: true
+        ).get())
+
+        let device = Device(id: deviceId, name: "Mock Phone")
+        device.connectionState = .paired
+        let conn = KDEConnection(host: "127.0.0.1", port: 1, isIncoming: true)
+        conn.running = true
+        device.kdeConn = conn
+
+        let plugin = RunCommandPlugin(device: device, store: store)
+        plugin.start()
+
+        // Control requests use the same handle path and do not log/reject as invalid commands.
+        plugin.handle(packet: NetworkPacket(type: RunCommandPacketCodec.requestType, body: ["requestCommandList": AnyCodable(true)]))
+        plugin.handle(packet: NetworkPacket(type: RunCommandPacketCodec.requestType, body: ["setup": AnyCodable(true)]))
+        XCTAssertNil(plugin.pendingConfirmation)
+        XCTAssertNil(plugin.lastResult)
+
+        // Mock request: exact Android key packet through plugin.handle.
+        plugin.handle(packet: NetworkPacket(
+            type: RunCommandPacketCodec.requestType,
+            body: ["key": AnyCodable(safe.id)]
+        ))
+        let deadline = Date().addingTimeInterval(5)
+        while plugin.lastResult == nil && Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let result = try XCTUnwrap(plugin.lastResult)
+        XCTAssertEqual(result.commandId, safe.id)
+        XCTAssertTrue(result.succeeded)
+        XCTAssertEqual(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines), "Hola desde Apfelbindung")
+
+        // Confirmation sample still gates: no execution, pending surfaced, deny records cancelled.
+        plugin.handle(packet: NetworkPacket(
+            type: RunCommandPacketCodec.requestType,
+            body: ["key": AnyCodable(guarded.id)]
+        ))
+        let pending = try XCTUnwrap(plugin.pendingConfirmation)
+        XCTAssertEqual(pending.commandId, guarded.id)
+        XCTAssertEqual(plugin.lastResult?.commandId, safe.id, "Guarded command must not execute before allow")
+        XCTAssertTrue(plugin.confirmPending(allow: false))
+        XCTAssertNil(plugin.pendingConfirmation)
+        XCTAssertEqual(plugin.lastResult?.commandId, guarded.id)
+        XCTAssertEqual(plugin.lastResult?.exitCode, RunCommandExitCodes.cancelledByUser)
+        XCTAssertFalse(plugin.lastResult?.succeeded ?? true)
+
+        plugin.stop()
+    }
+
 }

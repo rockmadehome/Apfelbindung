@@ -98,6 +98,29 @@ The fork uses a new bundle identifier (`com.apfelbindung.app`), so the old pairi
 carry over. Unpair the old computer in KDE Connect on the phone, install Apfelbindung, and
 pair fresh. See [Migrating from KonnectMac](migration-from-konnectmac.md).
 
+### Why is a feature grayed out and says "Not supported"?
+
+Apfelbindung reads `incomingCapabilities` and `outgoingCapabilities` from the remote device's
+KDE Connect identity and disables features the remote client does not implement. The same
+localized message is shown in all 8 languages, for example:
+
+- English: “This feature is not supported by the KDE Connect client on the other machine.”
+- Español: “Esta función no es compatible con el cliente de KDE Connect de la otra máquina.”
+- Deutsch: “Diese Funktion wird vom KDE Connect-Client auf dem anderen Gerät nicht unterstützt.”
+
+This is expected when the remote client lacks a plugin; for example current KDE Connect
+Android clients do not include the `shareinputdevices` plugin, so **Input Sharing** is grayed
+out with **Not supported** and cannot be toggled on. Its **Kill Switch: Release Input** remains
+available as a safety control. Input Sharing works only with a compatible desktop KDE Connect
+client that advertises `kdeconnect.shareinputdevices` or
+`kdeconnect.shareinputdevices.request`. Outgoing **Send Notifications** additionally requires
+the remote to accept incoming `kdeconnect.notification`; plugin toggles, quick actions, cards
+and action buttons for unsupported features are disabled until you connect a compatible remote.
+Before any identity capabilities arrive, features are treated as supported so nothing is
+grayed out prematurely; the last known capability set is kept per paired device across
+relaunches. Local management surfaces (for example editing commands) stay available even when
+remote execution is marked unsupported.
+
 ## Permissions and platform limits
 
 ### System Settings shows Accessibility or Input Monitoring ON after replacing an unsigned/ad-hoc build, but the feature is denied
@@ -150,9 +173,12 @@ prompt, refreshes status, and opens the matching **System Settings → Privacy &
 Accessibility** or **Input Monitoring** pane if access is still not granted. Nothing prompts
 automatically at launch. The app explains missing permissions and will not simulate success.
 Check that the specific plugin is enabled for the selected device in **Settings → Plugins**,
-reconnect the device, and re-check the Permissions panel. Core presenter keys do not need
-Screen Recording; the phone's presenter pointer is shown as a red dot overlay on the active
-screen.
+reconnect the device, and re-check the Permissions panel. Also check whether the card/plugin
+row shows **Not supported** with the localized message: the remote KDE Connect client must
+advertise the capability (for example Input Sharing requires a compatible desktop client with
+`shareinputdevices`; current KDE Connect Android clients lack it). Core presenter keys do not
+need Screen Recording; the phone's presenter pointer is shown as a red dot overlay on the
+active screen.
 
 ### Contacts are not shared or contact names do not appear
 
@@ -225,6 +251,19 @@ executed directly without a shell, so shell syntax/globs/pipes are not interpret
 commands are rejected. Commands marked for confirmation wait for **Allow & Execute** on the
 Mac; dismissing the dialog denies them. Output is capped at 16 KB per stream and commands time
 out after 30 seconds. Check exit code and stderr in the **Commands** view.
+
+Make sure **Run Commands** is enabled both in Apfelbindung (**Settings → Plugins → Run
+Commands**) and in KDE Connect on Android (**Settings → Plugin settings → Run Commands**), then
+reconnect the device so the command list is announced using the Android-compatible
+`kdeconnect.runcommand`/`request`/`output` packets. If the remote client does not advertise
+Run Commands capability, the page shows the localized **Not supported** message and disables
+remote execution/mock simulation while still letting you manage the local list. To test
+without a phone, open **Commands → Mock phone request**: use **Safe sample** (creates
+`/bin/echo` with `Hola desde Apfelbindung`) or **Confirmation sample** (creates `/bin/echo`
+with `Confirmado` requiring confirmation), pick it and click **Simulate request**. The mock
+uses the same request packet and handler path as Android, so the confirmation sheet, output
+card and logs behave identically; it requires a paired, connected device with Run Commands
+enabled.
 
 ### MMS attachments
 
