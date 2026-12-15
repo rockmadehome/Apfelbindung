@@ -75,8 +75,11 @@ If you are coming from KonnectMac, read
    **Open Apfelbindung** to open the main window.
 
 The app remains usable if optional permissions are denied; the affected features explain what
-is missing and how to grant it. Permissions can be reviewed later in **Settings → Permissions**
-or in the main window's **Permissions** panel. See [Privacy](privacy.md#permissions) for what
+is missing and how to grant it. Explicit **Request Access** / **Request Input Monitoring**
+buttons activate the app, trigger the system prompt for Accessibility/PostEvent or Input
+Monitoring, refresh status, and open the matching System Settings pane when access is still not
+granted. Nothing prompts automatically at launch. Permissions can be reviewed later in
+**Settings → Permissions** or in the main window's **Permissions** panel. See [Privacy](privacy.md#permissions) for what
 each permission is used for.
 
 ### Android 15+ OTP/SMS visibility
@@ -120,7 +123,9 @@ device.
 
 ## Settings
 
-**Settings** has these tabs:
+**Settings** has a custom wrapping top category bar (General, Devices, Plugins, Permissions,
+Updates, Privacy, About) so all categories remain visible in all 8 languages and window sizes:
+
 
 - **General** — device name, device ID (read-only), **Launch Apfelbindung at login**, the
   **Language** picker (**System** default + 8 languages, applied immediately without restart),
@@ -217,10 +222,16 @@ the UI; enabling or disabling a plugin for one device does not change another de
 - **Mousepad & remote keyboard** post cursor moves, clicks, scroll, text, and special keys
   (`enter`, `backspace`, arrows, etc.) to the focused Mac app. Accessibility permission is
   required; without it the UI explains the missing permission and nothing is simulated.
-- **Presenter** responds to the phone's next/previous/first/last/full-screen/arrow commands.
-  Use **Open Presenter Window** to show an active presenter status window with a local exit
-  control. Closing it or disconnecting releases control. Core presenter keys don't require
-  Screen Recording.
+- **Presenter** uses KDE Connect's upstream presenter flow: phone gyroscope `dx`/`dy` packets
+  (`kdeconnect.presenter`) move a transparent, click-through, always-on-top red-dot/laser
+  overlay on the active Mac screen without moving the Mac cursor (and without needing
+  Accessibility); `stop:true` or a 500 ms inactivity timeout hides it. Slide previous/next,
+  fullscreen (F5), escape and Ctrl +/- zoom are sent by the phone through
+  `kdeconnect.mousepad.request` and reach the focused app when Accessibility is granted; the
+  Presenter window/section marks the session active and shows the current action immediately.
+  Use **Open Presenter Window** for local controls and **Exit Presenter Mode**; closing it,
+  disconnecting or quitting releases input and cleans up the pointer overlay. Core presenter
+  keys don't require Screen Recording.
 - **Screensaver Inhibit** creates an `IOPMAssertion` while remote input is active and releases
   it when activity stops, the plugin/device disconnects, or the app quits. You can inspect
   assertions with `pmset -g assertions`.
@@ -252,17 +263,23 @@ the UI; enabling or disabling a plugin for one device does not change another de
 ### Media and volume
 
 - **Media Control (Mac)**: the selected device's overview shows Mac now-playing information
-  and play/pause/next/previous/stop controls. The phone controls the active Mac player via
-  `kdeconnect.mpris` (MPRIS-like interface); MediaRemote is a private framework, so the UI
-  shows a controlled **Unavailable** state if it cannot be loaded instead of crashing.
-- **Media Remote (phone)**: the overview shows the phone's active player (title, artist,
-  album, state) and sends play/pause/next/previous/stop when the phone supports
-  `kdeconnect.mpris.request`. Unsupported/absent players show an empty state and clear on
-  disconnect.
+  and play/pause/next/previous/stop controls. The phone lists and controls the active Mac
+  player via `kdeconnect.mpris` / `kdeconnect.mpris.request` using Android-compatible
+  `playerList`, `pos`, `volume`, rate and capability metadata; MediaRemote is a private
+  framework, so the UI shows a controlled **Unavailable** state if it cannot be loaded
+  instead of crashing.
+- **Media Remote (phone)**: the overview requests the phone's player list, automatically
+  selects the first/active player, and requests its now-playing metadata in a separate
+  packet; play/pause/next/previous/stop are sent as separate `{player, action}` packets (never
+  combined with `requestNowPlaying`, which Android handles first and returns). **Refresh**
+  requests the list and current status; controls respect the reported player capabilities;
+  unsupported/absent players show an empty state and clear on disconnect.
 - **Volume**: **Mac speakers** controls the default CoreAudio output volume/mute and responds
-  to `kdeconnect.systemvolume.request` from the phone. **Phone streams** lets you view and
-  change the phone's audio streams/mute and reflects updates from the phone. Missing output
-  devices or streams show controlled empty/error states.
+  to `kdeconnect.systemvolume.request` from the phone; Mac sinks are sent as Android-compatible
+  `sinkList` entries (`name`, non-empty `description`, `volume`, `muted`, `maxVolume: 100`,
+  `enabled: true`) and `requestSinks: true` requests are answered. **Phone streams** lets you
+  view and change the phone's audio streams/mute and reflects updates from the phone. Missing
+  output devices or streams show controlled empty/error states.
 
 ### Contacts
 
@@ -321,8 +338,10 @@ deterministically to English.
 
 To change the app language, open **Settings → General → Language**, choose **System** or any of
 the 8 languages, and the entire open interface switches **immediately without restarting** —
-main window, Settings, onboarding, notification views, presenter window, menu bar and menus,
-alerts, plugin names/descriptions and dynamic error text. The choice persists across launches.
+main window, Settings (including the wrapping category bar, which keeps all seven categories
+visible in every language), onboarding, notification views, presenter window, menu bar and
+menus, alerts, plugin names/descriptions and dynamic error text. The choice persists across
+launches.
 Missing translations fall back to English; choosing **System** resumes following the macOS
 language.
 

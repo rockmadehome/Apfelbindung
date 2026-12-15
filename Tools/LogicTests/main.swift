@@ -3756,10 +3756,10 @@ private func testMediaRemoteController() {
     check("T27 fetch without handler still completes", nilFetchCalled)
 }
 
-// MARK: - T28 (US-14/US-15): MPRIS request/action/player state codec and remote state
+// MARK: - T28 (US-14/US-15): Android-compatible MPRIS request/action/player state codec and remote state
 
 private func testMPRISCodecAndRemoteState() {
-    print("\nT28 — MPRIS request/action/player state codec and remote media state (US-14/US-15)")
+    print("\nT28 — Android-compatible MPRIS request/action/player state codec and remote media state (US-14/US-15)")
 
     let nowRequest = MPRISRequestParser.parse(["requestNowPlaying": true])
     checkEqual("T28 requestNowPlaying parsed", nowRequest.requestNowPlaying, true)
@@ -3774,11 +3774,13 @@ private func testMPRISCodecAndRemoteState() {
     let combined = MPRISRequestParser.parse([
         "requestNowPlaying": 1,
         "requestPlayerList": "true",
+        "requestVolume": 1,
         "player": "  spotify  ",
         "action": "playpause"
     ])
     checkEqual("T28 numeric requestNowPlaying tolerated", combined.requestNowPlaying, true)
     checkEqual("T28 string requestPlayerList tolerated", combined.requestPlayerList, true)
+    checkEqual("T28 requestVolume parsed", combined.requestVolume, true)
     checkEqual("T28 player trimmed", combined.player, "spotify")
     checkEqual("T28 PlayPause action parsed", combined.actionResult, .action(.togglePlayPause))
     checkEqual("T28 action accessor returns command", combined.action, .togglePlayPause)
@@ -3849,12 +3851,14 @@ private func testMPRISCodecAndRemoteState() {
         includePlayerList: true
     )
     checkEqual("T28 state body carries active player", fullBody["player"] as? String, "apfelbindung")
-    checkEqual("T28 state body carries player list", fullBody["players"] as? [String], ["apfelbindung"])
+    checkEqual("T28 state body carries canonical playerList", fullBody["playerList"] as? [String], ["apfelbindung"])
+    check("T28 state body omits legacy players key", fullBody["players"] == nil)
     checkEqual("T28 state body carries title", fullBody["title"] as? String, "Title")
     checkEqual("T28 state body carries artist", fullBody["artist"] as? String, "Artist")
     checkEqual("T28 state body carries album", fullBody["album"] as? String, "Album")
     checkEqual("T28 state body carries isPlaying", fullBody["isPlaying"] as? Bool, true)
-    checkEqual("T28 state body encodes position in milliseconds", (fullBody["position"] as? Int64), 12345)
+    checkEqual("T28 state body encodes canonical pos in milliseconds", (fullBody["pos"] as? Int64), 12345)
+    check("T28 state body omits legacy position key", fullBody["position"] == nil)
     checkEqual("T28 state body encodes length in milliseconds", (fullBody["length"] as? Int64), 180000)
     checkEqual("T28 state body advertises next capability", fullBody["canGoNext"] as? Bool, true)
     checkEqual("T28 state body advertises previous capability", fullBody["canGoPrevious"] as? Bool, true)
@@ -3862,6 +3866,8 @@ private func testMPRISCodecAndRemoteState() {
     checkEqual("T28 state body advertises play capability", fullBody["canPlay"] as? Bool, true)
     checkEqual("T28 state body advertises stop capability", fullBody["canStop"] as? Bool, true)
     checkEqual("T28 state body advertises seek capability", fullBody["canSeek"] as? Bool, true)
+    checkEqual("T28 state body advertises volume", fullBody["volume"] as? Int, 100)
+    checkEqual("T28 state body advertises rate", fullBody["rate"] as? Double, 1.0)
 
     let emptyBody = MPRISStateCodec.encodeStateBody(
         info: nil,
@@ -3874,11 +3880,12 @@ private func testMPRISCodecAndRemoteState() {
     checkEqual("T28 empty state artist is empty string", emptyBody["artist"] as? String, "")
     checkEqual("T28 empty state album is empty string", emptyBody["album"] as? String, "")
     checkEqual("T28 empty state is not playing", emptyBody["isPlaying"] as? Bool, false)
-    checkEqual("T28 empty state position is zero", (emptyBody["position"] as? Int64), 0)
+    checkEqual("T28 empty state pos is zero", (emptyBody["pos"] as? Int64), 0)
     checkEqual("T28 empty state length is zero", (emptyBody["length"] as? Int64), 0)
-    checkEqual("T28 empty state player list is empty", emptyBody["players"] as? [String], [])
+    checkEqual("T28 empty state player list is empty", emptyBody["playerList"] as? [String], [])
     checkEqual("T28 empty state excludes next capability", emptyBody["canGoNext"] as? Bool, false)
     checkEqual("T28 empty state excludes pause capability", emptyBody["canPause"] as? Bool, false)
+    checkEqual("T28 empty state still advertises volume", emptyBody["volume"] as? Int, 100)
 
     let listOnly = MPRISStateCodec.encodeStateBody(
         info: info,
@@ -3886,16 +3893,57 @@ private func testMPRISCodecAndRemoteState() {
         includeNowPlaying: false,
         includePlayerList: true
     )
-    check("T28 list-only response omits now-playing fields", listOnly["title"] == nil && listOnly["isPlaying"] == nil)
-    checkEqual("T28 list-only response carries players", listOnly["players"] as? [String], ["apfelbindung"])
+    check("T28 list-only response omits now-playing fields", listOnly["title"] == nil && listOnly["isPlaying"] == nil && listOnly["pos"] == nil)
+    check("T28 list-only response omits active player metadata", listOnly["player"] == nil)
+    checkEqual("T28 list-only response carries canonical playerList", listOnly["playerList"] as? [String], ["apfelbindung"])
     let nowOnly = MPRISStateCodec.encodeStateBody(
         info: nil,
         players: [],
         includeNowPlaying: true,
         includePlayerList: false
     )
-    check("T28 now-playing-only response omits players", nowOnly["players"] == nil)
-    checkEqual("T28 now-playing-only response is controlled", nowOnly["title"] as? String, "")
+    checkEqual("T28 now-playing response still carries playerList", nowOnly["playerList"] as? [String], [])
+    checkEqual("T28 now-playing response is controlled", nowOnly["title"] as? String, "")
+
+    let androidState = MPRISStateCodec.parsePlayerState([
+        "player": "Spotify",
+        "title": "Song",
+        "artist": "Singer",
+        "nowPlaying": "Song",
+        "album": "Disc",
+        "isPlaying": true,
+        "pos": 4200,
+        "length": 240000,
+        "canPlay": true,
+        "canPause": false,
+        "canGoPrevious": true,
+        "canGoNext": true,
+        "canFastForward": false,
+        "canRewind": false,
+        "canSeek": true,
+        "rate": 1.25,
+        "volume": 65,
+        "albumArtUrl": "kdeconnect://art/1"
+    ])
+    checkEqual("T28 Android metadata player", androidState?.player, "Spotify")
+    checkEqual("T28 Android metadata title", androidState?.title, "Song")
+    checkEqual("T28 Android metadata artist", androidState?.artist, "Singer")
+    checkEqual("T28 Android metadata album", androidState?.album, "Disc")
+    checkEqual("T28 Android metadata nowPlaying", androidState?.nowPlaying, "Song")
+    checkEqual("T28 Android metadata isPlaying", androidState?.isPlaying, true)
+    checkEqual("T28 Android metadata pos parsed", androidState?.positionMilliseconds, 4200)
+    checkEqual("T28 Android metadata length parsed", androidState?.lengthMilliseconds, 240000)
+    checkEqual("T28 Android metadata canPlay", androidState?.canPlay, true)
+    checkEqual("T28 Android metadata canPause", androidState?.canPause, false)
+    checkEqual("T28 Android metadata canGoPrevious", androidState?.canGoPrevious, true)
+    checkEqual("T28 Android metadata canGoNext", androidState?.canGoNext, true)
+    checkEqual("T28 Android metadata canFastForward", androidState?.canFastForward, false)
+    checkEqual("T28 Android metadata canRewind", androidState?.canRewind, false)
+    checkEqual("T28 Android metadata canSeek", androidState?.canSeek, true)
+    checkEqual("T28 Android metadata rate", androidState?.rate, 1.25)
+    checkEqual("T28 Android metadata volume", androidState?.volume, 65)
+    checkEqual("T28 Android metadata albumArtUrl", androidState?.albumArtUrl, "kdeconnect://art/1")
+    check("T28 Android packet is not empty", androidState?.isEmpty == false)
 
     let parsedState = MPRISStateCodec.parsePlayerState([
         "player": "spotify",
@@ -3907,7 +3955,7 @@ private func testMPRISCodecAndRemoteState() {
         "length": 240000
     ])
     checkEqual(
-        "T28 phone player state parsed",
+        "T28 legacy phone player state parsed with position alias",
         parsedState,
         MPRISPlayerState(
             player: "spotify",
@@ -3919,6 +3967,9 @@ private func testMPRISCodecAndRemoteState() {
             lengthMilliseconds: 240000
         )
     )
+    let nowPlayingFallback = MPRISStateCodec.parsePlayerState(["nowPlaying": "Fallback Song", "isPlaying": true])
+    checkEqual("T28 nowPlaying fallback fills title", nowPlayingFallback?.title, "Fallback Song")
+    checkEqual("T28 nowPlaying fallback retains nowPlaying", nowPlayingFallback?.nowPlaying, "Fallback Song")
     let durationAlias = MPRISStateCodec.parsePlayerState(["title": "T", "duration": 9000])
     checkEqual("T28 duration alias parsed as length", durationAlias?.lengthMilliseconds, 9000)
     let partialState = MPRISStateCodec.parsePlayerState([
@@ -3935,41 +3986,61 @@ private func testMPRISCodecAndRemoteState() {
     check("T28 string phone length ignored", partialState?.lengthMilliseconds == nil)
     checkEqual("T28 unrecognized isPlaying defaults false", partialState?.isPlaying, false)
     check("T28 empty body has no player state", MPRISStateCodec.parsePlayerState([:]) == nil)
-    check("T28 player list alone is not now-playing state", MPRISStateCodec.parsePlayerState(["players": ["spotify"]]) == nil)
+    check("T28 player list alone is not now-playing state", MPRISStateCodec.parsePlayerState(["playerList": ["spotify"]]) == nil)
     check("T28 arbitrary keys are not now-playing state", MPRISStateCodec.parsePlayerState(["foo": "bar"]) == nil)
 
     checkEqual(
-        "T28 player list parsed, deduplicated and sanitized",
-        MPRISStateCodec.parsePlayers(["players": ["spotify", "spotify", 5, "  vlc  ", "bad\nname"]]),
+        "T28 player list parsed from playerList, deduplicated and sanitized",
+        MPRISStateCodec.parsePlayers(["playerList": ["spotify", "spotify", 5, "  vlc  ", "bad\nname"]]),
         ["spotify", "vlc"]
     )
-    checkEqual("T28 alternate playerList key parsed", MPRISStateCodec.parsePlayers(["playerList": ["a"]]), ["a"])
-    checkEqual("T28 empty player list is valid", MPRISStateCodec.parsePlayers(["players": []]), [])
-    check("T28 non-array player list is nil", MPRISStateCodec.parsePlayers(["players": "spotify"]) == nil)
+    checkEqual("T28 legacy players alias parsed", MPRISStateCodec.parsePlayers(["players": ["a", "b"]]), ["a", "b"])
+    checkEqual("T28 playerList preferred over legacy players", MPRISStateCodec.parsePlayers(["playerList": ["canonical"], "players": ["legacy"]]), ["canonical"])
+    checkEqual("T28 empty player list is valid", MPRISStateCodec.parsePlayers(["playerList": []]), [])
+    check("T28 non-array player list is nil", MPRISStateCodec.parsePlayers(["playerList": "spotify"]) == nil)
     check("T28 missing player list is nil", MPRISStateCodec.parsePlayers([:]) == nil)
 
-    let stateRequest = MPRISRequestCodec.encodeStateRequestBody()
-    checkEqual("T28 state request asks now playing", stateRequest["requestNowPlaying"] as? Bool, true)
-    checkEqual("T28 state request asks player list", stateRequest["requestPlayerList"] as? Bool, true)
-    check("T28 state request omits empty player", stateRequest["player"] == nil)
-    let stateRequestWithPlayer = MPRISRequestCodec.encodeStateRequestBody(player: "spotify")
-    checkEqual("T28 state request includes player", stateRequestWithPlayer["player"] as? String, "spotify")
-    let actionRequest = MPRISRequestCodec.encodeActionBody(action: .nextTrack, player: "spotify")
-    checkEqual("T28 action request carries action", actionRequest["action"] as? String, "Next")
-    checkEqual("T28 action request carries player", actionRequest["player"] as? String, "spotify")
-    checkEqual("T28 action request refreshes now playing", actionRequest["requestNowPlaying"] as? Bool, true)
-    let actionOnly = MPRISRequestCodec.encodeActionBody(action: .pause, player: nil, requestState: false)
-    checkEqual("T28 action-only request carries action", actionOnly["action"] as? String, "Pause")
-    check("T28 action-only request omits player", actionOnly["player"] == nil)
-    check("T28 action-only request omits refresh flag", actionOnly["requestNowPlaying"] == nil)
+    let playerListRequest = MPRISRequestCodec.encodePlayerListRequestBody()
+    checkEqual("T28 player list request body has one key", playerListRequest.count, 1)
+    checkEqual("T28 player list request asks player list", playerListRequest["requestPlayerList"] as? Bool, true)
+    check("T28 player list request omits requestNowPlaying", playerListRequest["requestNowPlaying"] == nil)
+    let nowPlayingRequest = MPRISRequestCodec.encodeNowPlayingRequestBody(player: "Spotify")
+    checkEqual("T28 now playing request body has two keys", nowPlayingRequest.count, 2)
+    checkEqual("T28 now playing request names player", nowPlayingRequest["player"] as? String, "Spotify")
+    checkEqual("T28 now playing request asks now playing", nowPlayingRequest["requestNowPlaying"] as? Bool, true)
+    check("T28 now playing request omits player list flag", nowPlayingRequest["requestPlayerList"] == nil)
+    let actionRequest = MPRISRequestCodec.encodeActionBody(action: .togglePlayPause, player: "Spotify")
+    checkEqual("T28 action request body has two keys", actionRequest.count, 2)
+    checkEqual("T28 action request carries action", actionRequest["action"] as? String, "PlayPause")
+    checkEqual("T28 action request carries player", actionRequest["player"] as? String, "Spotify")
+    check("T28 action request omits requestNowPlaying", actionRequest["requestNowPlaying"] == nil)
+    check("T28 action request omits player list flag", actionRequest["requestPlayerList"] == nil)
+    for (raw, command) in allActions {
+        let body = MPRISRequestCodec.encodeActionBody(action: command, player: "Spotify")
+        checkEqual("T28 action body \(raw) player", body["player"] as? String, "Spotify")
+        checkEqual("T28 action body \(raw) action", body["action"] as? String, raw)
+        check("T28 action body \(raw) has no requestNowPlaying", body["requestNowPlaying"] == nil)
+    }
+    let refreshNoPlayer = MPRISRequestCodec.encodeRefreshBodies()
+    checkEqual("T28 refresh without selection sends only player list", refreshNoPlayer.count, 1)
+    checkEqual("T28 refresh player list request flag", refreshNoPlayer.first?["requestPlayerList"] as? Bool, true)
+    let refreshWithPlayer = MPRISRequestCodec.encodeRefreshBodies(player: "Spotify")
+    checkEqual("T28 refresh with selection sends two separate packets", refreshWithPlayer.count, 2)
+    checkEqual("T28 refresh first packet is player list", refreshWithPlayer[0]["requestPlayerList"] as? Bool, true)
+    check("T28 refresh first packet is not combined", refreshWithPlayer[0]["requestNowPlaying"] == nil)
+    checkEqual("T28 refresh second packet is status request", refreshWithPlayer[1]["requestNowPlaying"] as? Bool, true)
+    checkEqual("T28 refresh second packet targets selected player", refreshWithPlayer[1]["player"] as? String, "Spotify")
+    check("T28 refresh second packet omits player list flag", refreshWithPlayer[1]["requestPlayerList"] == nil)
 
     let t0 = Date(timeIntervalSince1970: 1_800_003_000)
     var stateA = MPRISRemoteState()
     check("T28 remote media state starts empty", stateA.isEmpty)
+    check("T28 remote media state starts without selected player", stateA.selectedPlayer == nil)
     checkEqual("T28 remote media state starts unknown", stateA.availability, .unknown)
     checkEqual("T28 remote media state starts without timestamp", stateA.lastUpdated, nil)
     stateA.applyPlayerList(["spotify", "vlc"], at: t0)
     checkEqual("T28 remote media player list stored", stateA.players, ["spotify", "vlc"])
+    checkEqual("T28 remote media auto-selects first player", stateA.selectedPlayer, "spotify")
     checkEqual("T28 remote media list marks available", stateA.availability, .available)
     checkEqual("T28 remote media list timestamp stored", stateA.lastUpdated, t0)
     check("T28 remote media list is not empty", !stateA.isEmpty)
@@ -3984,9 +4055,11 @@ private func testMPRISCodecAndRemoteState() {
     )
     stateA.applyNowPlaying(playerState, at: t0.addingTimeInterval(1))
     checkEqual("T28 remote now playing stored", stateA.nowPlaying, playerState)
+    checkEqual("T28 remote now playing keeps selected player", stateA.selectedPlayer, "spotify")
     checkEqual("T28 remote now playing timestamp updated", stateA.lastUpdated, t0.addingTimeInterval(1))
     stateA.applyPlayerList(["vlc"], at: t0.addingTimeInterval(2))
     check("T28 removing active player clears stale now playing", stateA.nowPlaying == nil)
+    checkEqual("T28 fallback selects remaining player", stateA.selectedPlayer, "vlc")
     checkEqual("T28 remaining player list preserved", stateA.players, ["vlc"])
     let newPlayerState = MPRISPlayerState(
         player: "newplayer",
@@ -3999,11 +4072,18 @@ private func testMPRISCodecAndRemoteState() {
     )
     stateA.applyNowPlaying(newPlayerState, at: t0.addingTimeInterval(3))
     checkEqual("T28 unknown active player added to list", stateA.players, ["vlc", "newplayer"])
+    checkEqual("T28 metadata for unselected player adopts it when selection has no metadata", stateA.selectedPlayer, "newplayer")
+    check("T28 manual select existing player works", stateA.selectPlayer("vlc"))
+    checkEqual("T28 manual selection updates selected player", stateA.selectedPlayer, "vlc")
+    check("T28 manual selection clears other player metadata", stateA.nowPlaying == nil)
+    check("T28 manual select missing player rejected", !stateA.selectPlayer("missing"))
     stateA.applyPlayerList([], at: t0.addingTimeInterval(4))
+    check("T28 empty player list clears selected player", stateA.selectedPlayer == nil)
     check("T28 empty player list clears now playing", stateA.nowPlaying == nil)
     checkEqual("T28 empty player list is available empty state", stateA.availability, .available)
     stateA.markUnavailable("Device is not connected", at: t0.addingTimeInterval(5))
     check("T28 unavailable media state clears players", stateA.players.isEmpty)
+    check("T28 unavailable media state clears selected player", stateA.selectedPlayer == nil)
     check("T28 unavailable media state clears now playing", stateA.nowPlaying == nil)
     checkEqual("T28 unavailable media state is marked unavailable", stateA.availability, .unavailable("Device is not connected"))
     checkEqual("T28 unavailable media state exposes error", stateA.errorDescription, "Device is not connected")
@@ -4012,8 +4092,24 @@ private func testMPRISCodecAndRemoteState() {
     checkEqual("T28 new request clears stale unavailable state", stateA.availability, .unknown)
     stateA.clear()
     check("T28 cleared media state is empty", stateA.isEmpty)
+    check("T28 cleared media state clears selected player", stateA.selectedPlayer == nil)
     checkEqual("T28 cleared media state returns unknown", stateA.availability, .unknown)
     checkEqual("T28 cleared media state removes timestamp", stateA.lastUpdated, nil)
+
+    // Exact Android reply flow: playerList-only response auto-selects first
+    // player, then caller builds a separate requestNowPlaying packet for it.
+    var flowState = MPRISRemoteState()
+    let incomingList = MPRISStateCodec.parsePlayers(["playerList": ["com.spotify.music", "com.google.android.youtube"]])
+    flowState.applyPlayerList(incomingList ?? [], at: t0)
+    checkEqual("T28 flow auto-selects first list player", flowState.selectedPlayer, "com.spotify.music")
+    let autoStatus = MPRISRequestCodec.encodeNowPlayingRequestBody(player: flowState.selectedPlayer ?? "")
+    checkEqual("T28 flow auto status request targets selected", autoStatus["player"] as? String, "com.spotify.music")
+    checkEqual("T28 flow auto status requests now playing", autoStatus["requestNowPlaying"] as? Bool, true)
+    check("T28 flow auto status request omits playerList", autoStatus["requestPlayerList"] == nil)
+    let flowAction = MPRISRequestCodec.encodeActionBody(action: .nextTrack, player: flowState.selectedPlayer ?? "")
+    checkEqual("T28 flow action request uses selected player", flowAction["player"] as? String, "com.spotify.music")
+    checkEqual("T28 flow action request uses Next", flowAction["action"] as? String, "Next")
+    check("T28 flow action request has no requestNowPlaying", flowAction["requestNowPlaying"] == nil)
 
     var stateB = MPRISRemoteState()
     stateB.applyPlayerList(["phone-B"], at: t0)
@@ -4028,14 +4124,15 @@ private func testMPRISCodecAndRemoteState() {
     ), at: t0)
     stateA.applyPlayerList(["phone-A"], at: t0)
     checkEqual("T28 device A media players isolated", stateA.players, ["phone-A"])
+    checkEqual("T28 device A selected player isolated", stateA.selectedPlayer, "phone-A")
     checkEqual("T28 device B media players isolated", stateB.players, ["phone-B"])
     checkEqual("T28 device B now playing isolated", stateB.nowPlaying?.title, "B Song")
 }
 
-// MARK: - T29 (US-16/US-17): CoreAudio clamping, systemvolume codec and remote volume state
+// MARK: - T29 (US-16/US-17): CoreAudio clamping, systemvolume sink codec and remote volume state
 
 private func testCoreAudioAndSystemVolume() {
-    print("\nT29 — CoreAudio clamping, systemvolume sink codec and remote volume state (US-16/US-17)")
+    print("\nT29 — CoreAudio clamping, systemvolume sinkList codec and remote volume state (US-16/US-17)")
     checkEqual("T29 clamp below zero", SystemVolumeMath.clampPercent(-10), 0)
     checkEqual("T29 clamp at zero", SystemVolumeMath.clampPercent(0), 0)
     checkEqual("T29 clamp inside range", SystemVolumeMath.clampPercent(42), 42)
@@ -4061,19 +4158,24 @@ private func testCoreAudioAndSystemVolume() {
         SystemVolumeSink(name: "default", description: "Mac Audio Output", volume: 250, muted: false),
         SystemVolumeSink(name: "plain", description: nil, volume: -5, muted: true)
     ])
-    let encodedSinks = encodedSinkBody["sinks"] as? [[String: Any]]
-    checkEqual("T29 encoded sink count", encodedSinks?.count, 2)
+    check("T29 encoded state omits legacy sinks key", encodedSinkBody["sinks"] == nil)
+    let encodedSinks = encodedSinkBody["sinkList"] as? [[String: Any]]
+    checkEqual("T29 encoded sinkList count", encodedSinks?.count, 2)
     checkEqual("T29 encoded sink name", encodedSinks?.first?["name"] as? String, "default")
     checkEqual("T29 encoded sink description", encodedSinks?.first?["description"] as? String, "Mac Audio Output")
     checkEqual("T29 encoded sink volume clamped high", encodedSinks?.first?["volume"] as? Int, 100)
     checkEqual("T29 encoded sink muted", encodedSinks?.first?["muted"] as? Bool, false)
-    check("T29 encoded sink omits empty description", encodedSinks?.last?["description"] == nil)
+    checkEqual("T29 encoded sink maxVolume is 100", encodedSinks?.first?["maxVolume"] as? Int, 100)
+    checkEqual("T29 encoded sink enabled is true", encodedSinks?.first?["enabled"] as? Bool, true)
+    checkEqual("T29 encoded sink description falls back to name when missing", encodedSinks?.last?["description"] as? String, "plain")
     checkEqual("T29 encoded sink volume clamped low", encodedSinks?.last?["volume"] as? Int, 0)
     checkEqual("T29 encoded sink plain muted", encodedSinks?.last?["muted"] as? Bool, true)
+    checkEqual("T29 encoded sink plain maxVolume", encodedSinks?.last?["maxVolume"] as? Int, 100)
+    checkEqual("T29 encoded sink plain enabled", encodedSinks?.last?["enabled"] as? Bool, true)
 
     let parsedSinks = SystemVolumePacketCodec.parseSinksBody([
-        "sinks": [
-            ["name": "speakers", "description": "Built-in", "volume": 42, "muted": false],
+        "sinkList": [
+            ["name": "speakers", "description": "Built-in", "volume": 42, "muted": false, "maxVolume": 100, "enabled": true],
             ["name": "headphones", "volume": "150", "muted": 1],
             ["name": "quiet", "volume": -5, "muted": true],
             ["name": "bad-volume", "volume": "loud"],
@@ -4083,13 +4185,23 @@ private func testCoreAudioAndSystemVolume() {
         ]
     ])
     checkEqual(
-        "T29 parsed sink codec handles aliases, clamping, malformed and duplicates",
+        "T29 parsed sinkList codec handles clamping, malformed and duplicates",
         parsedSinks,
         [
             SystemVolumeSink(name: "speakers", description: "Built-in", volume: 42, muted: false),
             SystemVolumeSink(name: "headphones", description: nil, volume: 100, muted: true),
             SystemVolumeSink(name: "quiet", description: nil, volume: 0, muted: true)
         ]
+    )
+    let legacySinks = SystemVolumePacketCodec.parseSinksBody([
+        "sinks": [
+            ["name": "legacy", "description": "Legacy", "volume": 10, "muted": false]
+        ]
+    ])
+    checkEqual(
+        "T29 legacy sinks alias parsed",
+        legacySinks,
+        [SystemVolumeSink(name: "legacy", description: "Legacy", volume: 10, muted: false)]
     )
     let parsedStreams = SystemVolumePacketCodec.parseSinksBody([
         "streams": [
@@ -4101,14 +4213,17 @@ private func testCoreAudioAndSystemVolume() {
         parsedStreams,
         [SystemVolumeSink(name: "media", description: "Media", volume: 60, muted: false)]
     )
-    checkEqual("T29 empty sinks array is valid empty state", SystemVolumePacketCodec.parseSinksBody(["sinks": []]), [])
-    check("T29 missing sinks key is malformed", SystemVolumePacketCodec.parseSinksBody([:]) == nil)
-    check("T29 non-array sinks key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinks": "nope"]) == nil)
-    check("T29 null sinks key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinks": NSNull()]) == nil)
+    checkEqual("T29 empty sinkList array is valid empty state", SystemVolumePacketCodec.parseSinksBody(["sinkList": []]), [])
+    checkEqual("T29 null sinkList falls back to sinks alias", SystemVolumePacketCodec.parseSinksBody(["sinkList": NSNull(), "sinks": []]), [])
+    check("T29 missing sink key is malformed", SystemVolumePacketCodec.parseSinksBody([:]) == nil)
+    check("T29 non-array sink key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinkList": "nope"]) == nil)
+    check("T29 null sink key is malformed", SystemVolumePacketCodec.parseSinksBody(["sinkList": NSNull()]) == nil)
 
-    let stateRequest = SystemVolumePacketCodec.parseRequest(["request": true])
-    checkEqual("T29 state request parsed", stateRequest, SystemVolumeRequest(isRequest: true, name: nil, volume: nil, muted: nil))
-    checkEqual("T29 numeric state request parsed", SystemVolumePacketCodec.parseRequest(["request": 1])?.isRequest, true)
+    let stateRequest = SystemVolumePacketCodec.parseRequest(["requestSinks": true])
+    checkEqual("T29 requestSinks parsed", stateRequest, SystemVolumeRequest(isRequest: true, name: nil, volume: nil, muted: nil))
+    let legacyStateRequest = SystemVolumePacketCodec.parseRequest(["request": true])
+    checkEqual("T29 legacy request flag parsed", legacyStateRequest, SystemVolumeRequest(isRequest: true, name: nil, volume: nil, muted: nil))
+    checkEqual("T29 numeric requestSinks parsed", SystemVolumePacketCodec.parseRequest(["requestSinks": 1])?.isRequest, true)
     let clampedHighRequest = SystemVolumePacketCodec.parseRequest(["name": "default", "volume": 150])
     checkEqual("T29 request volume clamped high", clampedHighRequest?.volume, 100)
     let clampedLowRequest = SystemVolumePacketCodec.parseRequest(["name": " default ", "volume": -5.4])
@@ -4120,28 +4235,30 @@ private func testCoreAudioAndSystemVolume() {
     checkEqual("T29 request mute change parsed", mutedRequest?.muted, true)
     checkEqual("T29 request mute change has changes", mutedRequest?.hasChanges, true)
     checkEqual("T29 numeric muted parsed", SystemVolumePacketCodec.parseRequest(["muted": 0])?.muted, false)
+    checkEqual("T29 phone volume command matches our sink name", SystemVolumePacketCodec.parseRequest(["name": SystemVolumeSink.defaultOutputName, "volume": 70])?.name, "default")
     check("T29 empty request body ignored", SystemVolumePacketCodec.parseRequest([:]) == nil)
     check("T29 unrecognized request body ignored", SystemVolumePacketCodec.parseRequest(["foo": "bar"]) == nil)
-    check("T29 false request flag alone ignored", SystemVolumePacketCodec.parseRequest(["request": false]) == nil)
+    check("T29 false request flag alone ignored", SystemVolumePacketCodec.parseRequest(["requestSinks": false]) == nil)
     check("T29 malformed request volume rejected", SystemVolumePacketCodec.parseRequest(["volume": "loud"]) == nil)
     check("T29 malformed request muted rejected", SystemVolumePacketCodec.parseRequest(["muted": "maybe"]) == nil)
-    check("T29 malformed request flag ignored with no changes", SystemVolumePacketCodec.parseRequest(["request": "nope"]) == nil)
+    check("T29 malformed request flag ignored with no changes", SystemVolumePacketCodec.parseRequest(["requestSinks": "nope"]) == nil)
     check("T29 non-string request name rejected", SystemVolumePacketCodec.parseRequest(["name": 5, "volume": 10]) == nil)
     check("T29 empty request name rejected", SystemVolumePacketCodec.parseRequest(["name": "", "volume": 10]) == nil)
     check("T29 control characters in request name rejected", SystemVolumePacketCodec.parseRequest(["name": "a\nb", "volume": 10]) == nil)
 
-    let encodedSet = SystemVolumePacketCodec.encodeSetBody(name: "stream-1", volume: 150, muted: nil)
-    checkEqual("T29 encoded set names stream", encodedSet?["name"] as? String, "stream-1")
+    let encodedSet = SystemVolumePacketCodec.encodeSetBody(name: "default", volume: 150, muted: nil)
+    checkEqual("T29 encoded set names sink", encodedSet?["name"] as? String, "default")
     checkEqual("T29 encoded set clamps volume", encodedSet?["volume"] as? Int, 100)
     check("T29 encoded set omits nil muted", encodedSet?["muted"] == nil)
-    let encodedMute = SystemVolumePacketCodec.encodeSetBody(name: "stream-1", volume: nil, muted: true)
+    let encodedMute = SystemVolumePacketCodec.encodeSetBody(name: "default", volume: nil, muted: true)
     checkEqual("T29 encoded mute carries muted", encodedMute?["muted"] as? Bool, true)
     check("T29 encoded mute omits nil volume", encodedMute?["volume"] == nil)
-    check("T29 encoded set without changes is nil", SystemVolumePacketCodec.encodeSetBody(name: "stream-1") == nil)
+    check("T29 encoded set without changes is nil", SystemVolumePacketCodec.encodeSetBody(name: "default") == nil)
     check("T29 encoded set without name is nil", SystemVolumePacketCodec.encodeSetBody(name: "", volume: 20) == nil)
     check("T29 encoded set rejects control name", SystemVolumePacketCodec.encodeSetBody(name: "a\nb", volume: 20) == nil)
     let encodedRequest = SystemVolumePacketCodec.encodeRequestStateBody()
-    checkEqual("T29 encoded state request flag", encodedRequest["request"] as? Bool, true)
+    checkEqual("T29 encoded state request uses requestSinks", encodedRequest["requestSinks"] as? Bool, true)
+    check("T29 encoded state request omits legacy request flag", encodedRequest["request"] == nil)
 
     let t0 = Date(timeIntervalSince1970: 1_800_004_000)
     var remote = RemoteSystemVolumeState()
@@ -4302,6 +4419,11 @@ private func testAccessibilityPermissionPolicy() {
     check("T31 notDetermined requires action", AccessibilityPermissionStatus.notDetermined.requiresAction)
     check("T31 denied requires action", AccessibilityPermissionStatus.denied.requiresAction)
     check("T31 granted does not require action", !AccessibilityPermissionStatus.granted.requiresAction)
+    checkEqual("T31 accessibility settings URL", PermissionRequestPolicy.accessibilitySettingsURLString, "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+    checkEqual("T31 input monitoring settings URL", PermissionRequestPolicy.inputMonitoringSettingsURLString, "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+    check("T31 settings open delay is bounded", PermissionRequestPolicy.settingsOpenDelay > 0 && PermissionRequestPolicy.settingsOpenDelay <= 1)
+    check("T31 granted request does not open settings", !PermissionRequestPolicy.shouldOpenSettings(afterGranted: true))
+    check("T31 ungranted request opens settings", PermissionRequestPolicy.shouldOpenSettings(afterGranted: false))
     check(
         "T31 denied action message points to System Settings",
         AccessibilityPermissionStatus.denied.actionMessage.contains("System Settings")
@@ -4890,7 +5012,13 @@ private func testPresenterProtocol() {
         ("f5", .goFullscreen),
         ("blackscreen", .goBlackScreen),
         ("blank", .goBlackScreen),
-        ("b", .goBlackScreen)
+        ("b", .goBlackScreen),
+        ("escape", .escape),
+        ("esc", .escape),
+        ("zoomIn", .zoomIn),
+        ("zoom+", .zoomIn),
+        ("zoomOut", .zoomOut),
+        ("zoom-", .zoomOut)
     ]
     for (alias, expected) in aliases {
         checkEqual(
@@ -4929,6 +5057,9 @@ private func testPresenterProtocol() {
     checkEqual("T35 oversized pointer dy clamped", oversized.pointerDelta?.dy, -4096)
     check("T35 oversized pointer reports clamped", oversized.wasClamped)
     check("T35 zero pointer is empty", PresenterProtocol.parse(["dx": 0, "dy": 0]).isEmpty)
+    let tinyGyro = PresenterProtocol.parse(["dx": 0.0005, "dy": -0.0002])
+    checkEqual("T35 tiny gyro pointer is preserved", tinyGyro.pointerDelta, PointerDelta(dx: 0.0005, dy: -0.0002))
+    check("T35 tiny gyro pointer is visible", !tinyGyro.isEmpty)
     check(
         "T35 action and pointer can coexist",
         PresenterProtocol.parse(["action": "goNext", "dx": 1.0, "dy": 0.0]).action == .goNext
@@ -4945,16 +5076,103 @@ private func testPresenterProtocol() {
     checkEqual("T35 goEnd maps to end", PresenterActionParser.targetKey(for: .goEnd), .end)
     checkEqual("T35 goFullscreen maps to F5", PresenterActionParser.targetKey(for: .goFullscreen), .f5)
     checkEqual("T35 goBlackScreen maps to B", PresenterActionParser.targetKey(for: .goBlackScreen), .keyB)
+    checkEqual("T35 escape maps to escape key", PresenterActionParser.targetKey(for: .escape), .escape)
+    check("T35 zoom in has no standalone special key", PresenterActionParser.targetKey(for: .zoomIn) == nil)
+    check("T35 zoom out has no standalone special key", PresenterActionParser.targetKey(for: .zoomOut) == nil)
     checkEqual(
         "T35 presenter key mapping uses expected virtual key codes",
         [
-            PresenterActionParser.targetKey(for: .goNext).virtualKeyCode,
-            PresenterActionParser.targetKey(for: .goPrevious).virtualKeyCode,
-            PresenterActionParser.targetKey(for: .goFullscreen).virtualKeyCode,
-            PresenterActionParser.targetKey(for: .goBlackScreen).virtualKeyCode
+            PresenterActionParser.targetKey(for: .goNext)?.virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goPrevious)?.virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goFullscreen)?.virtualKeyCode,
+            PresenterActionParser.targetKey(for: .goBlackScreen)?.virtualKeyCode
         ],
         [0x79, 0x74, 0x60, 0x0B]
     )
+    checkEqual("T35 presenter action count includes escape and zoom", PresenterAction.allCases.count, 13)
+    // Android PresenterPlugin sends these through kdeconnect.mousepad.request.
+    checkEqual("T35 mousepad specialKey 8 maps to previous", PresenterActionParser.action(fromMousepadBody: ["specialKey": 8]), .goPrevious)
+    checkEqual("T35 mousepad specialKey 9 maps to next", PresenterActionParser.action(fromMousepadBody: ["specialKey": 9]), .goNext)
+    checkEqual("T35 mousepad specialKey 25 maps to fullscreen", PresenterActionParser.action(fromMousepadBody: ["specialKey": 25]), .goFullscreen)
+    checkEqual("T35 mousepad specialKey 14 maps to escape", PresenterActionParser.action(fromMousepadBody: ["specialKey": 14]), .escape)
+    checkEqual("T35 mousepad ctrl+plus maps to zoom in", PresenterActionParser.action(fromMousepadBody: ["key": "+", "ctrl": true]), .zoomIn)
+    checkEqual("T35 mousepad ctrl+minus maps to zoom out", PresenterActionParser.action(fromMousepadBody: ["key": "-", "ctrl": true]), .zoomOut)
+    check("T35 mousepad unmodified plus is not zoom", PresenterActionParser.action(fromMousepadBody: ["key": "+", "ctrl": false]) == nil)
+    check("T35 mousepad ordinary text is not a presenter action", PresenterActionParser.action(fromMousepadBody: ["key": "a"]) == nil)
+    check("T35 mousepad non-presenter special key is ignored", PresenterActionParser.action(fromMousepadBody: ["specialKey": 12]) == nil)
+}
+
+// MARK: - T48 (US-13): presenter pointer overlay math and Android mousepad key mapping
+// (covered alongside T35; kept as its own section label for traceability)
+
+private func testPresenterPointerOverlayAndMousepadMapping() {
+    print("\nT48 — presenter pointer overlay math and Android mousepad action mapping (US-13)")
+    var pointer = PresenterPointerState()
+    checkEqual("T48 pointer starts centered x", pointer.x, 0.5)
+    checkEqual("T48 pointer starts centered y", pointer.y, 0.5)
+    check("T48 pointer starts hidden", !pointer.isVisible)
+    check("T48 pointer delta applies", pointer.applyDelta(dx: 0.1, dy: 0.05, aspectRatio: 2.0))
+    check("T48 pointer becomes visible on movement", pointer.isVisible)
+    check("T48 pointer accumulates x", abs(pointer.x - 0.6) < 1e-9)
+    check("T48 pointer scales y by aspect ratio", abs(pointer.y - 0.6) < 1e-9)
+    check("T48 pointer clamps at right/bottom", {
+        var p = PresenterPointerState()
+        _ = p.applyDelta(dx: 5, dy: 5, aspectRatio: 1)
+        return p.x == 1 && p.y == 1
+    }())
+    check("T48 pointer clamps at left/top", {
+        var p = PresenterPointerState()
+        _ = p.applyDelta(dx: -5, dy: -5, aspectRatio: 1)
+        return p.x == 0 && p.y == 0
+    }())
+    check("T48 pointer accepts screen dimensions", {
+        var p = PresenterPointerState()
+        _ = p.applyDelta(dx: 0.1, dy: 0.1, screenWidth: 1920, screenHeight: 1080)
+        return abs(p.x - 0.6) < 1e-9 && abs(p.y - (0.5 + 0.1 * (1920.0 / 1080.0))) < 1e-9
+    }())
+    var invalidPointer = PresenterPointerState()
+    check("T48 non-finite pointer delta rejected", !invalidPointer.applyDelta(dx: .nan, dy: 0.1, aspectRatio: 1))
+    check("T48 zero aspect ratio rejected", !invalidPointer.applyDelta(dx: 0.1, dy: 0.1, aspectRatio: 0))
+    check("T48 invalid pointer update keeps hidden", !invalidPointer.isVisible)
+    pointer.stop()
+    check("T48 stop hides pointer overlay", !pointer.isVisible)
+    checkEqual("T48 stop resets pointer x", pointer.x, 0.5)
+    checkEqual("T48 stop resets pointer y", pointer.y, 0.5)
+    checkEqual("T48 presenter overlay hide delay matches upstream 500ms", PresenterProtocol.pointerHideDelay, 0.5)
+
+    // Exact Android PresenterPlugin mousepad.request payloads (KeyListenerView map).
+    let payloads: [([String: Any], PresenterAction?)] = [
+        (["specialKey": 8], .goPrevious),
+        (["specialKey": 9], .goNext),
+        (["specialKey": 25], .goFullscreen),
+        (["specialKey": 14], .escape),
+        (["key": "+", "ctrl": true], .zoomIn),
+        (["key": "-", "ctrl": true], .zoomOut),
+        (["key": "+"], nil),
+        (["specialKey": 12], nil),
+        (["dx": 0.25, "dy": -0.1], nil)
+    ]
+    for (body, expected) in payloads {
+        checkEqual(
+            "T48 Android mousepad payload \(body) maps to \(String(describing: expected))",
+            PresenterActionParser.action(fromMousepadBody: body),
+            expected
+        )
+    }
+    check("T48 Android presenter pointer packet has no action", PresenterProtocol.parse(["dx": 0.02, "dy": -0.01]).action == nil)
+    check("T48 Android presenter stop packet hides pointer", PresenterProtocol.parse(["stop": true]).stop)
+}
+
+// MARK: - T49: preferences category model for custom top category bar
+
+private func testPreferencesCategories() {
+    print("\nT49 — preferences categories and localized labels")
+    checkEqual("T49 preferences category order", PreferencesCategory.allCases.map(\.rawValue), ["general", "devices", "plugins", "permissions", "updates", "privacy", "about"])
+    checkEqual("T49 preferences title keys", PreferencesCategory.allCases.map(\.titleKey), ["General", "Devices", "Plugins", "Permissions", "Updates", "Privacy", "About"])
+    checkEqual("T49 preferences title keys are unique", Set(PreferencesCategory.allCases.map(\.titleKey)).count, 7)
+    check("T49 preferences icons are all non-empty", PreferencesCategory.allCases.allSatisfy { !$0.systemImage.isEmpty })
+    checkEqual("T49 preferences accessibility identifiers are unique", Set(PreferencesCategory.allCases.map(\.accessibilityIdentifier)).count, 7)
+    checkEqual("T49 preferences general identifier", PreferencesCategory.general.accessibilityIdentifier, "preferences.category.general")
 }
 
 // MARK: - T36 (US-22/US-12/US-13): remote input activity/inactivity and inhibit state
@@ -8493,6 +8711,8 @@ testLogRedactor()
 testConnectionAdmissionAndPairingBinding()
 testSMSAttachmentMatching()
 testLocalizationResolutionAndDisplayNames()
+testPresenterPointerOverlayAndMousepadMapping()
+testPreferencesCategories()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

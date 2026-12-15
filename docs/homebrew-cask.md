@@ -18,9 +18,9 @@ in this repository so the package metadata and checksum can be reviewed alongsid
   (`BUILD_ARCHS=universal ./build-pkg.sh` → `Apfelbindung-4.0.0-universal.pkg`) is a separate
   manual artifact and is not referenced by this cask.
 - **SHA-256:** the checksum of the locally built default `Apfelbindung-4.0.0.pkg` (updated
-  after the S22 arm64 rebuild on 2026-12-15:
-  `ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`, package size
-  3,302,942 bytes; `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you
+  after the current arm64 rebuild on 2026-12-15 (E2E Block 1 fix pass):
+  `c592f0c04c0ec65ad92002f96075d22f4920da7d7adc469b2a6aec04ad1431b0`, package size
+  3,355,002 bytes; `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you
   rebuild the package, recompute the checksum and update the cask before publishing:
 
   ```bash
@@ -45,7 +45,7 @@ in this repository so the package metadata and checksum can be reviewed alongsid
 
 ## Local validation
 
-These commands were run locally on macOS with Homebrew installed (re-validated after the S22
+These commands were run locally on macOS with Homebrew installed (re-validated after the current
 arm64 rebuild and cask SHA-256 update: `Syntax OK`, `1 file inspected, no offenses detected`,
 `AUDIT OK`; stored sha256 matches `Apfelbindung-4.0.0.pkg.sha256`) and did not publish
 anything:

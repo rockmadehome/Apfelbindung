@@ -43,6 +43,22 @@ enum AccessibilityPermissionPolicy {
     }
 }
 
+/// Pure policy for explicit, user-initiated permission requests. Requesting
+/// permission must always trigger the system prompt/request API and then open
+/// the matching System Settings pane when access is still not granted (after
+/// the prompt has had time to appear). Launch-time preflight never uses this.
+enum PermissionRequestPolicy {
+    static let accessibilitySettingsURLString =
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    static let inputMonitoringSettingsURLString =
+        "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+    static let settingsOpenDelay: TimeInterval = 0.35
+
+    static func shouldOpenSettings(afterGranted granted: Bool) -> Bool {
+        !granted
+    }
+}
+
 enum InputDispatchDecision: Equatable {
     case ignoreUnpaired
     case ignoreDisabled
@@ -80,8 +96,7 @@ import Combine
 final class AccessibilityPermission: ObservableObject {
     static let shared = AccessibilityPermission()
 
-    static let settingsURLString =
-        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+    static let settingsURLString = PermissionRequestPolicy.accessibilitySettingsURLString
     static let requestDefaultsKey = "accessibilityPermissionRequested"
 
     @Published private(set) var status: AccessibilityPermissionStatus
@@ -119,11 +134,33 @@ final class AccessibilityPermission: ObservableObject {
     @discardableResult
     func requestAccess() -> AccessibilityPermissionStatus {
         defaults.set(true, forKey: Self.requestDefaultsKey)
+        // Make the request visible even when initiated from a background/menu
+        // bar window, then trigger both the Accessibility prompt and the
+        // PostEvent request used for synthetic keyboard/mouse events.
+        NSApp.activate(ignoringOtherApps: true)
+        _ = AXIsProcessTrustedWithOptions(Self.axOptions(prompt: true))
         _ = CGRequestPostEventAccess()
         let updated = Self.currentStatus(defaults: defaults)
         status = updated
         KLog.log("[Accessibility] Permission request result: \(updated.rawValue)")
+        if PermissionRequestPolicy.shouldOpenSettings(afterGranted: updated.canPostEvents) {
+            scheduleSystemSettingsOpen()
+        }
         return updated
+    }
+
+    private func scheduleSystemSettingsOpen() {
+        let delay = PermissionRequestPolicy.settingsOpenDelay
+        Task { @MainActor [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard let self else { return }
+            self.refresh()
+            if !self.status.canPostEvents {
+                _ = self.openSystemSettings()
+            }
+        }
     }
 
     @discardableResult

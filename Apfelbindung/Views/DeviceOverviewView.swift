@@ -312,6 +312,13 @@ private struct PhoneMediaContent: View {
                         tint: AppTheme.amber
                     )
                 } else if let np = plugin.nowPlaying, !plugin.isEmpty {
+                    let selected = plugin.selectedPlayer ?? np.player
+                    let hasSelectedPlayer = !(selected ?? "").isEmpty
+                    let canPrevious = np.canGoPrevious ?? true
+                    let canNext = np.canGoNext ?? true
+                    let canPlay = np.canPlay ?? true
+                    let canPause = np.canPause ?? true
+                    let canStop = np.canStop ?? true
                     HStack(alignment: .top, spacing: 10) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 8)
@@ -331,7 +338,7 @@ private struct PhoneMediaContent: View {
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
-                            if let player = np.player, !player.isEmpty {
+                            if let player = selected, !player.isEmpty {
                                 Text(player)
                                     .font(.system(size: 9))
                                     .foregroundStyle(.tertiary)
@@ -342,10 +349,10 @@ private struct PhoneMediaContent: View {
                     }
 
                     HStack(spacing: 6) {
-                        TransportButton(systemName: "backward.end.fill", label: String(localized: "Previous phone track"), disabled: !isOnline, action: { send(plugin.previous) })
-                        TransportButton(systemName: np.isPlaying ? "pause.fill" : "play.fill", label: np.isPlaying ? String(localized: "Pause phone media") : String(localized: "Play phone media"), prominent: true, disabled: !isOnline, action: { send(plugin.togglePlayPause) })
-                        TransportButton(systemName: "forward.end.fill", label: String(localized: "Next phone track"), disabled: !isOnline, action: { send(plugin.next) })
-                        TransportButton(systemName: "stop.fill", label: String(localized: "Stop phone media"), disabled: !isOnline, action: { send(plugin.stopPlayback) })
+                        TransportButton(systemName: "backward.end.fill", label: String(localized: "Previous phone track"), disabled: !isOnline || !hasSelectedPlayer || !canPrevious, action: { send(plugin.previous) })
+                        TransportButton(systemName: np.isPlaying ? "pause.fill" : "play.fill", label: np.isPlaying ? String(localized: "Pause phone media") : String(localized: "Play phone media"), prominent: true, disabled: !isOnline || !hasSelectedPlayer || !(np.isPlaying ? canPause : canPlay), action: { send(plugin.togglePlayPause) })
+                        TransportButton(systemName: "forward.end.fill", label: String(localized: "Next phone track"), disabled: !isOnline || !hasSelectedPlayer || !canNext, action: { send(plugin.next) })
+                        TransportButton(systemName: "stop.fill", label: String(localized: "Stop phone media"), disabled: !isOnline || !hasSelectedPlayer || !canStop, action: { send(plugin.stopPlayback) })
                         Spacer()
                         Button("Refresh") {
                             if !plugin.requestState() {
@@ -362,7 +369,7 @@ private struct PhoneMediaContent: View {
                         Image(systemName: "music.note.list")
                             .foregroundStyle(.tertiary)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(plugin.availability == .available ? String(localized: "No active player on the phone") : String(localized: "No player information yet"))
+                            Text(plugin.availability == .available && plugin.players.isEmpty ? String(localized: "No active player on the phone") : String(localized: "No player information yet"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.secondary)
                             Text("The phone may not support remote media or no media app is active.")

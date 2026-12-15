@@ -62,13 +62,13 @@ macOS 14 (Sonoma) or later.
 | **SMS & MMS** | Per-device conversations and threads, sending, delivery failure state with retry/discard, mark read, incoming MMS attachment download with progress/cancel/retry, open/save; outbound MMS attachments are out of scope |
 | **Clipboard** | Text plus file/image clipboard sync (`kdeconnect.clipboard.file`), separate per-device send/receive controls, size/error handling |
 | **File transfer** | Encrypted TLS payload transfer with progress, cancel, retry, cleanup, checksum verification; drag onto the menu bar icon, quick action, or Services |
-| **Remote input & presenter** | Mousepad, remote keyboard, presenter window with local exit, digitizer (pen/tablet), Input Sharing with kill switch; Accessibility/Input Monitoring permission gating and screensaver inhibit |
-| **Media & volume** | Control the Mac's media player from the phone and show now-playing; remote phone player controls; Mac system volume/mute via CoreAudio and remote phone volume streams |
+| **Remote input & presenter** | Mousepad, remote keyboard, presenter red-dot/laser pointer overlay and slide/fullscreen/escape/zoom keys, presenter window with local exit, digitizer (pen/tablet), Input Sharing with kill switch; Accessibility/Input Monitoring permission gating and screensaver inhibit |
+| **Media & volume** | Control the Mac's media player from the phone and show now-playing (Android-compatible `playerList`/`pos`/action flow); remote phone player discovery, selection and controls; Mac system volume/mute via CoreAudio (`sinkList`) and remote phone volume streams |
 | **Remote commands** | User-managed command list run directly with `Process` (no shell interpolation), confirmation dialog for sensitive commands, stdout/stderr/exit code output, unknown-command rejection |
 | **Find, lock, connectivity, contacts** | Find phone; find this Mac (loud sound + visual alert + temporary volume raise/restore); lock Mac/phone; connectivity report (network type/signal); contacts sharing and contact-name enrichment in SMS/notifications |
 | **SFTP (optional)** | Optional `sshfs`/macFUSE integration for SFTP sessions requested from a paired device; incoming session details are stored as pending and mounted only after an explicit local **Mount** action, using the validated session port; confined mount directory, memory-only credentials, clear missing-`sshfs` state, no in-app SFTP server |
 | **Battery, ping, direct connect** | Battery level and low-battery alerts, bidirectional ping, connect-by-IP for Tailscale/VLANs, reconnect/backoff and sleep/wake recovery |
-| **Onboarding, updates, localization** | Permission onboarding (Notifications, Android 15 OTP, Accessibility, Input Monitoring, Contacts, Screen Recording note, identity, launch at login, Tailscale); on-demand GitHub Releases update check/download restricted to GitHub release hosts, requiring a published SHA-256 checksum verified before **Open Installer** is enabled; 8-language string catalog (Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文) with **System** default, a Settings language picker, immediate switch without restart across open windows/menu bar/alerts/dynamic text, and English fallback; original Apfelbindung branding |
+| **Onboarding, updates, localization** | Permission onboarding (Notifications, Android 15 OTP, Accessibility, Input Monitoring, Contacts, Screen Recording note, identity, launch at login, Tailscale); on-demand GitHub Releases update check/download restricted to GitHub release hosts, requiring a published SHA-256 checksum verified before **Open Installer** is enabled; 8-language string catalog (Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文) with **System** default, a Settings language picker, immediate switch without restart across open windows/menu bar/alerts/dynamic text, a wrapping Preferences category bar that keeps all categories visible in every language (including `zh-Hans`), and English fallback; original Apfelbindung branding |
 
 See **[docs/user-guide.md](docs/user-guide.md)** for how to use each feature and
 **[docs/privacy.md](docs/privacy.md)** for data handling.
@@ -168,7 +168,7 @@ clipboard restrictions, and verification steps.
 | Contacts | vCard sharing and contact-name enrichment | Yes; numbers are shown without it |
 | Screen Recording | Optional status for presenter screen preview | Yes; not required for core presenter keys |
 
-Full details are in **[docs/privacy.md](docs/privacy.md#permissions)**.
+Explicit **Request Access / Request Input Monitoring** buttons activate the app, trigger the macOS Accessibility/PostEvent or Input Monitoring request prompt, refresh status, and open the matching System Settings pane if access is still not granted; nothing prompts automatically at launch. Full details are in **[docs/privacy.md](docs/privacy.md#permissions)**.
 
 ## How it works
 
@@ -293,8 +293,8 @@ The current logic test suite is run with:
 ./Tools/LogicTests/run.sh
 ```
 
-It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local S22 run
-(2026-12-15) is **2265/2265 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
+It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local run
+(2026-12-15, E2E Block 1 fix pass) is **2418/2418 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
 target (`ApfelbindungTests`, shared scheme test action) is run with:
 
 ```bash
@@ -305,7 +305,7 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-The latest local S22 run is **111 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
+The latest local run is **114 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
 workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) runs the logic tests,
 the XCTest suite, a Debug build, and a Release build with `CODE_SIGNING_ALLOWED=NO`. The
 remote GitHub Actions workflow has not been run on GitHub in this working branch (no push).
@@ -329,10 +329,10 @@ and generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in th
 root. The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package
 name, package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
 
-The S22 local arm64 build produced `Apfelbindung-4.0.0.pkg` (**3,302,942 bytes**, 3.2 MB) with
-SHA-256 `ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`. Its binary reports
+The current local arm64 build (post-E2E Block 1 fixes, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,355,002 bytes**, 3.2 MB) with
+SHA-256 `c592f0c04c0ec65ad92002f96075d22f4920da7d7adc469b2a6aec04ad1431b0`. Its binary reports
 `lipo -archs` = `arm64`, metadata version `4.0.0`, `hostArchitectures="arm64"`, all 8
-`CFBundleLocalizations`, and 8 `.lproj` folders each with 825 `Localizable.strings` keys and
+`CFBundleLocalizations`, and 8 `.lproj` folders each with 828 `Localizable.strings` keys and
 `InfoPlist.strings`; the extracted app passed an isolated arm64 launch smoke test.
 
 Verify the default artifact and install:
@@ -384,13 +384,13 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   user decision (2026-12-15) to avoid the macOS 26 warning that Intel (`x86_64`) components are
   being deprecated. No Intel Mac is available, so Intel hardware smoke is unexecuted/blocked.
   `BUILD_ARCHS=universal ./build-pkg.sh` remains a documented manual opt-in producing
-  `Apfelbindung-4.0.0-universal.pkg`; the optional S22 universal artifact was verified by
-  build/`lipo`/metadata (`x86_64 arm64`), not launch-smoked, and the default arm64 artifact was
-  left unchanged. Historical Rosetta slice-launch evidence applies only to the superseded S18
-  universal-default artifact, not to this optional artifact.
+  `Apfelbindung-4.0.0-universal.pkg`; the optional universal artifact from S22 was verified by
+  build/`lipo`/metadata (`x86_64 arm64`), not launch-smoked, and was not rebuilt in this fix
+  pass; only the default arm64 package was rebuilt. Historical Rosetta slice-launch evidence
+  applies only to the superseded universal-default artifact, not to this optional artifact.
 - **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
-  with the S22 default arm64 package SHA-256
-  (`ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`, matching
+  with the current default arm64 package SHA-256
+  (`c592f0c04c0ec65ad92002f96075d22f4920da7d7adc469b2a6aec04ad1431b0`, matching
   `Apfelbindung-4.0.0.pkg.sha256`) and locally validated with `ruby -c`, `brew style`, and the
   offline Homebrew auditor (`AUDIT OK`). No tap or Homebrew Cask submission exists, and
   official submission is blocked until a signed and notarized build exists (plus separate
@@ -402,17 +402,15 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   recommends not closing until the real-device E2E matrix runs. Documented security residuals
   R-01 (saved local paths in logs), R-02 (unbounded discovery-driven outbound attempts) and R-03
   (SFTP first-mount TOFU) remain open/low in `.companion/local/reports/security-4.0.md`.
-- **Tests/CI:** 2265/2265 logic checks and 111 XCTest tests pass locally; `build.yml` runs
+- **Tests/CI:** 2418/2418 logic checks and 114 XCTest tests pass locally; `build.yml` runs
   logic tests + XCTest + Debug/Release builds with signing disabled. Remote CI has not run
-  because nothing was pushed. Local S22 packaging validation:
-  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,302,942 bytes**, 3.2 MB) with
+  because nothing was pushed. Local packaging validation:
+  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,355,002 bytes**, 3.2 MB) with
   `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`;
   `lipo -archs` reports `arm64`; package `Distribution` reports version `4.0.0` and
   `hostArchitectures="arm64"`; the packaged app contains all 8 locales and passed an isolated
-  arm64 launch smoke test. The optional universal S22 build
-  (`Apfelbindung-4.0.0-universal.pkg`, 6,231,907 bytes, SHA-256
-  `18ead00456763df4a77c91b6af5988314c5f7f219e5709eac17bbea984b7c4f7`) was verified as
-  `x86_64 arm64`.
+  arm64 launch smoke test. The optional universal artifact remains a separate manual artifact and was not rebuilt in this
+  fix pass.
 
 Releases are built locally on a Mac with `./build-pkg.sh`. The repository ships
 [`.github/workflows/release.yml`](.github/workflows/release.yml) as a **manual,

@@ -20,6 +20,19 @@ final class RemoteInputTests: XCTestCase {
             .permissionRequired(.denied)
         )
         XCTAssertEqual(RemoteInputPolicy.decision(isPaired: true, isEnabled: true, status: .granted), .allow)
+
+        XCTAssertEqual(
+            PermissionRequestPolicy.accessibilitySettingsURLString,
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+        )
+        XCTAssertEqual(
+            PermissionRequestPolicy.inputMonitoringSettingsURLString,
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
+        )
+        XCTAssertGreaterThan(PermissionRequestPolicy.settingsOpenDelay, 0)
+        XCTAssertLessThanOrEqual(PermissionRequestPolicy.settingsOpenDelay, 1)
+        XCTAssertTrue(PermissionRequestPolicy.shouldOpenSettings(afterGranted: false))
+        XCTAssertFalse(PermissionRequestPolicy.shouldOpenSettings(afterGranted: true))
     }
 
     func testRemoteInputMathAndParsingHelpers() {
@@ -298,6 +311,9 @@ final class RemoteInputTests: XCTestCase {
         let pointer = PresenterProtocol.parse(["dx": 10, "dy": -20])
         XCTAssertEqual(pointer.pointerDelta, PointerDelta(dx: 10, dy: -20))
         XCTAssertFalse(pointer.wasClamped)
+        let tinyGyro = PresenterProtocol.parse(["dx": 0.0005, "dy": -0.0002])
+        XCTAssertEqual(tinyGyro.pointerDelta, PointerDelta(dx: 0.0005, dy: -0.0002))
+        XCTAssertFalse(tinyGyro.isEmpty)
         let clamped = PresenterProtocol.parse(["dx": 99_999, "dy": 0.0001])
         XCTAssertEqual(clamped.pointerDelta, PointerDelta(dx: 4096, dy: 0.0001))
         XCTAssertTrue(clamped.wasClamped)
@@ -313,6 +329,10 @@ final class RemoteInputTests: XCTestCase {
         XCTAssertEqual(PresenterActionParser.action(from: "lastSlide"), .goEnd)
         XCTAssertEqual(PresenterActionParser.action(from: "toggle_fullscreen"), .goFullscreen)
         XCTAssertEqual(PresenterActionParser.action(from: "black"), .goBlackScreen)
+        XCTAssertEqual(PresenterActionParser.action(from: "escape"), .escape)
+        XCTAssertEqual(PresenterActionParser.action(from: "esc"), .escape)
+        XCTAssertEqual(PresenterActionParser.action(from: "zoom+"), .zoomIn)
+        XCTAssertEqual(PresenterActionParser.action(from: "zoom-"), .zoomOut)
         XCTAssertEqual(PresenterActionParser.action(from: "Key_Code_Unknown"), nil)
         XCTAssertEqual(PresenterActionParser.action(from: "frobnicate"), nil)
         XCTAssertTrue(PresenterActionParser.isStopAlias("endSession"))
@@ -321,12 +341,63 @@ final class RemoteInputTests: XCTestCase {
         let targets: [(PresenterAction, RemoteSpecialKey)] = [
             (.goLeft, .left), (.goRight, .right), (.goUp, .up), (.goDown, .down),
             (.goNext, .pageDown), (.goPrevious, .pageUp), (.goBegin, .home),
-            (.goEnd, .end), (.goFullscreen, .f5), (.goBlackScreen, .keyB)
+            (.goEnd, .end), (.goFullscreen, .f5), (.goBlackScreen, .keyB),
+            (.escape, .escape)
         ]
         for (action, key) in targets {
             XCTAssertEqual(PresenterActionParser.targetKey(for: action), key)
         }
-        XCTAssertEqual(PresenterAction.allCases.count, 10)
+        XCTAssertNil(PresenterActionParser.targetKey(for: .zoomIn))
+        XCTAssertNil(PresenterActionParser.targetKey(for: .zoomOut))
+        XCTAssertEqual(PresenterAction.allCases.count, 13)
+
+        // Android PresenterPlugin sends slide/fullscreen/escape/zoom via
+        // kdeconnect.mousepad.request.
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["specialKey": 8]), .goPrevious)
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["specialKey": 9]), .goNext)
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["specialKey": 25]), .goFullscreen)
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["specialKey": 14]), .escape)
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["key": "+", "ctrl": true]), .zoomIn)
+        XCTAssertEqual(PresenterActionParser.action(fromMousepadBody: ["key": "-", "ctrl": true]), .zoomOut)
+        XCTAssertNil(PresenterActionParser.action(fromMousepadBody: ["key": "+", "ctrl": false]))
+        XCTAssertNil(PresenterActionParser.action(fromMousepadBody: ["key": "a"]))
+        XCTAssertNil(PresenterActionParser.action(fromMousepadBody: ["specialKey": 12]))
+        XCTAssertNil(PresenterActionParser.action(fromMousepadBody: ["dx": 1, "dy": 2]))
+    }
+
+    func testPresenterPointerStateAndOverlayTiming() {
+        var pointer = PresenterPointerState()
+        XCTAssertEqual(pointer.x, 0.5)
+        XCTAssertEqual(pointer.y, 0.5)
+        XCTAssertFalse(pointer.isVisible)
+        XCTAssertTrue(pointer.applyDelta(dx: 0.1, dy: 0.05, aspectRatio: 2.0))
+        XCTAssertTrue(pointer.isVisible)
+        XCTAssertEqual(pointer.x, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(pointer.y, 0.6, accuracy: 1e-9)
+        XCTAssertTrue(pointer.applyDelta(dx: 0.1, dy: 0.1, screenWidth: 1920, screenHeight: 1080))
+        XCTAssertEqual(pointer.x, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(pointer.y, 0.6 + 0.1 * (1920.0 / 1080.0), accuracy: 1e-9)
+
+        var clampedTopLeft = PresenterPointerState()
+        XCTAssertTrue(clampedTopLeft.applyDelta(dx: -10, dy: -10, aspectRatio: 1))
+        XCTAssertEqual(clampedTopLeft.x, 0)
+        XCTAssertEqual(clampedTopLeft.y, 0)
+        var clampedBottomRight = PresenterPointerState()
+        XCTAssertTrue(clampedBottomRight.applyDelta(dx: 10, dy: 10, aspectRatio: 1))
+        XCTAssertEqual(clampedBottomRight.x, 1)
+        XCTAssertEqual(clampedBottomRight.y, 1)
+
+        var invalid = PresenterPointerState()
+        XCTAssertFalse(invalid.applyDelta(dx: .nan, dy: 1, aspectRatio: 1))
+        XCTAssertFalse(invalid.applyDelta(dx: 1, dy: 1, aspectRatio: 0))
+        XCTAssertFalse(invalid.applyDelta(dx: 1, dy: 1, screenWidth: 0, screenHeight: 100))
+        XCTAssertFalse(invalid.isVisible)
+
+        pointer.stop()
+        XCTAssertFalse(pointer.isVisible)
+        XCTAssertEqual(pointer.x, 0.5)
+        XCTAssertEqual(pointer.y, 0.5)
+        XCTAssertEqual(PresenterProtocol.pointerHideDelay, 0.5)
     }
 
     func testRemoteInputActivityState() {

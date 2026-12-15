@@ -3,23 +3,14 @@ import SwiftUI
 struct PreferencesView: View {
     var embedded: Bool = false
     @ObservedObject var localization = LocalizationManager.shared
+    @State private var selectedCategory: PreferencesCategory = .general
 
     var body: some View {
-        TabView {
-            GeneralTab()
-                .tabItem { Label("General", systemImage: "gearshape") }
-            DevicesTab()
-                .tabItem { Label("Devices", systemImage: "iphone") }
-            PluginsTab()
-                .tabItem { Label("Plugins", systemImage: "puzzlepiece") }
-            PermissionsTab()
-                .tabItem { Label("Permissions", systemImage: "hand.raised") }
-            UpdatesTab()
-                .tabItem { Label("Updates", systemImage: "arrow.triangle.2.circlepath") }
-            PrivacyTab()
-                .tabItem { Label("Privacy", systemImage: "lock.shield") }
-            AboutTab()
-                .tabItem { Label("About", systemImage: "info.circle") }
+        VStack(spacing: 0) {
+            PreferencesCategoryBar(selection: $selectedCategory)
+            Divider()
+            categoryContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(
             minWidth: embedded ? 520 : 700,
@@ -27,6 +18,127 @@ struct PreferencesView: View {
         )
         .tint(AppTheme.green)
         .environment(\.locale, localization.locale)
+    }
+
+    @ViewBuilder
+    private var categoryContent: some View {
+        switch selectedCategory {
+        case .general: GeneralTab()
+        case .devices: DevicesTab()
+        case .plugins: PluginsTab()
+        case .permissions: PermissionsTab()
+        case .updates: UpdatesTab()
+        case .privacy: PrivacyTab()
+        case .about: AboutTab()
+        }
+    }
+}
+
+/// Custom top category bar. SwiftUI's TabView top-tab style clips/breaks when
+/// localized tab titles grow or change script (observed in zh-Hans). This bar
+/// wraps categories onto multiple rows and always keeps every category
+/// visible and switchable at embedded and standalone sizes.
+struct PreferencesCategoryBar: View {
+    @Binding var selection: PreferencesCategory
+    @ObservedObject var localization = LocalizationManager.shared
+
+    var body: some View {
+        PreferencesFlowLayout(spacing: 6, lineSpacing: 6) {
+            ForEach(PreferencesCategory.allCases) { category in
+                let title = localization.localizedString(forKey: category.titleKey)
+                let isSelected = selection == category
+                Button {
+                    selection = category
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: category.systemImage)
+                            .font(.system(size: 11, weight: isSelected ? .semibold : .regular))
+                            .accessibilityHidden(true)
+                        Text(verbatim: title)
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7)
+                            .fill(isSelected ? AppTheme.green : Color.primary.opacity(0.06))
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: title))
+                .accessibilityIdentifier(category.accessibilityIdentifier)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+}
+
+/// Wrapping horizontal layout used by the Preferences category bar so long
+/// localized labels (de/fr/es) and CJK labels never overflow or disappear.
+struct PreferencesFlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var widestRow: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let width = maxWidth.isFinite ? min(size.width, maxWidth) : size.width
+            if x > 0 && x + width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            x += width + spacing
+            widestRow = max(widestRow, x - spacing)
+            rowHeight = max(rowHeight, size.height)
+        }
+        let height = subviews.isEmpty ? 0 : y + rowHeight
+        return CGSize(width: proposal.width ?? widestRow, height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        let maxWidth = bounds.width
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            let width = min(size.width, maxWidth)
+            if x > 0 && x + width > maxWidth {
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(
+                at: CGPoint(x: bounds.minX + x, y: bounds.minY + y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: width, height: size.height)
+            )
+            x += width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 

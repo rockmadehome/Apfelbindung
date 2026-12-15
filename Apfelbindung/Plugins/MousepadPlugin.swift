@@ -273,6 +273,10 @@ final class MousepadPlugin: PluginProtocol, ObservableObject {
 
         let request = MousepadRequestParser.parse(rawBody)
         if MousepadRequestParser.hasKeyboardFields(rawBody) {
+            if let presenterAction = PresenterActionParser.action(fromMousepadBody: rawBody) {
+                (device.plugins["presenter"] as? PresenterPlugin)?
+                    .recordRemoteAction(presenterAction)
+            }
             if let keyboardPlugin = device.plugins["remotekeyboard"] as? RemoteKeyboardPlugin {
                 keyboardPlugin.handleKeyboardBody(rawBody, packetType: packet.type)
             } else {

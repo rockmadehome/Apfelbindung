@@ -83,16 +83,31 @@ final class PermissionCenter: ObservableObject {
     }
 
     func requestInputMonitoring() {
-        if accessibility.canPostEvents {
-            _ = inputCapture.currentPermission(requestListenAccessIfNeeded: true)
-        } else {
-            _ = CGRequestListenEventAccess()
-        }
+        NSApp.activate(ignoringOtherApps: true)
+        _ = CGRequestListenEventAccess()
+        _ = inputCapture.currentPermission(requestListenAccessIfNeeded: false)
         inputMonitoringGranted = CGPreflightListenEventAccess()
+        AccessibilityPermission.shared.refresh()
+        accessibility = AccessibilityPermission.shared.status
+        let granted = inputMonitoringGranted
+        KLog.log("[Permissions] Input Monitoring request result: \(granted ? "granted" : "not granted")")
+        if PermissionRequestPolicy.shouldOpenSettings(afterGranted: granted) {
+            let delay = PermissionRequestPolicy.settingsOpenDelay
+            Task { @MainActor [weak self] in
+                if delay > 0 {
+                    try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                }
+                guard let self else { return }
+                self.inputMonitoringGranted = CGPreflightListenEventAccess()
+                if !self.inputMonitoringGranted {
+                    self.openInputMonitoringSettings()
+                }
+            }
+        }
     }
 
     func openInputMonitoringSettings() {
-        openSettingsURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent")
+        openSettingsURL(PermissionRequestPolicy.inputMonitoringSettingsURLString)
     }
 
     func requestContacts() {

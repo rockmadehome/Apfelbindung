@@ -97,8 +97,11 @@ secrets or `.env` files in this repository or in a bug report.
 
 ## Permissions
 
-Apfelbindung requests permissions only from explicit user actions (onboarding or the
-Permissions panel), and the app keeps working when optional permissions are denied. Remote
+Apfelbindung requests permissions only from explicit user actions (onboarding button, Permissions
+panel, Remote Input/Input Sharing banners, or the Presenter window); **Request Access** /
+**Request Input Monitoring** activate the app, trigger the real macOS request prompt, refresh
+status, and open the matching System Settings pane when still not granted. Nothing prompts at
+launch, and the app keeps working when optional permissions are denied. Remote
 device requests never trigger a macOS permission prompt: a Contacts request received while
 Contacts permission is not determined returns an empty response until you grant access locally
 from onboarding or the Permissions panel.

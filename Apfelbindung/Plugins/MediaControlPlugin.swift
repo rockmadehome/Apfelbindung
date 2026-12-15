@@ -9,6 +9,9 @@ enum MPRISProtocol {
     static let maxPlayerNameLength = 128
     static let maxTextLength = 512
     static let maxPlayers = 64
+    /// MediaRemote has no per-player volume API; report unity volume (not
+    /// muted) in the MPRIS metadata as desktop MPRIS players do.
+    static let macVolumePercent = 100
 }
 
 enum MPRISActionParseResult: Equatable {
@@ -21,6 +24,7 @@ enum MPRISActionParseResult: Equatable {
 struct MPRISRequest: Equatable {
     let requestNowPlaying: Bool
     let requestPlayerList: Bool
+    let requestVolume: Bool
     let player: String?
     let actionResult: MPRISActionParseResult
 
@@ -43,6 +47,7 @@ enum MPRISRequestParser {
     static func parse(_ body: [String: Any]) -> MPRISRequest {
         let requestNowPlaying = boolValue(body["requestNowPlaying"]) ?? false
         let requestPlayerList = boolValue(body["requestPlayerList"]) ?? false
+        let requestVolume = boolValue(body["requestVolume"]) ?? false
 
         var player: String?
         if let rawPlayer = body["player"], !(rawPlayer is NSNull) {
@@ -72,6 +77,7 @@ enum MPRISRequestParser {
         return MPRISRequest(
             requestNowPlaying: requestNowPlaying,
             requestPlayerList: requestPlayerList,
+            requestVolume: requestVolume,
             player: player,
             actionResult: actionResult
         )
@@ -120,6 +126,9 @@ enum MPRISRequestParser {
 
 /// Player state as observed from a remote peer's `kdeconnect.mpris` packet.
 /// Position/length are in milliseconds, matching the KDE Connect protocol.
+/// Android's MprisReceiverPlugin sends additionally `nowPlaying`, capability
+/// flags, `rate`, `volume` and `albumArtUrl`; desktop MPRIS players send
+/// metadata/controls and `pos`. Both shapes are parsed tolerantly.
 struct MPRISPlayerState: Equatable {
     let player: String?
     let title: String?
@@ -128,10 +137,67 @@ struct MPRISPlayerState: Equatable {
     let isPlaying: Bool
     let positionMilliseconds: Int64?
     let lengthMilliseconds: Int64?
+    let nowPlaying: String?
+    let canPlay: Bool?
+    let canPause: Bool?
+    let canGoPrevious: Bool?
+    let canGoNext: Bool?
+    let canFastForward: Bool?
+    let canRewind: Bool?
+    let canSeek: Bool?
+    let canStop: Bool?
+    let rate: Double?
+    let volume: Int?
+    let albumArtUrl: String?
+
+    init(
+        player: String? = nil,
+        title: String? = nil,
+        artist: String? = nil,
+        album: String? = nil,
+        isPlaying: Bool = false,
+        positionMilliseconds: Int64? = nil,
+        lengthMilliseconds: Int64? = nil,
+        nowPlaying: String? = nil,
+        canPlay: Bool? = nil,
+        canPause: Bool? = nil,
+        canGoPrevious: Bool? = nil,
+        canGoNext: Bool? = nil,
+        canFastForward: Bool? = nil,
+        canRewind: Bool? = nil,
+        canSeek: Bool? = nil,
+        canStop: Bool? = nil,
+        rate: Double? = nil,
+        volume: Int? = nil,
+        albumArtUrl: String? = nil
+    ) {
+        self.player = player
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.isPlaying = isPlaying
+        self.positionMilliseconds = positionMilliseconds
+        self.lengthMilliseconds = lengthMilliseconds
+        self.nowPlaying = nowPlaying
+        self.canPlay = canPlay
+        self.canPause = canPause
+        self.canGoPrevious = canGoPrevious
+        self.canGoNext = canGoNext
+        self.canFastForward = canFastForward
+        self.canRewind = canRewind
+        self.canSeek = canSeek
+        self.canStop = canStop
+        self.rate = rate
+        self.volume = volume
+        self.albumArtUrl = albumArtUrl
+    }
 
     var isEmpty: Bool {
-        player == nil && title == nil && artist == nil && album == nil
+        player == nil && title == nil && artist == nil && album == nil && nowPlaying == nil
             && positionMilliseconds == nil && lengthMilliseconds == nil
+            && canPlay == nil && canPause == nil && canGoPrevious == nil && canGoNext == nil
+            && canFastForward == nil && canRewind == nil && canSeek == nil && canStop == nil
+            && rate == nil && volume == nil && albumArtUrl == nil
     }
 }
 
@@ -144,15 +210,15 @@ enum MPRISStateCodec {
         players: [String],
         includeNowPlaying: Bool,
         includePlayerList: Bool,
-        playerName: String = MPRISProtocol.macPlayerName
+        playerName: String = MPRISProtocol.macPlayerName,
+        volume: Int? = nil
     ) -> [String: Any] {
         var body: [String: Any] = [:]
         let activePlayer = info == nil ? "" : playerName
-        if includePlayerList {
-            body["players"] = players
-            if info != nil {
-                body["player"] = activePlayer
-            }
+        // Android MprisPlugin reads `playerList`; desktop players and older
+        // clients used `players`. Always emit the canonical `playerList`.
+        if includePlayerList || includeNowPlaying {
+            body["playerList"] = players
         }
         if includeNowPlaying {
             let positionMilliseconds: Int64
@@ -172,7 +238,9 @@ enum MPRISStateCodec {
             body["artist"] = info?.artist ?? ""
             body["album"] = info?.album ?? ""
             body["isPlaying"] = info?.isPlaying ?? false
-            body["position"] = positionMilliseconds
+            // KDE Connect/Android uses `pos` (milliseconds); `position` is a
+            // legacy alias accepted only on parse.
+            body["pos"] = positionMilliseconds
             body["length"] = lengthMilliseconds
             body["canGoNext"] = info != nil
             body["canGoPrevious"] = info != nil
@@ -180,6 +248,11 @@ enum MPRISStateCodec {
             body["canPlay"] = info != nil
             body["canStop"] = info != nil
             body["canSeek"] = info != nil
+            body["canFastForward"] = false
+            body["canRewind"] = false
+            body["rate"] = 1.0
+            let clampedVolume = max(0, min(100, volume ?? MPRISProtocol.macVolumePercent))
+            body["volume"] = clampedVolume
         }
         return body
     }
@@ -189,16 +262,38 @@ enum MPRISStateCodec {
     static func parsePlayerState(_ body: [String: Any]) -> MPRISPlayerState? {
         guard !body.isEmpty else { return nil }
         let player = stringValue(body["player"], maxLength: MPRISProtocol.maxPlayerNameLength, rejectsControls: true)
-        let title = stringValue(body["title"], maxLength: MPRISProtocol.maxTextLength, rejectsControls: false)
+        let titleValue = stringValue(body["title"], maxLength: MPRISProtocol.maxTextLength, rejectsControls: false)
+        let nowPlaying = stringValue(body["nowPlaying"], maxLength: MPRISProtocol.maxTextLength, rejectsControls: false)
+        // Android sets `nowPlaying` to the title for older GSConnect clients;
+        // use it as a fallback when `title` is absent.
+        let title = titleValue ?? nowPlaying
         let artist = stringValue(body["artist"], maxLength: MPRISProtocol.maxTextLength, rejectsControls: false)
         let album = stringValue(body["album"], maxLength: MPRISProtocol.maxTextLength, rejectsControls: false)
         let playingValue = body["isPlaying"]
         let isPlaying = boolValue(playingValue) ?? false
-        let position = millisecondValue(body["position"])
+        let position = millisecondValue(body["pos"]) ?? millisecondValue(body["position"])
         let length = millisecondValue(body["length"] ?? body["duration"])
+        let canPlay = boolValue(body["canPlay"])
+        let canPause = boolValue(body["canPause"])
+        let canGoPrevious = boolValue(body["canGoPrevious"])
+        let canGoNext = boolValue(body["canGoNext"])
+        let canFastForward = boolValue(body["canFastForward"])
+        let canRewind = boolValue(body["canRewind"])
+        let canSeek = boolValue(body["canSeek"])
+        let canStop = boolValue(body["canStop"])
+        let rate = rateValue(body["rate"])
+        let volume = volumeValue(body["volume"])
+        let albumArtUrl = stringValue(
+            body["albumArtUrl"],
+            maxLength: MPRISProtocol.maxTextLength,
+            rejectsControls: false
+        )
 
-        let hasField = player != nil || title != nil || artist != nil || album != nil
+        let hasField = player != nil || title != nil || nowPlaying != nil || artist != nil || album != nil
             || boolValue(playingValue) != nil || position != nil || length != nil
+            || canPlay != nil || canPause != nil || canGoPrevious != nil || canGoNext != nil
+            || canFastForward != nil || canRewind != nil || canSeek != nil || canStop != nil
+            || rate != nil || volume != nil || albumArtUrl != nil
         guard hasField else { return nil }
         return MPRISPlayerState(
             player: player,
@@ -207,7 +302,19 @@ enum MPRISStateCodec {
             album: album,
             isPlaying: isPlaying,
             positionMilliseconds: position,
-            lengthMilliseconds: length
+            lengthMilliseconds: length,
+            nowPlaying: nowPlaying,
+            canPlay: canPlay,
+            canPause: canPause,
+            canGoPrevious: canGoPrevious,
+            canGoNext: canGoNext,
+            canFastForward: canFastForward,
+            canRewind: canRewind,
+            canSeek: canSeek,
+            canStop: canStop,
+            rate: rate,
+            volume: volume,
+            albumArtUrl: albumArtUrl
         )
     }
 
@@ -215,9 +322,7 @@ enum MPRISStateCodec {
     /// key is missing or not an array; malformed entries are skipped and
     /// duplicates keep their first occurrence.
     static func parsePlayers(_ body: [String: Any]) -> [String]? {
-        guard let raw = body["players"] ?? body["playerList"], !(raw is NSNull) else {
-            return nil
-        }
+        guard let raw = firstListValue(body) else { return nil }
         guard let array = raw as? [Any] else { return nil }
         var result: [String] = []
         var seen = Set<String>()
@@ -232,6 +337,23 @@ enum MPRISStateCodec {
             result.append(name)
         }
         return result
+    }
+
+    private static func firstListValue(_ body: [String: Any]) -> Any? {
+        for key in ["playerList", "players"] {
+            if let raw = body[key], !(raw is NSNull) { return raw }
+        }
+        return nil
+    }
+
+    private static func rateValue(_ value: Any?) -> Double? {
+        guard let number = numberValue(value), number.isFinite, number > 0 else { return nil }
+        return number
+    }
+
+    private static func volumeValue(_ value: Any?) -> Int? {
+        guard let number = numberValue(value), number >= 0 else { return nil }
+        return Int(min(100, number.rounded()))
     }
 
     private static func milliseconds(fromSeconds seconds: TimeInterval) -> Int64 {
@@ -402,6 +524,7 @@ final class MediaControlPlugin: PluginProtocol, ObservableObject {
         }
 
         let wantsNowPlaying = request.requestNowPlaying
+            || request.requestVolume
             || (request.hasActionField && request.action != nil)
         if wantsNowPlaying {
             let includePlayerList = request.requestPlayerList

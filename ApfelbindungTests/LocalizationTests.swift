@@ -77,7 +77,7 @@ final class LocalizationTests: XCTestCase {
         let sourceLanguage = catalog["sourceLanguage"] as? String
         XCTAssertEqual(sourceLanguage, "en")
         let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
-        XCTAssertEqual(strings.count, 825, "Expected 825 localization keys in the catalog")
+        XCTAssertEqual(strings.count, 828, "Expected 828 localization keys in the catalog")
 
         var missing: [String] = []
         var extraLanguages: [String] = []
@@ -474,6 +474,38 @@ final class LocalizationTests: XCTestCase {
         )
         XCTAssertEqual(frenchManifest, try catalogValue("File Transfer", language: "fr", in: strings))
         XCTAssertEqual(germanManifest, try catalogValue("File Transfer", language: "de", in: strings))
+    }
+
+    // MARK: - Preferences category bar
+
+    func testPreferencesCategoryLabelsResolveInAllLanguagesAndUseCustomBar() throws {
+        let catalog = try loadCatalog("Localizable.xcstrings")
+        let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
+        let categories = PreferencesCategory.allCases
+        XCTAssertEqual(categories.count, 7)
+        XCTAssertEqual(categories.map(\.rawValue), ["general", "devices", "plugins", "permissions", "updates", "privacy", "about"])
+
+        for language in allLanguages {
+            var labels: [String] = []
+            for category in categories {
+                let label = try catalogValue(category.titleKey, language: language, in: strings)
+                XCTAssertFalse(label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                labels.append(label)
+            }
+            XCTAssertEqual(Set(labels).count, categories.count, "\(language) category labels should be unique")
+        }
+
+        let root = testRepoRoot(filePath: #filePath)
+        let source = try String(
+            contentsOf: root.appendingPathComponent("Apfelbindung/PreferencesView.swift"),
+            encoding: .utf8
+        )
+        XCTAssertFalse(source.contains("TabView {"), "Preferences must use the custom wrapping category bar, not TabView")
+        XCTAssertFalse(source.contains(".tabItem"), "Preferences must not use fixed tab items")
+        XCTAssertTrue(source.contains("PreferencesCategory.allCases"))
+        XCTAssertTrue(source.contains("PreferencesFlowLayout"))
+        XCTAssertTrue(source.contains("accessibilityAddTraits"))
+        XCTAssertTrue(source.contains("selectedCategory"))
     }
 
     // MARK: - Existing branding/plist checks

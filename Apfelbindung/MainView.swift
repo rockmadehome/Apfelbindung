@@ -227,7 +227,9 @@ private struct SelectedDeviceQuickActions: View {
             Text(String(format: String(localized: "Quick actions · %@"), device.name))
                 .font(.system(size: 9, weight: .medium))
                 .foregroundStyle(.tertiary)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 QuickActionButton(icon: "bell", label: String(localized: "Ping")) {
                     (device.plugins["ping"] as? PingPlugin)?.sendPing()
@@ -410,7 +412,10 @@ private struct SidebarNavItem: View {
                 Text(tab.label)
                     .font(.system(size: 13, weight: isSelected ? .medium : .regular))
                     .foregroundStyle(isSelected ? .white : .primary)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
@@ -442,6 +447,9 @@ private struct QuickActionButton: View {
                     .font(.system(size: 12))
                 Text(label)
                     .font(.system(size: 9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(hovered ? .primary : .secondary)
             .frame(maxWidth: .infinity)

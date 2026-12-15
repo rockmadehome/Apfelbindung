@@ -115,11 +115,15 @@ pair fresh. See [Migrating from KonnectMac](migration-from-konnectmac.md).
 
 ### Remote mousepad, keyboard, presenter, digitizer, or input sharing does not work
 
-Grant **Accessibility** in **System Settings → Privacy & Security → Accessibility**. For
-**Input Sharing**, also grant **Input Monitoring**. The app explains missing permissions and
-will not simulate success. Check that the specific plugin is enabled for the selected device
-in **Settings → Plugins**, reconnect the device, and re-check the Permissions panel. Core
-presenter keys do not need Screen Recording.
+Use **Request Access** / **Request Input Monitoring** in onboarding, Permissions, Remote Input,
+Input Sharing or the Presenter window: it activates the app, triggers the real macOS request
+prompt, refreshes status, and opens the matching **System Settings → Privacy & Security →
+Accessibility** or **Input Monitoring** pane if access is still not granted. Nothing prompts
+automatically at launch. The app explains missing permissions and will not simulate success.
+Check that the specific plugin is enabled for the selected device in **Settings → Plugins**,
+reconnect the device, and re-check the Permissions panel. Core presenter keys do not need
+Screen Recording; the phone's presenter pointer is shown as a red dot overlay on the active
+screen.
 
 ### Contacts are not shared or contact names do not appear
 
@@ -141,9 +145,14 @@ clipboard files/images use `kdeconnect.clipboard.file` where supported and are s
 
 - Media control uses MediaRemote (a private macOS framework). If it cannot be loaded or no
   player is active, the UI shows an empty/unavailable state without crashing.
-- The phone's player requires KDE Connect support for `kdeconnect.mpris.request`; press
-  **Refresh** or start playback on the phone.
-- System volume uses CoreAudio's default output device. If no output device exists or a
+- The phone's player uses the Android-compatible flow (`requestPlayerList` → auto-select the
+  first/active player → separate `requestNowPlaying`; actions are separate `{player, action}`
+  packets). Press **Refresh** to request the player list/status again or start playback on
+  the phone; if no player is active or the phone does not support `kdeconnect.mpris.request`,
+  the card stays in a controlled empty/error state.
+- System volume uses CoreAudio's default output device and exchanges `sinkList` entries
+  (`name`, non-empty `description`, `volume`, `muted`, `maxVolume: 100`, `enabled: true`) plus
+  `requestSinks` / name-matched volume and mute requests. If no output device exists or a
   stream is missing, the panel shows an actionable empty/error state.
 
 ### How do I change the app language?
@@ -151,7 +160,8 @@ clipboard files/images use `kdeconnect.clipboard.file` where supported and are s
 Open **Settings → General → Language** and choose **System** (the default) or one of 8
 languages: Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文. The switch
 applies immediately without restarting, including open windows, the menu bar, alerts and dynamic
-errors, and persists across launches. **System** follows the first supported language in your
+errors, and persists across launches. The Preferences category bar wraps its seven categories so
+all of them stay visible even with long labels and in Simplified Chinese. **System** follows the first supported language in your
 macOS language preferences; an unsupported system language falls back to English. See
 [User guide](user-guide.md#localization).
 

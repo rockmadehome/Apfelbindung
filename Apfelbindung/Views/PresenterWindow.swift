@@ -14,6 +14,9 @@ extension PresenterAction {
         case .goEnd: return String(localized: "Last slide")
         case .goFullscreen: return String(localized: "Fullscreen (F5)")
         case .goBlackScreen: return String(localized: "Black screen")
+        case .escape: return String(localized: "Escape")
+        case .zoomIn: return String(localized: "Zoom in")
+        case .zoomOut: return String(localized: "Zoom out")
         }
     }
 
@@ -29,6 +32,9 @@ extension PresenterAction {
         case .goEnd: return "forward.to.line"
         case .goFullscreen: return "arrow.up.left.and.arrow.down.right"
         case .goBlackScreen: return "rectangle.fill"
+        case .escape: return "escape"
+        case .zoomIn: return "plus.magnifyingglass"
+        case .zoomOut: return "minus.magnifyingglass"
         }
     }
 }
@@ -106,6 +112,7 @@ final class PresenterWindowManager: NSObject, NSWindowDelegate {
             InputEventController.shared.stopRemoteInput(for: device, source: "presenter-local")
             InputEventController.shared.stopRemoteInput(for: device, source: "presenter")
         }
+        PresenterPointerOverlayController.shared.cleanup()
         current?.delegate = nil
         current?.orderOut(nil)
         current?.close()
@@ -116,6 +123,7 @@ final class PresenterWindowManager: NSObject, NSWindowDelegate {
         let id = deviceId
         window = nil
         deviceId = nil
+        PresenterPointerOverlayController.shared.cleanup()
         if let id, let device = DeviceManager.shared.devices[id] {
             (device.plugins["presenter"] as? PresenterPlugin)?.endSession()
             InputEventController.shared.stopRemoteInput(for: device, source: "presenter-local")
@@ -195,7 +203,7 @@ private struct PresenterActiveView: View {
                     tint: AppTheme.amber
                 )
                 HStack(spacing: 8) {
-                    Button("Request Access") { _ = accessibility.requestAccess() }
+                    Button("Request Access") { PermissionCenter.shared.requestAccessibility() }
                     Button("Open System Settings") { _ = accessibility.openSystemSettings() }
                     Button("Re-check") { accessibility.refresh() }
                 }
@@ -323,7 +331,10 @@ private struct PresenterActiveView: View {
             localError = accessibility.status.actionMessage
             return
         }
-        let key = PresenterActionParser.targetKey(for: action)
+        guard let key = PresenterActionParser.targetKey(for: action) else {
+            localError = String(localized: "Could not send presenter key event.")
+            return
+        }
         if input.pressSpecialKey(key) {
             localLastAction = action
             localError = nil

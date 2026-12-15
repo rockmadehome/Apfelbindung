@@ -128,3 +128,46 @@ enum AppLanguage: String, CaseIterable, Equatable, Hashable {
         }
     }
 }
+
+/// Top-level categories in Settings/Preferences. Kept in Core so the mapping
+/// and localized catalog keys can be asserted by logic and XCTest suites.
+/// The UI renders a custom wrapping category bar (never a fixed-width TabView)
+/// so all categories remain visible in every language and window size.
+enum PreferencesCategory: String, CaseIterable, Identifiable, Equatable, Hashable {
+    case general
+    case devices
+    case plugins
+    case permissions
+    case updates
+    case privacy
+    case about
+
+    var id: String { rawValue }
+
+    /// Catalog key for the visible category label.
+    var titleKey: String {
+        switch self {
+        case .general: return "General"
+        case .devices: return "Devices"
+        case .plugins: return "Plugins"
+        case .permissions: return "Permissions"
+        case .updates: return "Updates"
+        case .privacy: return "Privacy"
+        case .about: return "About"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .general: return "gearshape"
+        case .devices: return "iphone"
+        case .plugins: return "puzzlepiece"
+        case .permissions: return "hand.raised"
+        case .updates: return "arrow.triangle.2.circlepath"
+        case .privacy: return "lock.shield"
+        case .about: return "info.circle"
+        }
+    }
+
+    var accessibilityIdentifier: String { "preferences.category.\(rawValue)" }
+}

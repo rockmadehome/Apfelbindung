@@ -59,31 +59,33 @@ struct SystemVolumeRequest: Equatable {
 }
 
 enum SystemVolumePacketCodec {
-    /// Canonical `kdeconnect.systemvolume` body with a `sinks` array. Volumes are
-    /// clamped to 0...100 before encoding.
+    /// Canonical `kdeconnect.systemvolume` body with a `sinkList` array matching
+    /// Android's SystemVolumePlugin/Sink and KDE desktop's macOS systemvolume
+    /// plugin: every entry includes name, a non-empty description, volume,
+    /// muted, maxVolume and enabled. Volumes are clamped to 0...100.
     static func encodeStateBody(_ sinks: [SystemVolumeSink]) -> [String: Any] {
         let entries: [[String: Any]] = sinks.prefix(SystemVolumeProtocol.maxSinks).map { sink in
-            var entry: [String: Any] = [
+            let trimmedDescription = sink.description?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let description = trimmedDescription.isEmpty ? sink.name : trimmedDescription
+            return [
                 "name": sink.name,
+                "description": description,
                 "volume": SystemVolumeMath.clampPercent(sink.volume),
-                "muted": sink.muted
+                "muted": sink.muted,
+                "maxVolume": 100,
+                "enabled": true
             ]
-            if let description = sink.description, !description.isEmpty {
-                entry["description"] = description
-            }
-            return entry
         }
-        return ["sinks": entries]
+        return ["sinkList": entries]
     }
 
-    /// Parses a phone state packet. Accepts both the desktop `sinks` key and the
-    /// Android `streams` key. Returns nil when the body has no usable array at
-    /// all (malformed); an empty array is a valid "no streams" state. Malformed
-    /// entries are skipped and duplicate names keep the first entry.
+    /// Parses a peer state packet. Accepts canonical `sinkList` plus legacy
+    /// desktop `sinks` and Android `streams` aliases. Returns nil when the body
+    /// has no usable array at all (malformed); an empty array is a valid "no
+    /// sinks" state. Malformed entries are skipped and duplicate names keep the
+    /// first entry.
     static func parseSinksBody(_ body: [String: Any]) -> [SystemVolumeSink]? {
-        guard let raw = body["sinks"] ?? body["streams"], !(raw is NSNull) else {
-            return nil
-        }
+        guard let raw = firstSinkListValue(body) else { return nil }
         guard let array = raw as? [Any] else {
             return nil
         }
@@ -111,11 +113,13 @@ enum SystemVolumePacketCodec {
         return sinks
     }
 
-    /// Parses `kdeconnect.systemvolume.request`. Supports `request: true` and
+    /// Parses `kdeconnect.systemvolume.request`. Supports canonical
+    /// `requestSinks: true` plus the legacy `request: true` alias and
     /// volume/mute changes identified by `name`. Invalid values reject the
     /// request instead of guessing; numeric volumes are clamped to 0...100.
     static func parseRequest(_ body: [String: Any]) -> SystemVolumeRequest? {
-        let isRequest = parseBool(body["request"]) ?? false
+        let isRequest = (parseBool(body["requestSinks"]) ?? false)
+            || (parseBool(body["request"]) ?? false)
 
         var name: String?
         if let rawName = body["name"], !(rawName is NSNull) {
@@ -145,7 +149,7 @@ enum SystemVolumePacketCodec {
     }
 
     static func encodeRequestStateBody() -> [String: Any] {
-        ["request": true]
+        ["requestSinks": true]
     }
 
     /// Encodes a request packet to change a phone stream's volume/mute.
@@ -165,6 +169,13 @@ enum SystemVolumePacketCodec {
             body["muted"] = muted
         }
         return body
+    }
+
+    private static func firstSinkListValue(_ body: [String: Any]) -> Any? {
+        for key in ["sinkList", "sinks", "streams"] {
+            if let raw = body[key], !(raw is NSNull) { return raw }
+        }
+        return nil
     }
 
     private static func parseName(_ value: Any?) -> String? {
