@@ -3,7 +3,7 @@
 `Casks/apfelbindung.rb` is the Homebrew cask definition for **Apfelbindung 4.0.0**. It is kept
 in this repository so the package metadata and checksum can be reviewed alongside the app.
 
-> **Current publication status (2026-12-14): manual and blocked.** The cask file is validated
+> **Current publication status (2026-12-15): manual and blocked.** The cask file is validated
 > locally only. No tap or external repository was created, nothing was pushed, and no release
 > asset was published. Official Homebrew cask publication is blocked until a **signed and
 > notarized** build exists, which is excluded by the user's current 4.0.0 scope decision.
@@ -13,10 +13,15 @@ in this repository so the package metadata and checksum can be reviewed alongsid
 ## What the cask contains
 
 - **Version:** `4.0.0` (matches `MARKETING_VERSION` in `Apfelbindung.xcodeproj`).
-- **URL:** `https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg`.
-- **SHA-256:** the checksum of the locally built `Apfelbindung-4.0.0.pkg` (updated after the
-  S18 rebuild; `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you rebuild
-  the package, recompute the checksum and update the cask before publishing:
+- **URL:** `https://github.com/rockmadehome/Apfelbindung/releases/download/v4.0.0/Apfelbindung-4.0.0.pkg`
+  (the default **`arm64`-only** Apple Silicon package). The optional manual universal build
+  (`BUILD_ARCHS=universal ./build-pkg.sh` → `Apfelbindung-4.0.0-universal.pkg`) is a separate
+  manual artifact and is not referenced by this cask.
+- **SHA-256:** the checksum of the locally built default `Apfelbindung-4.0.0.pkg` (updated
+  after the S22 arm64 rebuild on 2026-12-15:
+  `ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`, package size
+  3,302,942 bytes; `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` verifies `OK`). If you
+  rebuild the package, recompute the checksum and update the cask before publishing:
 
   ```bash
   shasum -a 256 Apfelbindung-4.0.0.pkg
@@ -40,8 +45,9 @@ in this repository so the package metadata and checksum can be reviewed alongsid
 
 ## Local validation
 
-These commands were run locally on macOS with Homebrew installed (re-validated after the S18
-rebuild: `Syntax OK`, `1 file inspected, no offenses detected`, `AUDIT OK`) and did not publish
+These commands were run locally on macOS with Homebrew installed (re-validated after the S22
+arm64 rebuild and cask SHA-256 update: `Syntax OK`, `1 file inspected, no offenses detected`,
+`AUDIT OK`; stored sha256 matches `Apfelbindung-4.0.0.pkg.sha256`) and did not publish
 anything:
 
 ```bash

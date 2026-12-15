@@ -23,6 +23,27 @@ shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
 If it does not print `Apfelbindung-4.0.0.pkg: OK`, do not install the package. Re-download both
 files from the same release (or rebuild with `./build-pkg.sh`) and verify again.
 
+### Does Apfelbindung run on Intel Macs? / What is the macOS 26 Intel-components warning?
+
+The default 4.0.0 build and `Apfelbindung-4.0.0.pkg` are **Apple Silicon (`arm64`) only**. On
+macOS 26 a package containing Intel (`x86_64`) code triggers a warning that those components
+will soon be deprecated, so the default avoids them. For an Intel Mac you can build the optional
+universal artifact manually from source:
+
+```bash
+BUILD_ARCHS=universal ./build-pkg.sh
+```
+
+This produces `Apfelbindung-4.0.0-universal.pkg` (`arm64` + `x86_64`) and its own `.sha256`
+without overwriting the default arm64 package. Verify the universal checksum instead:
+
+```bash
+shasum -a 256 -c Apfelbindung-4.0.0-universal.pkg.sha256
+```
+
+Intel real-hardware verification is not available and is not claimed as passed; the universal
+artifact was verified by build/`lipo`/metadata only.
+
 ### Which version is installed?
 
 ```bash
@@ -124,6 +145,15 @@ clipboard files/images use `kdeconnect.clipboard.file` where supported and are s
   **Refresh** or start playback on the phone.
 - System volume uses CoreAudio's default output device. If no output device exists or a
   stream is missing, the panel shows an actionable empty/error state.
+
+### How do I change the app language?
+
+Open **Settings → General → Language** and choose **System** (the default) or one of 8
+languages: Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文. The switch
+applies immediately without restarting, including open windows, the menu bar, alerts and dynamic
+errors, and persists across launches. **System** follows the first supported language in your
+macOS language preferences; an unsupported system language falls back to English. See
+[User guide](user-guide.md#localization).
 
 ### SFTP says macFUSE/sshfs is missing
 
@@ -230,16 +260,23 @@ local data paths; see [Homebrew cask](homebrew-cask.md).
 
 - **Signing and notarization** are excluded by the current 4.0.0 scope decision; builds are
   ad-hoc signed/unsigned and show Gatekeeper warnings.
-- **Real-device E2E matrix** (including pairing issue #3 retest) is pending completion and is
-  not claimed as passed in documentation.
-- **Independent QA/security review** reports (S16/S17) recorded findings that were fixed in
-  S18 with regression tests; an independent re-review after the fixes is still pending. See
-  [ROADMAP.md](../ROADMAP.md) for the current state rather than assuming review closure.
-- **Intel real hardware** was not available for a launch smoke test; the universal
-  arm64+x86_64 binary is verified with `lipo`. On the Apple Silicon development machine the
-  `x86_64` slice launched under Rosetta 2 for a process/architecture check (see
-  [ROADMAP.md](../ROADMAP.md)), but that is not full UI validation or Intel hardware
-  verification; do not treat Intel hardware validation as passed.
+- **Real-device E2E matrix** (including pairing issue #3 retest, every plugin and every
+  button/control, the 8-language switch, two-device rows and optional/experimental features) is
+  pending completion and is not claimed as passed in documentation. Use the exhaustive
+  [E2E test guide](e2e-test-guide.md); every item starts **PENDING USER**.
+- **Independent QA/security review:** S16/S17 findings were fixed in S18 with regression tests.
+  The post-S18 independent security re-review is recorded as **PASS with no open
+  Critical/High**; QA's post-S18 static re-review verified the fixes with no open
+  Critical/High/Medium, but QA does not recommend closure until the real-device E2E matrix
+  runs. Documented security residuals (saved local paths in logs, unbounded
+  discovery-driven outbound attempts, SFTP first-mount TOFU) remain in the security report.
+  See [ROADMAP.md](../ROADMAP.md) for the current state rather than assuming review closure.
+- **Default arm64; Intel blocked/deprecated:** the default build and `.pkg` are `arm64`-only
+  for Apple Silicon because macOS 26 warns that Intel (`x86_64`) components will soon be
+  deprecated. `BUILD_ARCHS=universal ./build-pkg.sh` remains a manual opt-in producing
+  `Apfelbindung-4.0.0-universal.pkg` (verified by build/`lipo`/metadata, `x86_64 arm64`, not
+  launch-smoked). Intel real hardware was not available for a smoke test; do not treat Intel
+  hardware validation as passed.
 - **Homebrew cask publication** is manual and blocked until a signed and notarized release
   exists.
 - **Outgoing MMS attachments**, **virtual monitor** (not applicable on macOS), and **global

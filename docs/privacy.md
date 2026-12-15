@@ -64,13 +64,14 @@ Apfelbindung keeps its data on this Mac. It does not upload any of these files.
 | `~/Library/Application Support/Apfelbindung/SFTP/` | Confined mount directories for active SFTP sessions. |
 | `~/Library/Application Support/Apfelbindung/Updates/` | Update `.pkg` installers downloaded from GitHub Releases after you start a download. |
 | `~/Library/Application Support/Apfelbindung/apfelbindung.log` (and `.log.1`) | Local rotating diagnostic log; see below. |
-| `~/Library/Preferences/com.apfelbindung.app.plist` | Settings in `UserDefaults`: device name/ID, selected device, plugin toggles, clipboard direction controls, notification filters, download directory, Tailscale/direct IP, and pairing timestamp records. |
+| `~/Library/Preferences/com.apfelbindung.app.plist` | Settings in `UserDefaults`: device name/ID, selected device, plugin toggles, clipboard direction controls, notification filters, download directory, Tailscale/direct IP, pairing timestamp records, and the selected interface language (`appLanguage`, System or one of 8 languages). |
 | `~/Downloads` (or the folder chosen in **Settings → General**) | Files received through file transfer; SMS attachment **Save…** locations are chosen by you. |
 
 Notification history is kept in memory for the current run (up to 200 items). Notification
 content that is displayed is handed to macOS Notification Center; temporary image attachments
 created for a notification are removed after delivery. Notification app filters and per-app
-rules are stored in `UserDefaults`.
+rules are stored in `UserDefaults`. The interface language choice is local only and covers 8
+languages with System default and immediate switching; it never leaves the Mac.
 
 ## Logs
 

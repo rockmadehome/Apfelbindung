@@ -10,6 +10,13 @@ signing and notarization are excluded by the current 4.0.0 scope decision.
 > `./build-pkg.sh` ships with `Apfelbindung-4.0.0.pkg.sha256`; 4.0.0 is not published by that
 > script.
 
+> **Architecture:** the default `Apfelbindung-4.0.0.pkg` is **Apple Silicon (`arm64`) only**.
+> Intel Macs need the optional manual universal build `BUILD_ARCHS=universal ./build-pkg.sh` →
+> `Apfelbindung-4.0.0-universal.pkg` (with its own `.sha256`). macOS 26 warns that Intel
+> (`x86_64`) components will soon be deprecated, and Intel hardware verification is not
+> available. On an Intel Mac use the `-universal` package name and checksum in the commands
+> below.
+
 ## 1. Verify the download
 
 If both files are in the same directory (for example `~/Downloads`):

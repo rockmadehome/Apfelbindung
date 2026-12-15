@@ -5,7 +5,7 @@ Android phone (KDE Connect 1.34 or later) or a compatible KDE Connect device.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
+- macOS 14 (Sonoma) or later. The default build and `Apfelbindung-4.0.0.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs need the manual universal build described below. macOS 26 warns that Intel (`x86_64`) components will soon be deprecated, and real Intel hardware verification is not available.
 - KDE Connect on your phone:
   [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) or
   [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
@@ -17,15 +17,20 @@ Android phone (KDE Connect 1.34 or later) or a compatible KDE Connect device.
 ### From the local package
 
 The local 4.0.0 package is built with `./build-pkg.sh` (see
-[Build from source](../README.md#build-from-source)). Verify the checksum before installing:
+[Build from source](../README.md#build-from-source)). The default package,
+`Apfelbindung-4.0.0.pkg`, is **`arm64`-only** for Apple Silicon. On an Intel Mac, build the
+optional universal artifact manually with `BUILD_ARCHS=universal ./build-pkg.sh` and use
+`Apfelbindung-4.0.0-universal.pkg` (note the macOS 26 `x86_64` deprecation warning; Intel
+hardware is unverified). Verify the checksum before installing:
 
 ```bash
 cd ~/Downloads
 shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
 ```
 
-A successful check prints `Apfelbindung-4.0.0.pkg: OK`. If verification fails, do not install
-the package; download or rebuild it and check the checksum again.
+A successful check prints `Apfelbindung-4.0.0.pkg: OK` (for the universal artifact use
+`Apfelbindung-4.0.0-universal.pkg.sha256`). If verification fails, do not install the package;
+download or rebuild it and check the checksum again.
 
 The package is unsigned and the app is ad-hoc signed (not notarized). Follow
 [Installing an unsigned build](unsigned-install.md) to pass Gatekeeper and then install:
@@ -117,8 +122,9 @@ device.
 
 **Settings** has these tabs:
 
-- **General** — device name, device ID (read-only), **Launch Apfelbindung at login**, and the
-  folder where received files are saved.
+- **General** — device name, device ID (read-only), **Launch Apfelbindung at login**, the
+  **Language** picker (**System** default + 8 languages, applied immediately without restart),
+  and the folder where received files are saved.
 - **Devices** — **Connect by IP** and the list of paired devices (select or unpair).
 - **Plugins** — per-device toggles for every plugin, notification app filters, clipboard
   direction controls, SFTP controls, and the experimental Send Notifications panel.
@@ -308,9 +314,17 @@ the UI; enabling or disabling a plugin for one device does not change another de
 
 ### Localization
 
-The interface is available in English and Spanish and follows the macOS system language.
-Change the system language to switch (you may need to reopen the app). Missing translations
-fall back to English.
+The interface is available in **8 languages**: Español, English, Français, Deutsch, Português,
+Italiano, 日本語 and 简体中文 (`zh-Hans`). By default **System** follows the first supported
+language in your macOS language preferences; an unsupported system language falls back
+deterministically to English.
+
+To change the app language, open **Settings → General → Language**, choose **System** or any of
+the 8 languages, and the entire open interface switches **immediately without restarting** —
+main window, Settings, onboarding, notification views, presenter window, menu bar and menus,
+alerts, plugin names/descriptions and dynamic error text. The choice persists across launches.
+Missing translations fall back to English; choosing **System** resumes following the macOS
+language.
 
 ## Troubleshooting and uninstall
 

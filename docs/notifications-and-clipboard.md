@@ -1,6 +1,6 @@
 # Notifications and clipboard
 
-In Apfelbindung, open **Settings → Plugins** and select the paired device. Preferences are stored per device.
+In Apfelbindung, open **Settings → Plugins** and select the paired device. Preferences are stored per device. All labels and explanations follow the app language selected in **Settings → General → Language** (System default or any of 8 languages, applied immediately without restart).
 
 ## Notifications
 

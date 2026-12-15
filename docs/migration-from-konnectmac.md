@@ -30,9 +30,12 @@ cannot be reused. This guide explains a clean migration.
    [Privacy](privacy.md#data-stored-locally-on-this-mac) for the local paths involved and the
    [User guide](user-guide.md#troubleshooting-and-uninstall) for manual/package receipt
    cleanup.
-3. **Install Apfelbindung 4.0.0.** Verify the checksum and follow
-   [Installing an unsigned build](unsigned-install.md) for Gatekeeper, then install
-   `Apfelbindung-4.0.0.pkg`:
+3. **Install Apfelbindung 4.0.0.** The default package is **Apple Silicon (`arm64`) only**.
+   Verify the checksum and follow [Installing an unsigned build](unsigned-install.md) for
+   Gatekeeper, then install `Apfelbindung-4.0.0.pkg` (on an Intel Mac, build and install the
+   optional manual universal artifact `BUILD_ARCHS=universal ./build-pkg.sh` →
+   `Apfelbindung-4.0.0-universal.pkg` with its own `.sha256`; macOS 26 warns that `x86_64`
+   components will soon be deprecated, and Intel hardware is unverified):
 
    ```bash
    cd ~/Downloads
@@ -53,7 +56,9 @@ cannot be reused. This guide explains a clean migration.
    or Tailscale address.
 7. **Recreate personal configuration.** Settings, per-device plugin toggles, notification app
    filters, remote commands, SMS cache, and remote input preferences from KonnectMac are not
-   migrated. Configure them in **Settings** for the new Apfelbindung device.
+   migrated. Configure them in **Settings** for the new Apfelbindung device. The interface
+   language defaults to **System** (following macOS); you can pick **System** or any of 8
+   languages in **Settings → General → Language**, applied immediately without restart.
 
 ## Upgrading from Apfelbindung 3.x to 4.0.0
 
@@ -74,7 +79,8 @@ If you already use Apfelbindung 3.x (which uses the same bundle identifier
 - Apfelbindung 4.0.0 is currently ad-hoc signed and not notarized; Gatekeeper steps are
   expected after migration/installation. Signing and notarization are excluded by the current
   scope decision.
-- Public 4.0.0 release assets are not published by this repository's local build; the
-  `Apfelbindung-4.0.0.pkg` is generated locally with `./build-pkg.sh`.
+- Public 4.0.0 release assets are not published by this repository's local build; the default
+  `Apfelbindung-4.0.0.pkg` (arm64) is generated locally with `./build-pkg.sh`, and the optional
+  universal `Apfelbindung-4.0.0-universal.pkg` with `BUILD_ARCHS=universal ./build-pkg.sh`.
 - Keeping both KonnectMac and Apfelbindung installed at once is not recommended: they are
   separate KDE Connect identities and may both respond to discovery.

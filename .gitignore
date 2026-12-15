@@ -1,5 +1,6 @@
 # Xcode
 build/
+.build/
 DerivedData/
 *.xcuserdata/
 xcuserdata/
@@ -32,11 +33,13 @@ Installer/payload/
 # Temporary files
 *.partial
 *.tmp
+*.profraw
 # Internal dev notes
 *.notes.md
 .dev/
 
 *.pkg
+*.pkg.sha256
 
 # Dev docs
 DEV.md

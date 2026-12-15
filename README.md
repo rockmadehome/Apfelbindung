@@ -68,7 +68,7 @@ macOS 14 (Sonoma) or later.
 | **Find, lock, connectivity, contacts** | Find phone; find this Mac (loud sound + visual alert + temporary volume raise/restore); lock Mac/phone; connectivity report (network type/signal); contacts sharing and contact-name enrichment in SMS/notifications |
 | **SFTP (optional)** | Optional `sshfs`/macFUSE integration for SFTP sessions requested from a paired device; incoming session details are stored as pending and mounted only after an explicit local **Mount** action, using the validated session port; confined mount directory, memory-only credentials, clear missing-`sshfs` state, no in-app SFTP server |
 | **Battery, ping, direct connect** | Battery level and low-battery alerts, bidirectional ping, connect-by-IP for Tailscale/VLANs, reconnect/backoff and sleep/wake recovery |
-| **Onboarding, updates, localization** | Permission onboarding (Notifications, Android 15 OTP, Accessibility, Input Monitoring, Contacts, Screen Recording note, identity, launch at login, Tailscale); on-demand GitHub Releases update check/download restricted to GitHub release hosts, requiring a published SHA-256 checksum verified before **Open Installer** is enabled; English and Spanish string catalog; original Apfelbindung branding |
+| **Onboarding, updates, localization** | Permission onboarding (Notifications, Android 15 OTP, Accessibility, Input Monitoring, Contacts, Screen Recording note, identity, launch at login, Tailscale); on-demand GitHub Releases update check/download restricted to GitHub release hosts, requiring a published SHA-256 checksum verified before **Open Installer** is enabled; 8-language string catalog (Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文) with **System** default, a Settings language picker, immediate switch without restart across open windows/menu bar/alerts/dynamic text, and English fallback; original Apfelbindung branding |
 
 See **[docs/user-guide.md](docs/user-guide.md)** for how to use each feature and
 **[docs/privacy.md](docs/privacy.md)** for data handling.
@@ -99,7 +99,7 @@ See **[ROADMAP.md](ROADMAP.md)** for the full area-by-area status, evidence stat
 honest list of blocked/pending release items. Pairing edge-case hardening (issue #3) is
 implemented and logic-tested; the final repeated-pairing retest with a real Android phone is
 still pending, not passed. No real Linux desktop peer has been confirmed for pairing, and the
-full Android real-device E2E matrix remains pending.
+full Android real-device E2E matrix remains pending; the exhaustive per-plugin/per-control checklist is in [docs/e2e-test-guide.md](docs/e2e-test-guide.md).
 
 ## Download and install
 
@@ -121,7 +121,7 @@ notarized release exists. See **[docs/homebrew-cask.md](docs/homebrew-cask.md)**
 
 ### Requirements
 
-- macOS 14 (Sonoma) or later (Apple Silicon or Intel via universal binary).
+- macOS 14 (Sonoma) or later. The default build and `.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs require the manual universal build (`BUILD_ARCHS=universal ./build-pkg.sh` → `Apfelbindung-4.0.0-universal.pkg`). macOS 26 warns that `x86_64` components will soon be deprecated, and Intel hardware verification is blocked/unavailable.
 - [KDE Connect](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) v1.34+ on
   your Android phone (or a compatible KDE Connect desktop/device).
 - Both devices on the same Wi-Fi network, or connected through
@@ -132,7 +132,8 @@ notarized release exists. See **[docs/homebrew-cask.md](docs/homebrew-cask.md)**
 1. **Install** Apfelbindung and KDE Connect on your phone.
 2. **Launch** Apfelbindung — the onboarding wizard walks you through Notifications, Android 15
    OTP visibility, optional permissions, secure identity, Launch at Login, and optional
-   Tailscale IP.
+   Tailscale IP. Choose the interface language in **Settings → General → Language** (**System**
+   by default, or any of 8 languages; applied immediately without restart).
 3. **Pair** — your phone appears automatically in the menu bar popover or main window; click
    **Pair** and verify that the security key matches on both sides. Use **Settings → Devices →
    Connect by IP** if UDP discovery is blocked.
@@ -233,6 +234,7 @@ logs, permissions, SFTP, experimental notifications, update API).
 | [Installing an unsigned build](docs/unsigned-install.md) | Gatekeeper steps and checksum verification |
 | [Homebrew cask](docs/homebrew-cask.md) | Cask contents, local validation, manual tap/submission (blocked until signed+notarized) |
 | [Notifications and clipboard](docs/notifications-and-clipboard.md) | Notification filters, Android 15 OTP, clipboard text/files, verification table |
+| [Exhaustive E2E test guide](docs/e2e-test-guide.md) | Per-plugin/per-control real-device checklist, guided session blocks, alert/error states and 8-language checks |
 | [ROADMAP.md](ROADMAP.md) | Full parity matrix, protocol gaps, release readiness and honest gaps |
 
 ## Build from source
@@ -291,9 +293,9 @@ The current logic test suite is run with:
 ./Tools/LogicTests/run.sh
 ```
 
-It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local S18 run
-is **2220/2220 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest target
-(`ApfelbindungTests`, shared scheme test action) is run with:
+It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local S22 run
+(2026-12-15) is **2265/2265 checks passed** (`RESULT: GREEN — all checks passed`). The XCTest
+target (`ApfelbindungTests`, shared scheme test action) is run with:
 
 ```bash
 xcodebuild test \
@@ -303,13 +305,16 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-The latest local S18 run is **100 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
+The latest local S22 run is **111 tests, 0 failures** (`** TEST SUCCEEDED **`). The CI
 workflow [`.github/workflows/build.yml`](.github/workflows/build.yml) runs the logic tests,
 the XCTest suite, a Debug build, and a Release build with `CODE_SIGNING_ALLOWED=NO`. The
 remote GitHub Actions workflow has not been run on GitHub in this working branch (no push).
-The independent QA (S16) and security (S17) reviews were completed; their findings were fixed
-in S18 with regression tests, and an independent re-review after the fixes is the next QA/
-security gate (not yet recorded as passed).
+The independent security review (S17) and QA review (S16) findings were fixed in S18 with
+regression tests; the post-S18 independent security re-review is recorded as **PASS with no
+open Critical/High findings**, and QA's post-S18 static re-review verified F-01…F-08 fixed and
+F-09 fixed except one Low `.gitignore` residual (resolved in S22: `*.pkg.sha256` is ignored).
+QA still does not recommend closure until the real-device E2E matrix is executed; that matrix
+is pending user execution ([docs/e2e-test-guide.md](docs/e2e-test-guide.md)).
 
 ### Create a local `.pkg` installer
 
@@ -317,13 +322,20 @@ security gate (not yet recorded as passed).
 ./build-pkg.sh
 ```
 
-This builds **Release for `arm64` and `x86_64`** (`ARCHS`, `VALID_ARCHS`,
-`ONLY_ACTIVE_ARCH=NO`), verifies the produced binary contains both slices with `lipo`, and
-generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in the repository root.
-The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package name,
-package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
+The default build is **Release for `arm64` only** (`ARCHS=arm64`, `VALID_ARCHS=arm64`,
+`ONLY_ACTIVE_ARCH=NO`), so the default package does not include Intel `x86_64` components that
+macOS 26 marks as soon-to-be-deprecated. The script verifies the produced binary with `lipo`
+and generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in the repository
+root. The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package
+name, package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
 
-Verify the artifacts and install:
+The S22 local arm64 build produced `Apfelbindung-4.0.0.pkg` (**3,302,942 bytes**, 3.2 MB) with
+SHA-256 `ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`. Its binary reports
+`lipo -archs` = `arm64`, metadata version `4.0.0`, `hostArchitectures="arm64"`, all 8
+`CFBundleLocalizations`, and 8 `.lproj` folders each with 825 `Localizable.strings` keys and
+`InfoPlist.strings`; the extracted app passed an isolated arm64 launch smoke test.
+
+Verify the default artifact and install:
 
 ```bash
 lipo -archs "$(xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release -showBuildSettings 2>/dev/null | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')/Apfelbindung.app/Contents/MacOS/Apfelbindung"
@@ -331,9 +343,16 @@ shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
 sudo installer -pkg Apfelbindung-4.0.0.pkg -target /
 ```
 
-`lipo -archs` must list both `x86_64` and `arm64`; the checksum check must print
+`lipo -archs` must report only `arm64` for the default package; the checksum check must print
 `Apfelbindung-4.0.0.pkg: OK`. The `.pkg` is unsigned (ad-hoc app) and requires the Gatekeeper
 steps in **[Installing an unsigned build](docs/unsigned-install.md)**.
+
+**Optional manual universal build (Intel):** `BUILD_ARCHS=universal ./build-pkg.sh` (or
+`BUILD_ARCHS="arm64 x86_64" ./build-pkg.sh`) builds both slices, verifies `x86_64 arm64` with
+`lipo`, and writes the distinct `Apfelbindung-4.0.0-universal.pkg` +
+`Apfelbindung-4.0.0-universal.pkg.sha256` without overwriting the default arm64 artifact. It is
+an explicit manual opt-in only; macOS 26 warns that `x86_64` components are being deprecated
+and Intel hardware smoke remains blocked/unverified.
 
 ### Validate the Homebrew cask locally
 
@@ -347,40 +366,53 @@ manual tap/submission instructions.
 
 ## Release status (4.0.0)
 
-As of the current `alpha` development state, the following is **not** claimed as complete:
+As of the current `alpha` development state (2026-12-15), the following is **not** claimed as complete:
 
 - **Not published:** `v4.0.0` has not been tagged, pushed, or published as a GitHub Release;
-  the local `.pkg`/`.sha256` artifacts are intentionally untracked in git.
+  the local `.pkg`/`.sha256` artifacts are intentionally untracked in git (and `.gitignore` now
+  covers `.build/`, `*.pkg`, `*.pkg.sha256`, `*.profraw`).
 - **Signing/notarization excluded by user decision (2026-12-14):** the app is ad-hoc signed,
   the `.pkg` is unsigned and not notarized. Gatekeeper warnings are expected; see
   [Installing an unsigned build](docs/unsigned-install.md).
-- **Real-device E2E pending:** the full Android real-device matrix (including repeated
-  pairing issue #3 retest, two-phone multi-device checks, and experimental/optional features)
-  and any real Linux-desktop peer pairing are pending, not reported as passed. The logic test
-  suite covers protocol/policy gates, but it does not replace the phone E2E run.
-- **Intel real hardware smoke blocked:** no Intel Mac is available. The universal
-  `arm64`+`x86_64` binary is verified by build/`lipo` (`x86_64 arm64`). On this Apple Silicon
-  test machine, the rebuilt 4.0.0 `x86_64` slice launched under Rosetta 2 via `arch -x86_64`
-  with an isolated `CFFIXED_USER_HOME` and stayed alive; `vmmap` reported
-  `Code Type: X86-64 (translated)` and `Version: 4.0.0 (1)` before the check terminated it.
-  This is a slice launch check only, not a full UI workflow or Intel-hardware validation.
-  Intel real hardware verification remains unexecuted/blocked.
+- **Real-device E2E pending:** the full Android real-device matrix (including repeated pairing
+  issue #3 retest, two-phone multi-device checks, optional/experimental features and the
+  8-language switch) and any real Linux-desktop peer pairing are pending, not reported as
+  passed. The exhaustive checklist is [docs/e2e-test-guide.md](docs/e2e-test-guide.md); the
+  story-level status record is `.companion/local/reports/e2e-4.0.md`. The logic/XCTest suites
+  cover protocol/policy gates and localization keys, but they do not replace the phone E2E run.
+- **Default arm64; Intel blocked/deprecated:** the default build/package is `arm64`-only by
+  user decision (2026-12-15) to avoid the macOS 26 warning that Intel (`x86_64`) components are
+  being deprecated. No Intel Mac is available, so Intel hardware smoke is unexecuted/blocked.
+  `BUILD_ARCHS=universal ./build-pkg.sh` remains a documented manual opt-in producing
+  `Apfelbindung-4.0.0-universal.pkg`; the optional S22 universal artifact was verified by
+  build/`lipo`/metadata (`x86_64 arm64`), not launch-smoked, and the default arm64 artifact was
+  left unchanged. Historical Rosetta slice-launch evidence applies only to the superseded S18
+  universal-default artifact, not to this optional artifact.
 - **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
-  (SHA-256 updated to the rebuilt 4.0.0 package) and locally validated with `ruby -c`,
-  `brew style`, and the offline Homebrew auditor (`AUDIT OK`); no tap or Homebrew Cask
-  submission exists, and official submission is blocked until a signed and notarized build
-  exists (plus separate release approval).
-- **Review findings fixed; re-review pending:** the independent QA (S16) and security (S17)
-  reports recorded findings (security F-01..F-06, QA F-01..F-09) that were addressed in S18
-  with regression tests. No claim is made that an independent re-review after the fixes has
-  passed yet; the real-device E2E matrix (including issue #3 retest) is still pending.
-- **Tests/CI:** 2220/2220 logic checks and 100 XCTest tests pass locally; `build.yml` runs
+  with the S22 default arm64 package SHA-256
+  (`ecf57e7b4a348dff291e5f32a955cc30054dbe7d4a0304d2d4895d99610f530f`, matching
+  `Apfelbindung-4.0.0.pkg.sha256`) and locally validated with `ruby -c`, `brew style`, and the
+  offline Homebrew auditor (`AUDIT OK`). No tap or Homebrew Cask submission exists, and
+  official submission is blocked until a signed and notarized build exists (plus separate
+  release approval).
+- **Review findings fixed; re-review recorded:** S17 security review findings were fixed in
+  S18 and the post-S18 independent security re-review is recorded as **PASS, no open
+  Critical/High**; S16 QA findings were fixed in S18 and QA's post-S18 static re-review verified
+  F-01…F-08 fixed and F-09 with one Low `.gitignore` residual (now fixed in S22). QA still
+  recommends not closing until the real-device E2E matrix runs. Documented security residuals
+  R-01 (saved local paths in logs), R-02 (unbounded discovery-driven outbound attempts) and R-03
+  (SFTP first-mount TOFU) remain open/low in `.companion/local/reports/security-4.0.md`.
+- **Tests/CI:** 2265/2265 logic checks and 111 XCTest tests pass locally; `build.yml` runs
   logic tests + XCTest + Debug/Release builds with signing disabled. Remote CI has not run
-  because nothing was pushed. Local packaging validation after the S18 rebuild:
-  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (5.7 MB) with
-  `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`; `lipo -archs`
-  reports `x86_64 arm64`; package `Distribution` reports version `4.0.0` and
-  `hostArchitectures="arm64,x86_64"`.
+  because nothing was pushed. Local S22 packaging validation:
+  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,302,942 bytes**, 3.2 MB) with
+  `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`;
+  `lipo -archs` reports `arm64`; package `Distribution` reports version `4.0.0` and
+  `hostArchitectures="arm64"`; the packaged app contains all 8 locales and passed an isolated
+  arm64 launch smoke test. The optional universal S22 build
+  (`Apfelbindung-4.0.0-universal.pkg`, 6,231,907 bytes, SHA-256
+  `18ead00456763df4a77c91b6af5988314c5f7f219e5709eac17bbea984b7c4f7`) was verified as
+  `x86_64 arm64`.
 
 Releases are built locally on a Mac with `./build-pkg.sh`. The repository ships
 [`.github/workflows/release.yml`](.github/workflows/release.yml) as a **manual,
@@ -400,10 +432,11 @@ Apfelbindung/
 ├── MenuBarView.swift             — Menu bar popover and device list
 ├── MainView.swift                — Main window with device sidebar and sections
 ├── NotificationPanelView.swift   — Notification views
-├── Info.plist / InfoPlist.xcstrings / Localizable.xcstrings — Metadata and EN/ES catalog
+├── Info.plist / InfoPlist.xcstrings / Localizable.xcstrings — Metadata and 8-language catalog
 ├── Core/
 │   ├── NetworkPacket.swift       — JSON packet serialization
 │   ├── Config.swift              — UserDefaults, identity, per-device plugin settings
+│   ├── LocalizationSupport.swift / LocalizationManager.swift — 8-language selection, runtime lookup and immediate switching
 │   ├── Device.swift / DeviceManager.swift — Discovery, TLS connections, pairing, per-device plugins
 │   ├── PluginManifest.swift / PluginRegistry.swift — Manifest, capabilities and plugin factories
 │   ├── CertificateManager.swift  — TLS certificate generation, keychain and pinning data
@@ -443,9 +476,9 @@ Apfelbindung/
 └── Resources/                    — AppIcon, MenuBar icons, About icon, accent color
 Tools/LogicTests/                 — Standalone swiftc logic test runner (`run.sh`)
 Casks/apfelbindung.rb             — Homebrew cask definition (not published)
-docs/                             — User guide, FAQ, migration, privacy, unsigned install, cask, clipboard
+docs/                             — User guide, FAQ, migration, privacy, unsigned install, cask, clipboard, exhaustive E2E guide
 Installer/                        — Legacy installer component/distribution scripts
-build-pkg.sh                      — Universal Release .pkg + SHA-256 builder
+build-pkg.sh                      — arm64 Release .pkg + SHA-256 builder (universal manual opt-in)
 ```
 
 </details>
@@ -463,8 +496,8 @@ build-pkg.sh                      — Universal Release .pkg + SHA-256 builder
 | Media control | MediaRemote (private) | Guarded dynamic loading with graceful unavailable state |
 | System volume | CoreAudio | Default output device volume/mute and stream control |
 | Updates | URLSession + GitHub Releases API | No third-party dependency, on-demand checks, SHA-256 verification |
-| Localization | String Catalog (`Localizable.xcstrings`) | English and Spanish |
-| Tests | Swift logic runner + GitHub Actions | Fast, no phone or secrets required |
+| Localization | String Catalog (`Localizable.xcstrings`) | 8 languages (en/es/fr/de/pt/it/ja/zh-Hans), System default, in-app picker with immediate switch, English fallback |
+| Tests | Swift logic runner + XCTest + GitHub Actions | Fast, no phone or secrets required |
 
 </details>
 
