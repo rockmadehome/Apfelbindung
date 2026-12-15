@@ -15,17 +15,36 @@ concurrency:
 
 jobs:
   build:
-    name: Logic tests and Release build
+    name: Logic tests, XCTest and builds
     runs-on: macos-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Show toolchain
-        run: xcodebuild -version
+        run: |
+          xcodebuild -version
+          swift --version
 
       - name: Run logic tests
         run: ./Tools/LogicTests/run.sh
+
+      - name: Run XCTest suite
+        run: |
+          xcodebuild test \
+            -project Apfelbindung.xcodeproj \
+            -scheme Apfelbindung \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Build (Debug)
+        run: |
+          xcodebuild \
+            -project Apfelbindung.xcodeproj \
+            -scheme Apfelbindung \
+            -configuration Debug \
+            build \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Build (Release)
         run: |

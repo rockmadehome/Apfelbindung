@@ -88,10 +88,104 @@
 		A10000000000000000000051 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000053 /* AppIcon.icns */; };
 		A10000000000000000000052 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000054 /* Localizable.xcstrings */; };
 		A10000000000000000000053 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000055 /* InfoPlist.xcstrings */; };
+		A20000000000000000000001 /* TestSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000001 /* TestSupport.swift */; };
+		A20000000000000000000002 /* NetworkPacketTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000002 /* NetworkPacketTests.swift */; };
+		A20000000000000000000003 /* VerificationKeyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000003 /* VerificationKeyTests.swift */; };
+		A20000000000000000000004 /* SMSTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* SMSTests.swift */; };
+		A20000000000000000000005 /* NotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* NotificationTests.swift */; };
+		A20000000000000000000006 /* PluginCapabilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000006 /* PluginCapabilityTests.swift */; };
+		A20000000000000000000007 /* PayloadTransferTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000007 /* PayloadTransferTests.swift */; };
+		A20000000000000000000008 /* PairingPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000008 /* PairingPolicyTests.swift */; };
+		A20000000000000000000009 /* ConnectivityMediaVolumeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000009 /* ConnectivityMediaVolumeTests.swift */; };
+		A20000000000000000000010 /* RemoteInputTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000010 /* RemoteInputTests.swift */; };
+		A20000000000000000000011 /* RunCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000011 /* RunCommandTests.swift */; };
+		A20000000000000000000012 /* ContactsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000012 /* ContactsTests.swift */; };
+		A20000000000000000000013 /* SFTPTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000013 /* SFTPTests.swift */; };
+		A20000000000000000000014 /* OutgoingNotificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000014 /* OutgoingNotificationTests.swift */; };
+		A20000000000000000000015 /* UpdateCheckerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000015 /* UpdateCheckerTests.swift */; };
+		A20000000000000000000016 /* LogRedactorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000016 /* LogRedactorTests.swift */; };
+		A20000000000000000000017 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000000000000000000017 /* LocalizationTests.swift */; };
+		A30000000000000000000001 /* AccessibilityPermission.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000067 /* AccessibilityPermission.swift */; };
+		A30000000000000000000002 /* CertificateManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* CertificateManager.swift */; };
+		A30000000000000000000003 /* Config.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* Config.swift */; };
+		A30000000000000000000004 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
+		A30000000000000000000005 /* ContactsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000002A /* ContactsService.swift */; };
+		A30000000000000000000006 /* CoreAudioController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000061 /* CoreAudioController.swift */; };
+		A30000000000000000000007 /* Device.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* Device.swift */; };
+		A30000000000000000000008 /* DeviceManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* DeviceManager.swift */; };
+		A30000000000000000000009 /* DirectConnectTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* DirectConnectTracker.swift */; };
+		A30000000000000000000010 /* InputCaptureController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006B /* InputCaptureController.swift */; };
+		A30000000000000000000011 /* InputEventController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000066 /* InputEventController.swift */; };
+		A30000000000000000000012 /* KeepAliveProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A /* KeepAliveProfile.swift */; };
+		A30000000000000000000013 /* LockScreenController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* LockScreenController.swift */; };
+		A30000000000000000000014 /* Logger.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* Logger.swift */; };
+		A30000000000000000000015 /* MediaRemoteController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000060 /* MediaRemoteController.swift */; };
+		A30000000000000000000016 /* NetworkPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* NetworkPacket.swift */; };
+		A30000000000000000000017 /* NotificationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* NotificationStore.swift */; };
+		A30000000000000000000018 /* OutgoingNotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006F /* OutgoingNotificationService.swift */; };
+		A30000000000000000000019 /* PairingPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000028 /* PairingPolicy.swift */; };
+		A30000000000000000000020 /* PayloadTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* PayloadTransfer.swift */; };
+		A30000000000000000000021 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
+		A30000000000000000000022 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
+		A30000000000000000000023 /* ReconnectPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* ReconnectPolicy.swift */; };
+		A30000000000000000000024 /* RunCommandStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004D /* RunCommandStore.swift */; };
+		A30000000000000000000025 /* SFTPService.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006E /* SFTPService.swift */; };
+		A30000000000000000000026 /* SMSStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBAD032279714103AB4AE3C2 /* SMSStore.swift */; };
+		A30000000000000000000027 /* SystemState.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* SystemState.swift */; };
+		A30000000000000000000028 /* UpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000072 /* UpdateChecker.swift */; };
+		A30000000000000000000029 /* KDEConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000022 /* KDEConnection.swift */; };
+		A30000000000000000000030 /* LanServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000021 /* LanServer.swift */; };
+		A30000000000000000000031 /* UDPDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* UDPDiscovery.swift */; };
+		A30000000000000000000032 /* VerificationKeyHelper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000024 /* VerificationKeyHelper.swift */; };
+		A30000000000000000000033 /* PairingHandler.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* PairingHandler.swift */; };
+		A30000000000000000000034 /* BatteryPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000042 /* BatteryPlugin.swift */; };
+		A30000000000000000000035 /* ClipboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000045 /* ClipboardPlugin.swift */; };
+		A30000000000000000000036 /* ConnectivityReportPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004B /* ConnectivityReportPlugin.swift */; };
+		A30000000000000000000037 /* ContactsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000048 /* ContactsPlugin.swift */; };
+		A30000000000000000000038 /* DigitizerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006C /* DigitizerPlugin.swift */; };
+		A30000000000000000000039 /* FindMyPhonePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000046 /* FindMyPhonePlugin.swift */; };
+		A30000000000000000000040 /* FindThisDevicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000049 /* FindThisDevicePlugin.swift */; };
+		A30000000000000000000041 /* InputSharingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006D /* InputSharingPlugin.swift */; };
+		A30000000000000000000042 /* LockDevicePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004A /* LockDevicePlugin.swift */; };
+		A30000000000000000000043 /* MediaControlPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000062 /* MediaControlPlugin.swift */; };
+		A30000000000000000000044 /* MediaRemotePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000063 /* MediaRemotePlugin.swift */; };
+		A30000000000000000000045 /* MousepadPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000068 /* MousepadPlugin.swift */; };
+		A30000000000000000000046 /* NotificationPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000043 /* NotificationPlugin.swift */; };
+		A30000000000000000000047 /* PingPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000041 /* PingPlugin.swift */; };
+		A30000000000000000000048 /* PluginProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000040 /* PluginProtocol.swift */; };
+		A30000000000000000000049 /* PresenterPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000006A /* PresenterPlugin.swift */; };
+		A30000000000000000000050 /* RemoteKeyboardPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000069 /* RemoteKeyboardPlugin.swift */; };
+		A30000000000000000000051 /* RemoteSystemVolumePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000065 /* RemoteSystemVolumePlugin.swift */; };
+		A30000000000000000000052 /* RunCommandPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004E /* RunCommandPlugin.swift */; };
+		A30000000000000000000053 /* ScreensaverInhibitPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000004C /* ScreensaverInhibitPlugin.swift */; };
+		A30000000000000000000054 /* SendNotificationsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000071 /* SendNotificationsPlugin.swift */; };
+		A30000000000000000000055 /* SFTPPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000070 /* SFTPPlugin.swift */; };
+		A30000000000000000000056 /* SharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000047 /* SharePlugin.swift */; };
+		A30000000000000000000057 /* SMSPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F41C83DC80A453886E92B78 /* SMSPlugin.swift */; };
+		A30000000000000000000058 /* SystemVolumePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000064 /* SystemVolumePlugin.swift */; };
+		A30000000000000000000059 /* TelephonyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000044 /* TelephonyPlugin.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		C10000000000000000000001 /* Apfelbindung.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Apfelbindung.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C20000000000000000000001 /* ApfelbindungTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ApfelbindungTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000001 /* TestSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
+		B20000000000000000000002 /* NetworkPacketTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkPacketTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000003 /* VerificationKeyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerificationKeyTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000004 /* SMSTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SMSTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000005 /* NotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000006 /* PluginCapabilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginCapabilityTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000007 /* PayloadTransferTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PayloadTransferTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000008 /* PairingPolicyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPolicyTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000009 /* ConnectivityMediaVolumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectivityMediaVolumeTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000010 /* RemoteInputTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteInputTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000011 /* RunCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunCommandTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000012 /* ContactsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactsTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000013 /* SFTPTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SFTPTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000014 /* OutgoingNotificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutgoingNotificationTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000015 /* UpdateCheckerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateCheckerTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000016 /* LogRedactorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LogRedactorTests.swift; sourceTree = "<group>"; };
+		B20000000000000000000017 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
 		B10000000000000000000001 /* ApfelbindungApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApfelbindungApp.swift; sourceTree = "<group>"; };
 		B10000000000000000000002 /* MenuBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarView.swift; sourceTree = "<group>"; };
 		910B6BCFA91447EEA5C68247 /* MainView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainView.swift; sourceTree = "<group>"; };
@@ -185,6 +279,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D10000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -192,14 +293,40 @@
 			isa = PBXGroup;
 			children = (
 				E10000000000000000000002 /* Apfelbindung */,
+				E20000000000000000000001 /* ApfelbindungTests */,
 				E10000000000000000000099 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		E20000000000000000000001 /* ApfelbindungTests */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000001 /* TestSupport.swift */,
+				B20000000000000000000002 /* NetworkPacketTests.swift */,
+				B20000000000000000000003 /* VerificationKeyTests.swift */,
+				B20000000000000000000004 /* SMSTests.swift */,
+				B20000000000000000000005 /* NotificationTests.swift */,
+				B20000000000000000000006 /* PluginCapabilityTests.swift */,
+				B20000000000000000000007 /* PayloadTransferTests.swift */,
+				B20000000000000000000008 /* PairingPolicyTests.swift */,
+				B20000000000000000000009 /* ConnectivityMediaVolumeTests.swift */,
+				B20000000000000000000010 /* RemoteInputTests.swift */,
+				B20000000000000000000011 /* RunCommandTests.swift */,
+				B20000000000000000000012 /* ContactsTests.swift */,
+				B20000000000000000000013 /* SFTPTests.swift */,
+				B20000000000000000000014 /* OutgoingNotificationTests.swift */,
+				B20000000000000000000015 /* UpdateCheckerTests.swift */,
+				B20000000000000000000016 /* LogRedactorTests.swift */,
+				B20000000000000000000017 /* LocalizationTests.swift */,
+			);
+			path = ApfelbindungTests;
 			sourceTree = "<group>";
 		};
 		E10000000000000000000099 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				C10000000000000000000001 /* Apfelbindung.app */,
+				C20000000000000000000001 /* ApfelbindungTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -354,6 +481,23 @@
 			productReference = C10000000000000000000001 /* Apfelbindung.app */;
 			productType = "com.apple.product-type.application";
 		};
+		F10000000000000000000002 /* ApfelbindungTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F20000000000000000000002 /* Build configuration list for PBXNativeTarget "ApfelbindungTests" */;
+			buildPhases = (
+				F30000000000000000000002 /* Sources */,
+				D10000000000000000000002 /* Frameworks */,
+				F40000000000000000000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = ApfelbindungTests;
+			productName = ApfelbindungTests;
+			productReference = C20000000000000000000001 /* ApfelbindungTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -365,6 +509,9 @@
 				LastUpgradeCheck = 1500;
 				TargetAttributes = {
 					F10000000000000000000001 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					F10000000000000000000002 = {
 						CreatedOnToolsVersion = 15.0;
 					};
 				};
@@ -384,6 +531,7 @@
 			projectRoot = "";
 			targets = (
 				F10000000000000000000001 /* Apfelbindung */,
+				F10000000000000000000002 /* ApfelbindungTests */,
 			);
 		};
 /* End PBXProject section */
@@ -397,6 +545,13 @@
 				A10000000000000000000051 /* AppIcon.icns in Resources */,
 				A10000000000000000000052 /* Localizable.xcstrings in Resources */,
 				A10000000000000000000053 /* InfoPlist.xcstrings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F40000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -484,6 +639,89 @@
 				A10000000000000000000089 /* MessagesView.swift in Sources */,
 				A1000000000000000000008A /* RemoteInputView.swift in Sources */,
 				A1000000000000000000008B /* CommandsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F30000000000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A20000000000000000000001 /* TestSupport.swift in Sources */,
+				A20000000000000000000002 /* NetworkPacketTests.swift in Sources */,
+				A20000000000000000000003 /* VerificationKeyTests.swift in Sources */,
+				A20000000000000000000004 /* SMSTests.swift in Sources */,
+				A20000000000000000000005 /* NotificationTests.swift in Sources */,
+				A20000000000000000000006 /* PluginCapabilityTests.swift in Sources */,
+				A20000000000000000000007 /* PayloadTransferTests.swift in Sources */,
+				A20000000000000000000008 /* PairingPolicyTests.swift in Sources */,
+				A20000000000000000000009 /* ConnectivityMediaVolumeTests.swift in Sources */,
+				A20000000000000000000010 /* RemoteInputTests.swift in Sources */,
+				A20000000000000000000011 /* RunCommandTests.swift in Sources */,
+				A20000000000000000000012 /* ContactsTests.swift in Sources */,
+				A20000000000000000000013 /* SFTPTests.swift in Sources */,
+				A20000000000000000000014 /* OutgoingNotificationTests.swift in Sources */,
+				A20000000000000000000015 /* UpdateCheckerTests.swift in Sources */,
+				A20000000000000000000016 /* LogRedactorTests.swift in Sources */,
+				A20000000000000000000017 /* LocalizationTests.swift in Sources */,
+				A30000000000000000000001 /* AccessibilityPermission.swift in Sources */,
+				A30000000000000000000002 /* CertificateManager.swift in Sources */,
+				A30000000000000000000003 /* Config.swift in Sources */,
+				A30000000000000000000004 /* ConnectionPacket.swift in Sources */,
+				A30000000000000000000005 /* ContactsService.swift in Sources */,
+				A30000000000000000000006 /* CoreAudioController.swift in Sources */,
+				A30000000000000000000007 /* Device.swift in Sources */,
+				A30000000000000000000008 /* DeviceManager.swift in Sources */,
+				A30000000000000000000009 /* DirectConnectTracker.swift in Sources */,
+				A30000000000000000000010 /* InputCaptureController.swift in Sources */,
+				A30000000000000000000011 /* InputEventController.swift in Sources */,
+				A30000000000000000000012 /* KeepAliveProfile.swift in Sources */,
+				A30000000000000000000013 /* LockScreenController.swift in Sources */,
+				A30000000000000000000014 /* Logger.swift in Sources */,
+				A30000000000000000000015 /* MediaRemoteController.swift in Sources */,
+				A30000000000000000000016 /* NetworkPacket.swift in Sources */,
+				A30000000000000000000017 /* NotificationStore.swift in Sources */,
+				A30000000000000000000018 /* OutgoingNotificationService.swift in Sources */,
+				A30000000000000000000019 /* PairingPolicy.swift in Sources */,
+				A30000000000000000000020 /* PayloadTransfer.swift in Sources */,
+				A30000000000000000000021 /* PluginManifest.swift in Sources */,
+				A30000000000000000000022 /* PluginRegistry.swift in Sources */,
+				A30000000000000000000023 /* ReconnectPolicy.swift in Sources */,
+				A30000000000000000000024 /* RunCommandStore.swift in Sources */,
+				A30000000000000000000025 /* SFTPService.swift in Sources */,
+				A30000000000000000000026 /* SMSStore.swift in Sources */,
+				A30000000000000000000027 /* SystemState.swift in Sources */,
+				A30000000000000000000028 /* UpdateChecker.swift in Sources */,
+				A30000000000000000000029 /* KDEConnection.swift in Sources */,
+				A30000000000000000000030 /* LanServer.swift in Sources */,
+				A30000000000000000000031 /* UDPDiscovery.swift in Sources */,
+				A30000000000000000000032 /* VerificationKeyHelper.swift in Sources */,
+				A30000000000000000000033 /* PairingHandler.swift in Sources */,
+				A30000000000000000000034 /* BatteryPlugin.swift in Sources */,
+				A30000000000000000000035 /* ClipboardPlugin.swift in Sources */,
+				A30000000000000000000036 /* ConnectivityReportPlugin.swift in Sources */,
+				A30000000000000000000037 /* ContactsPlugin.swift in Sources */,
+				A30000000000000000000038 /* DigitizerPlugin.swift in Sources */,
+				A30000000000000000000039 /* FindMyPhonePlugin.swift in Sources */,
+				A30000000000000000000040 /* FindThisDevicePlugin.swift in Sources */,
+				A30000000000000000000041 /* InputSharingPlugin.swift in Sources */,
+				A30000000000000000000042 /* LockDevicePlugin.swift in Sources */,
+				A30000000000000000000043 /* MediaControlPlugin.swift in Sources */,
+				A30000000000000000000044 /* MediaRemotePlugin.swift in Sources */,
+				A30000000000000000000045 /* MousepadPlugin.swift in Sources */,
+				A30000000000000000000046 /* NotificationPlugin.swift in Sources */,
+				A30000000000000000000047 /* PingPlugin.swift in Sources */,
+				A30000000000000000000048 /* PluginProtocol.swift in Sources */,
+				A30000000000000000000049 /* PresenterPlugin.swift in Sources */,
+				A30000000000000000000050 /* RemoteKeyboardPlugin.swift in Sources */,
+				A30000000000000000000051 /* RemoteSystemVolumePlugin.swift in Sources */,
+				A30000000000000000000052 /* RunCommandPlugin.swift in Sources */,
+				A30000000000000000000053 /* ScreensaverInhibitPlugin.swift in Sources */,
+				A30000000000000000000054 /* SendNotificationsPlugin.swift in Sources */,
+				A30000000000000000000055 /* SFTPPlugin.swift in Sources */,
+				A30000000000000000000056 /* SharePlugin.swift in Sources */,
+				A30000000000000000000057 /* SMSPlugin.swift in Sources */,
+				A30000000000000000000058 /* SystemVolumePlugin.swift in Sources */,
+				A30000000000000000000059 /* TelephonyPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -674,6 +912,64 @@
 			};
 			name = Release;
 		};
+		F80000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_TESTABILITY = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				MARKETING_VERSION = 4.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.apfelbindung.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		F80000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_TESTABILITY = YES;
+				FRAMEWORK_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+					"$(PLATFORM_DIR)/Developer/Library/Frameworks",
+				);
+				MARKETING_VERSION = 4.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.apfelbindung.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -691,6 +987,15 @@
 			buildConfigurations = (
 				F80000000000000000000001 /* Debug */,
 				F80000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F20000000000000000000002 /* Build configuration list for PBXNativeTarget "ApfelbindungTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				F80000000000000000000003 /* Debug */,
+				F80000000000000000000004 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
