@@ -8,7 +8,30 @@ PROJECT="Apfelbindung.xcodeproj"
 SCHEME="Apfelbindung"
 CONFIG="Release"
 APP_NAME="Apfelbindung"
-BUILD_ARCHS="${BUILD_ARCHS:-arm64 x86_64}"
+
+# Apple Silicon (arm64) is the default. Universal (arm64 + x86_64) is an
+# explicit manual opt-in: BUILD_ARCHS=universal ./build-pkg.sh
+BUILD_ARCHS_INPUT="${BUILD_ARCHS:-arm64}"
+BUILD_ARCHS_NORMALIZED="$(printf '%s' "$BUILD_ARCHS_INPUT" | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//')"
+case "$BUILD_ARCHS_NORMALIZED" in
+    arm64)
+        BUILD_ARCHS="arm64"
+        REQUIRED_ARCHS="arm64"
+        PKG_SUFFIX=""
+        VARIANT_LABEL="arm64-only"
+        ;;
+    universal|"arm64 x86_64"|"x86_64 arm64")
+        BUILD_ARCHS="arm64 x86_64"
+        REQUIRED_ARCHS="arm64 x86_64"
+        PKG_SUFFIX="-universal"
+        VARIANT_LABEL="universal"
+        ;;
+    *)
+        echo "Error: unsupported BUILD_ARCHS value: '${BUILD_ARCHS_INPUT}'" >&2
+        echo "Supported values: arm64 (default), universal, or \"arm64 x86_64\"." >&2
+        exit 1
+        ;;
+esac
 
 if [ -n "${MARKETING_VERSION_OVERRIDE:-}" ]; then
     VERSION="$MARKETING_VERSION_OVERRIDE"
@@ -24,9 +47,9 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
-PKG_NAME="Apfelbindung-${VERSION}.pkg"
+PKG_NAME="Apfelbindung-${VERSION}${PKG_SUFFIX}.pkg"
 SHA_NAME="${PKG_NAME}.sha256"
-echo "Building ${APP_NAME} v${VERSION} (${BUILD_NUM}) for ${BUILD_ARCHS}..."
+echo "Building ${APP_NAME} v${VERSION} (${BUILD_NUM}) for ${BUILD_ARCHS} (${VARIANT_LABEL})..."
 
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG" clean build \
     ARCHS="$BUILD_ARCHS" \
@@ -51,15 +74,33 @@ if [ ! -f "$BINARY_PATH" ]; then
 fi
 
 ARCHS_FOUND="$(lipo -archs "$BINARY_PATH")"
-case " ${ARCHS_FOUND} " in
-    *" arm64 "*) ;;
-    *) echo "Error: missing arm64 slice in ${BINARY_PATH} (found: ${ARCHS_FOUND})" >&2; exit 1 ;;
-esac
-case " ${ARCHS_FOUND} " in
-    *" x86_64 "*) ;;
-    *) echo "Error: missing x86_64 slice in ${BINARY_PATH} (found: ${ARCHS_FOUND})" >&2; exit 1 ;;
-esac
-echo "Verified universal binary: ${ARCHS_FOUND}"
+for REQUIRED_ARCH in $REQUIRED_ARCHS; do
+    case " ${ARCHS_FOUND} " in
+        *" ${REQUIRED_ARCH} "*) ;;
+        *)
+            echo "Error: missing ${REQUIRED_ARCH} slice in ${BINARY_PATH} (found: ${ARCHS_FOUND}; expected: ${REQUIRED_ARCHS})" >&2
+            if [ "$VARIANT_LABEL" = "universal" ]; then
+                echo "Universal builds require both arm64 and x86_64 slices." >&2
+            else
+                echo "Default builds require an arm64 slice." >&2
+            fi
+            exit 1
+            ;;
+    esac
+done
+for FOUND_ARCH in $ARCHS_FOUND; do
+    case " ${REQUIRED_ARCHS} " in
+        *" ${FOUND_ARCH} "*) ;;
+        *)
+            echo "Error: unexpected ${FOUND_ARCH} slice in ${BINARY_PATH} (found: ${ARCHS_FOUND}; expected: ${REQUIRED_ARCHS})" >&2
+            if [ "$VARIANT_LABEL" = "arm64-only" ]; then
+                echo "Default packages must be arm64-only. Use BUILD_ARCHS=universal for a universal package." >&2
+            fi
+            exit 1
+            ;;
+    esac
+done
+echo "Verified ${VARIANT_LABEL} binary: ${ARCHS_FOUND}"
 
 echo "Creating ${PKG_NAME}..."
 productbuild --component "$APP_PATH" /Applications "$PKG_NAME"
