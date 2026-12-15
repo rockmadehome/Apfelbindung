@@ -1,0 +1,322 @@
+# Apfelbindung 4.0 user guide
+
+This guide covers installing, pairing, and using Apfelbindung 4.0 with KDE Connect on an
+Android phone (KDE Connect 1.34 or later) or a compatible KDE Connect device.
+
+## Requirements
+
+- macOS 14 (Sonoma) or later, on Apple Silicon or Intel.
+- KDE Connect on your phone:
+  [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) or
+  [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
+- Both devices on the same Wi-Fi/LAN, or reachable through Tailscale/direct IP.
+- Optional: `sshfs` with macFUSE for SFTP mounting (not required to build or use the app).
+
+## Install
+
+### From the local package
+
+The local 4.0.0 package is built with `./build-pkg.sh` (see
+[Build from source](../README.md#build-from-source)). Verify the checksum before installing:
+
+```bash
+cd ~/Downloads
+shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
+```
+
+A successful check prints `Apfelbindung-4.0.0.pkg: OK`. If verification fails, do not install
+the package; download or rebuild it and check the checksum again.
+
+The package is unsigned and the app is ad-hoc signed (not notarized). Follow
+[Installing an unsigned build](unsigned-install.md) to pass Gatekeeper and then install:
+
+```bash
+sudo installer -pkg Apfelbindung-4.0.0.pkg -target /
+```
+
+Or double-click the `.pkg` and use Installer. You can check the installed version with:
+
+```bash
+plutil -p /Applications/Apfelbindung.app/Contents/Info.plist | grep CFBundleShortVersionString
+```
+
+It should report `"4.0.0"`.
+
+The Homebrew cask is stored in the repository as `Casks/apfelbindung.rb`, but it is **not
+published** to a tap or Homebrew Cask yet. See [Homebrew cask](homebrew-cask.md) for local
+validation and manual tap/submission instructions (blocked until a signed and notarized
+build exists).
+
+If you are coming from KonnectMac, read
+[Migrating from KonnectMac](migration-from-konnectmac.md) first.
+
+## First launch and onboarding
+
+1. Launch Apfelbindung from `/Applications`.
+2. Follow the onboarding wizard:
+   - Install/confirm KDE Connect on the phone.
+   - Allow macOS **Notifications** (needed for mirrored phone notifications and call alerts).
+   - Review the Android 15+ **OTP & SMS Visibility** instructions if your phone runs Android 15
+     or later.
+   - Optionally grant **Accessibility** (remote mousepad/keyboard, presenter, digitizer, input
+     sharing).
+   - Optionally grant **Input Monitoring** (only for Input Sharing).
+   - Optionally grant **Contacts** (contact sharing and contact-name resolution).
+   - Review **Screen Recording** (optional; core presenter control works without it).
+   - Create the local secure identity used for encrypted pairing.
+   - Choose **Launch at Login** if desired.
+   - If Tailscale was detected, optionally enter the phone's Tailscale IP.
+3. Look for the apple-with-waves icon in the menu bar. Clicking it opens the popover; choose
+   **Open Apfelbindung** to open the main window.
+
+The app remains usable if optional permissions are denied; the affected features explain what
+is missing and how to grant it. Permissions can be reviewed later in **Settings → Permissions**
+or in the main window's **Permissions** panel. See [Privacy](privacy.md#permissions) for what
+each permission is used for.
+
+### Android 15+ OTP/SMS visibility
+
+Android 15 hides sensitive notification content from third-party apps. To let KDE Connect see
+OTP/SMS notifications, connect the phone with USB debugging enabled and run:
+
+```bash
+adb shell appops set org.kde.kdeconnect_tp RECEIVE_SENSITIVE_NOTIFICATIONS allow
+```
+
+Reboot the phone afterwards. The onboarding wizard also shows the alternative (disabling
+enhanced notifications) and explains the trade-off. More details are in
+[Notifications and clipboard](notifications-and-clipboard.md).
+
+## Pairing a device
+
+1. Open KDE Connect on the phone on the same Wi-Fi network.
+2. The phone appears in the menu bar popover under **Available** (or in the main window's
+   device list). Click **Pair**.
+3. Compare the verification key shown on the Mac and on the phone; they must match.
+4. Accept on the phone (or accept the phone's request on the Mac). The device becomes paired
+   and its certificate is pinned.
+5. If UDP discovery is blocked (VLAN, guest Wi-Fi, Tailscale), open **Settings → Devices →
+   Connect by IP**, enter the phone's IP address (for example a `100.x.x.x` Tailscale address),
+   and click **Connect**. Enable **Remember this IP and connect automatically** to reconnect
+   later.
+
+Pairing requests time out after 30 seconds if the other side does not respond; you can cancel
+an outgoing request from the device row. After unpairing, the old certificate is rejected; pair
+again and verify the key before accepting.
+
+## Main window
+
+The sidebar lists devices, quick actions for the selected device (**Ping**, **Find**, **Send**),
+and the sections **Device**, **Notifications**, **Messages**, **Commands**, **Remote Input**,
+and **Settings**. Everything in a device-scoped section applies to the selected device shown
+at the top of the sidebar. With multiple devices, select a device in the sidebar or via the
+**Devices** picker; plugin toggles, notifications, SMS threads, and settings are kept per
+device.
+
+## Settings
+
+**Settings** has these tabs:
+
+- **General** — device name, device ID (read-only), **Launch Apfelbindung at login**, and the
+  folder where received files are saved.
+- **Devices** — **Connect by IP** and the list of paired devices (select or unpair).
+- **Plugins** — per-device toggles for every plugin, notification app filters, clipboard
+  direction controls, SFTP controls, and the experimental Send Notifications panel.
+- **Permissions** — status of Notifications, Accessibility, Input Monitoring, Contacts, and
+  Screen Recording, with request/open-settings/re-check buttons.
+- **Updates** — on-demand GitHub Releases update checker with download, cancel, checksum
+  verification, and Installer handoff.
+- **Privacy** — the in-app privacy summary.
+- **About** — version, attribution, and links.
+
+Plugins that are disabled for a device ignore that device's packets and show as disabled in
+the UI; enabling or disabling a plugin for one device does not change another device.
+
+## Features
+
+### Notifications and calls
+
+- Mirrored phone notifications appear in macOS Notification Center and in the selected
+  device's **Notifications** view, including notification images when the phone sends them.
+- In **Settings → Plugins → Notification apps…** you can limit which phone apps appear on this
+  Mac; disabling an app hides its existing notifications on the Mac without deleting them on the
+  phone.
+- If a notification includes actions, use **Phone actions** in the notification view; inline
+  reply is supported for Android notifications that advertise a reply action.
+- Incoming calls and call alerts are shown with optional media pause/resume via MediaRemote.
+- OTP codes are detected and shown for copying, subject to the Android 15 setting above.
+- **Experimental Mac-to-phone notifications** are off by default in both the plugin and the
+  per-device panel. When enabled, only notifications generated by Apfelbindung (the **Send test
+  notification** button and app-originated alerts) are sent to the paired phone. Apfelbindung
+  does not read other Mac apps' notifications, the Notification Center database, or
+  Accessibility input. Incoming phone notifications are never echoed back to the phone.
+
+### Messages, SMS and MMS
+
+- **Messages** shows conversations per device, with thread history and sending from the Mac.
+- Mark a conversation read with **Mark Read**; unread indicators update and persist in the local
+  cache.
+- A failed send shows **Failed** with **Retry** or **Discard** instead of pretending success.
+  If the phone does not confirm delivery, the view does not mark the message as sent.
+- Incoming MMS attachments show an attachment indicator. Use **Download** to fetch them with
+  progress and **Cancel** support, then **Open** or **Save…**. Failed or expired attachments
+  show an error and **Retry**; the conversation history stays intact while downloading.
+- Sending MMS attachments from the Mac is outside the current scope (SMS sends text); see
+  [FAQ](faq.md).
+- **SMS Messages** is disabled by default for each device (preserving the pre-4.0 behavior);
+  enable it per device in **Settings → Plugins**.
+
+### Clipboard
+
+- Text clipboard sync works in both directions with independent per-device toggles **Send Mac
+  clipboard automatically** and **Receive phone clipboard**. **Send clipboard now** sends the
+  current Mac text once even when automatic sending is off.
+- Files and images copied on either side use `kdeconnect.clipboard.file` where supported, with
+  the same direction controls. Received clipboard files are stored under
+  `~/Library/Application Support/Apfelbindung/Clipboard/`, and inline images can be pasted
+  directly.
+- Text larger than 128 KiB is not sent; files larger than 2 GiB are rejected with an error. A
+  failed transfer never leaves the pasteboard half-written.
+- On Android 10 and later, Android normally blocks background clipboard reads. If copying on the
+  phone does not send text, open KDE Connect on the phone, select the Mac, and use **Send
+  clipboard**.
+
+### File transfer
+
+- Drag files onto the menu bar icon, use the **Send** quick action, or use the macOS Services
+  item **Send to Phone via Apfelbindung**.
+- Transfers use encrypted TLS payload channels, show progress in the device's **Messages →
+  Transfers** list, and support **Cancel** (partial files are cleaned up) and **Retry**.
+- Completed receipts indicate whether the SHA-256 checksum was verified. The framework limit is
+  2 GiB per file; files exceeding it fail with a clear error.
+- Received files go to the folder configured in **Settings → General**.
+
+### Remote commands
+
+- Open the **Commands** section to manage a persistent list of commands (name, executable,
+  arguments, and **Requires explicit confirmation on the Mac before running**).
+- Commands are announced to paired devices with the Run Commands plugin enabled. When the
+  phone asks to run one, Apfelbindung launches the executable directly with its arguments—no
+  shell interpolation. Relative paths and unknown commands are rejected.
+- Commands marked for confirmation show an **Allow & Execute** / **Deny** dialog on the Mac;
+  dismissing the dialog denies the request. Output, stderr, exit code, timeout (30 seconds),
+  and truncation (16 KB per stream) are shown in the Commands view and returned to the phone.
+- The executable path must be absolute or start with `~/` (for example `/usr/bin/osascript`).
+
+### Remote input, presenter and screen sharing
+
+- **Remote Input** has panels for **Mousepad & remote keyboard**, **Presenter**, **Digitizer
+  (pen / tablet)**, **Input Sharing**, and a system-state summary.
+- **Mousepad & remote keyboard** post cursor moves, clicks, scroll, text, and special keys
+  (`enter`, `backspace`, arrows, etc.) to the focused Mac app. Accessibility permission is
+  required; without it the UI explains the missing permission and nothing is simulated.
+- **Presenter** responds to the phone's next/previous/first/last/full-screen/arrow commands.
+  Use **Open Presenter Window** to show an active presenter status window with a local exit
+  control. Closing it or disconnecting releases control. Core presenter keys don't require
+  Screen Recording.
+- **Screensaver Inhibit** creates an `IOPMAssertion` while remote input is active and releases
+  it when activity stops, the plugin/device disconnects, or the app quits. You can inspect
+  assertions with `pmset -g assertions`.
+- **Digitizer** accepts absolute pointer coordinates, pressure, and click for pen/tablet
+  sessions, requires Accessibility, rejects malformed/out-of-range packets, and releases the
+  session at session end or device disconnect.
+- **Input Sharing** shares this Mac's keyboard and mouse with a paired device using a
+  listen-only event tap. It requires both **Accessibility** and **Input Monitoring**; there is
+  a **Kill Switch: Release Input** button, and disabling the toggle, disconnecting, receiving a
+  stop request, or quitting releases capture immediately. Control returns to the Mac.
+
+### Find, lock, battery and connectivity
+
+- **Find phone** (or the **Find** quick action) rings your phone via
+  `kdeconnect.findmyphone.request`.
+- **Find this Mac**: when a paired phone sends `kdeconnect.findmyphone.request`, Apfelbindung
+  plays a loud alert, shows a full-screen visual alert, and temporarily raises/unmutes the
+  output volume when possible. The volume is restored when the alert stops or is canceled. A
+  second request toggles the alert off. Without an audio output, the visual alert still shows
+  and the error is logged without blocking the app.
+- **Lock device**: a paired phone can request a Mac lock; the **Lock phone** quick action sends
+  `kdeconnect.lock.request`. If the system lock mechanism is unavailable or denied, the UI
+  shows a clear error rather than fake success. Unpaired devices are ignored.
+- **Connectivity report** shows the phone's network type and signal strength in the device
+  header when the phone sends `kdeconnect.connectivity_report`; missing fields show as unknown
+  or hidden.
+- **Battery** appears in the device list/card and menu bar, with low-battery notifications.
+
+### Media and volume
+
+- **Media Control (Mac)**: the selected device's overview shows Mac now-playing information
+  and play/pause/next/previous/stop controls. The phone controls the active Mac player via
+  `kdeconnect.mpris` (MPRIS-like interface); MediaRemote is a private framework, so the UI
+  shows a controlled **Unavailable** state if it cannot be loaded instead of crashing.
+- **Media Remote (phone)**: the overview shows the phone's active player (title, artist,
+  album, state) and sends play/pause/next/previous/stop when the phone supports
+  `kdeconnect.mpris.request`. Unsupported/absent players show an empty state and clear on
+  disconnect.
+- **Volume**: **Mac speakers** controls the default CoreAudio output volume/mute and responds
+  to `kdeconnect.systemvolume.request` from the phone. **Phone streams** lets you view and
+  change the phone's audio streams/mute and reflects updates from the phone. Missing output
+  devices or streams show controlled empty/error states.
+
+### Contacts
+
+- Enable the Contacts plugin and grant macOS Contacts permission to answer paired devices'
+  `kdeconnect.contacts.request_all_uids_timestamps` and `.request_vcards_by_uid` requests with
+  real vCards from `Contacts.framework`. Contact changes refresh on the next request.
+- With permission, SMS threads and notifications display contact names; unknown numbers remain
+  numbers. Without permission, the app keeps working with numbers and explains how to grant
+  access. Unpaired devices never receive contacts, and contact data is never logged.
+
+### SFTP (optional)
+
+- SFTP is available only when `sshfs`/macFUSE is installed separately; Apfelbindung does not
+  bundle an SSH library and does not run an SFTP server on the Mac.
+- In **Settings → Plugins → SFTP browsing** you can request browsing from a paired device,
+  then **Mount**, **Unmount**, or **Open in Finder**. Connection credentials are kept in memory
+  only and are cleared on unmount, disconnect, unpair, stop, and quit.
+- Mounts are confined to `~/Library/Application Support/Apfelbindung/SFTP/`; invalid session
+  details, unpaired devices, and disabled plugins are rejected. If `sshfs` is missing, the UI
+  explains what to install; check availability with:
+
+  ```bash
+  which sshfs
+  ```
+
+- Phone-initiated requests to browse the Mac are reported as unsupported because Apfelbindung
+  has no SFTP server component.
+
+### Updates
+
+- Open **Settings → Updates** and click **Check Now**. Checks are on demand only; Apfelbindung
+  does not contact GitHub at launch.
+- If a newer release is available, the panel shows release notes and download options.
+  **Download Update** shows progress and supports **Cancel**; when the release publishes a
+  `.sha256` file, the downloaded `.pkg` is verified and a mismatch is removed with an error.
+- **Open Installer** hands the verified `.pkg` to macOS Installer; Apfelbindung never installs
+  silently. **Reveal in Finder** shows the downloaded package.
+- Offline, timeout, rate-limit, and invalid responses show clear errors without blocking the
+  app. Current version is shown in **About** and **Settings → Updates**; the 4.0.0 package
+  reports version `4.0.0`.
+
+### Localization
+
+The interface is available in English and Spanish and follows the macOS system language.
+Change the system language to switch (you may need to reopen the app). Missing translations
+fall back to English.
+
+## Troubleshooting and uninstall
+
+See [FAQ and troubleshooting](faq.md) for common issues (Gatekeeper, discovery, pairing
+timeouts, Android 15 OTP, clipboard restrictions, permissions, SFTP, updates, and logs).
+
+To uninstall, run the uninstall script from a checkout of the repository:
+
+```bash
+./uninstall.sh
+```
+
+It quits Apfelbindung, removes `/Applications/Apfelbindung.app`, removes Apfelbindung's
+Application Support/Caches/preferences, and also removes legacy KonnectMac app/data if present.
+If you enabled **Launch at Login**, also check `~/Library/LaunchAgents/com.apfelbindung.app.plist`;
+if you installed via a package and want to clear the receipt, remove it with
+`sudo pkgutil --forget com.apfelbindung.app`. See
+[Migrating from KonnectMac](migration-from-konnectmac.md) for migration-specific cleanup.

@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/version-4.0.0-blue" alt="Version 4.0.0">
   <img src="https://img.shields.io/badge/macOS-14%2B-blue?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Swift-5.9-orange?logo=swift" alt="Swift 5.9">
   <img src="https://img.shields.io/badge/KDE%20Connect-Protocol%20v8-green" alt="Protocol v8">
@@ -31,7 +32,7 @@ commercial product — it is a personal, open project released under the same GP
 
 > **Migration note:** the fork uses a new bundle identifier (`com.apfelbindung.app`).
 > If you were using KonnectMac, uninstall it first (`./uninstall.sh`) and pair your phone
-> again on first launch.
+> again on first launch. See **[Migrating from KonnectMac](docs/migration-from-konnectmac.md)**.
 
 ## Why "Apfelbindung"?
 
@@ -46,76 +47,97 @@ Apfelbindung is a **native macOS menu bar app** that connects your Android phone
 over the [KDE Connect](https://kdeconnect.kde.org/) protocol. It works with the official KDE
 Connect Android app (v1.34+) from
 [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) and
-[F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
+[F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/), and speaks protocol v8 with
+KDE Connect desktop peers.
 
-No Electron. No web views. No third-party dependencies. Pure Swift + AppKit + SwiftUI.
+No Electron. No web views. No third-party dependencies. Pure Swift + AppKit + SwiftUI,
+macOS 14 (Sonoma) or later.
 
-## Features
+## Features (4.0.0)
 
-| Feature | Description |
-|---------|-------------|
-| **Notification center** | Mirror phone notifications and their images, filter incoming apps per device, and trigger supported Android actions |
-| **SMS viewer** | Full conversations and threads; read and reply from the Mac |
-| **Call alerts** | Incoming and outgoing calls, with automatic media pause/resume |
-| **Clipboard sync** | Bidirectional text clipboard sharing, with separate send and receive controls per device |
-| **File transfer** | Encrypted TLS transfers — drag files onto the menu bar icon |
-| **Battery** | Phone battery level in the menu bar with low-battery alerts |
-| **Find my phone** | Ring your phone from the Mac |
-| **Ping** | Bidirectional connectivity check |
-| **Direct connection** | Pair by IP when UDP broadcast is unavailable (Tailscale, VLANs, etc.) |
+| Area | What it does |
+|------|--------------|
+| **Multi-device** | Lists paired and discovered devices with connection state and battery; select an active device; notifications, SMS, plugin toggles, commands, and settings are independent per device |
+| **Notifications & calls** | Mirror phone notifications and images, per-app receive filters, notification history, phone actions, inline reply, OTP detection; call alerts with media pause/resume; loop-safe experimental Mac→phone notifications (off by default, Apfelbindung-originated/test sources only) |
+| **SMS & MMS** | Per-device conversations and threads, sending, delivery failure state with retry/discard, mark read, incoming MMS attachment download with progress/cancel/retry, open/save; outbound MMS attachments are out of scope |
+| **Clipboard** | Text plus file/image clipboard sync (`kdeconnect.clipboard.file`), separate per-device send/receive controls, size/error handling |
+| **File transfer** | Encrypted TLS payload transfer with progress, cancel, retry, cleanup, checksum verification; drag onto the menu bar icon, quick action, or Services |
+| **Remote input & presenter** | Mousepad, remote keyboard, presenter window with local exit, digitizer (pen/tablet), Input Sharing with kill switch; Accessibility/Input Monitoring permission gating and screensaver inhibit |
+| **Media & volume** | Control the Mac's media player from the phone and show now-playing; remote phone player controls; Mac system volume/mute via CoreAudio and remote phone volume streams |
+| **Remote commands** | User-managed command list run directly with `Process` (no shell interpolation), confirmation dialog for sensitive commands, stdout/stderr/exit code output, unknown-command rejection |
+| **Find, lock, connectivity, contacts** | Find phone; find this Mac (loud sound + visual alert + temporary volume raise/restore); lock Mac/phone; connectivity report (network type/signal); contacts sharing and contact-name enrichment in SMS/notifications |
+| **SFTP (optional)** | Optional `sshfs`/macFUSE integration for SFTP sessions requested from a paired device; confined mount directory, memory-only credentials, clear missing-`sshfs` state, no in-app SFTP server |
+| **Battery, ping, direct connect** | Battery level and low-battery alerts, bidirectional ping, connect-by-IP for Tailscale/VLANs, reconnect/backoff and sleep/wake recovery |
+| **Onboarding, updates, localization** | Permission onboarding (Notifications, Android 15 OTP, Accessibility, Input Monitoring, Contacts, Screen Recording note, identity, launch at login, Tailscale); on-demand GitHub Releases update check/download with optional SHA-256 verification and Installer handoff; English and Spanish string catalog; original Apfelbindung branding |
 
-## Differences from upstream
+See **[docs/user-guide.md](docs/user-guide.md)** for how to use each feature and
+**[docs/privacy.md](docs/privacy.md)** for data handling.
 
-| Area | KonnectMac (upstream) | Apfelbindung (this fork) |
-|------|-----------------------|--------------------------|
-| **UI** | Menu bar popover | **Improved UI**: main window with sidebar, notification center with history, dedicated messages view, per-device settings and plugin toggles |
-| **Stability** | Early project base | Protocol v8, fresh TLS identity per connection, proper TLS close (`close_notify`), reconnect with backoff and a real connect timeout, KDE Connect-aligned TCP keepalive, sleep/wake recovery |
-| **Messaging** | Notifications and OTP detection | **SMS viewer**: conversations, per-thread history, sending, local cache |
-| **Discovery** | Periodic UDP announce | Churn-free broadcast: no announce while a paired session is active, standard UDP port 1716 |
-| **Connectivity** | LAN only | LAN + direct IP connection (useful with Tailscale or networks without broadcast) |
-| **Packaging** | Manual `.pkg` | Local `.pkg` build via `./build-pkg.sh` (manual GitHub Actions run optional) |
-| **Scope** | Core features | On the road to **1:1 KDE Connect parity** |
+## KDE Connect parity (4.0.0)
 
-## KDE Connect parity
+Apfelbindung covers **24 of the 25 feature areas** exposed by the KDE Connect desktop client,
+with **0 pending and 0 partial**. One area is not applicable on macOS:
 
-Apfelbindung currently covers **8 of the 25 feature areas** exposed by the KDE Connect
-desktop client (2 of them partially), and the gap is documented plugin by plugin:
+- ✅ Implemented: notification mirroring, SMS/MMS attachments, calls, clipboard (text, files and
+  images), file transfer, ping, battery, find my phone, find this device, lock device,
+  connectivity report, contacts, remote input (mousepad/keyboard), presenter, media control
+  (MPRIS), media remote, system volume, remote system volume, run commands, SFTP (optional
+  `sshfs`), digitizer, send notifications (**experimental**, off by default, limited to
+  Apfelbindung-generated/test notifications), screensaver inhibit, input sharing.
+- ✅ Extras completed: clipboard files/images, SMS delivery/read state, transfer robustness,
+  per-device plugin state.
+- ✅ Protocol/transport: protocol v8 identity and pairing verification key, v8 pre-TLS
+  connection packet write/validation, multi-device state/UI, capability lists derived from the
+  plugin registry (audited by tests), fresh TLS identity per connection, reconnect/backoff,
+  certificate pinning and pairing timestamp/replay protections.
+- ❌ Not applicable on macOS: virtual monitor.
 
-- ✅ Notification mirroring, SMS, calls, clipboard (text), file transfer, ping, battery,
-  find my phone
-- 🚧 Partial: SMS/MMS attachments, clipboard files
-- ⏳ Pending: remote input (trackpad/keyboard), presenter, media control, system volume,
-  remote commands, lock device, contacts, connectivity report, SFTP, and more
-- ❌ Not applicable on macOS: virtual monitor
+See **[ROADMAP.md](ROADMAP.md)** for the full area-by-area status, evidence status, and the
+honest list of blocked/pending release items. Pairing edge-case hardening (issue #3) is
+implemented and logic-tested; the final repeated-pairing retest with a real Android phone and
+the independent security review are tracked there as pending, not as passed. No real Linux
+desktop peer has been confirmed for pairing.
 
-See **[ROADMAP.md](ROADMAP.md)** for the full gap analysis, packet types, required macOS
-APIs, permissions and effort estimates — plus the checklist to ship the app properly
-(signing, notarization, universal binary, Homebrew cask, updates, tests).
+## Download and install
 
-## Download
+📦 Public releases: **[github.com/rockmadehome/Apfelbindung/releases](https://github.com/rockmadehome/Apfelbindung/releases)**
 
-📦 **[Latest release](https://github.com/rockmadehome/Apfelbindung/releases/latest)** (`.pkg` installer)
+> **Unsigned build:** Apfelbindung 4.0.0 is **ad-hoc signed and not notarized** (signing and
+> notarization are excluded by the current user decision). macOS Gatekeeper will warn on first
+> install and first launch. Follow **[Installing an unsigned build](docs/unsigned-install.md)**
+> for the exact steps, including how to verify the SHA256 checksum. The local 4.0.0 package is
+> built with `./build-pkg.sh` as `Apfelbindung-4.0.0.pkg` + `Apfelbindung-4.0.0.pkg.sha256`;
+> 4.0.0 has not been tagged or published yet.
 
-> **Unsigned build:** the app is ad-hoc signed and not notarized, so macOS Gatekeeper will
-> warn on first launch. See **[Installing an unsigned build](docs/unsigned-install.md)** for
-> the exact steps, including how to verify the SHA256 checksum.
+A Homebrew cask definition is available in the repository at
+[`Casks/apfelbindung.rb`](Casks/apfelbindung.rb). It is validated locally but **not published**
+to a tap or Homebrew Cask: publication/submission is manual and blocked until a signed and
+notarized release exists. See **[docs/homebrew-cask.md](docs/homebrew-cask.md)**.
 
 ## Setup
 
 ### Requirements
 
-- macOS 14 (Sonoma) or later
-- [KDE Connect](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) on your
-  Android phone
-- Both devices on the same Wi-Fi network (or connected through
-  [Tailscale](https://tailscale.com/))
+- macOS 14 (Sonoma) or later (Apple Silicon or Intel via universal binary).
+- [KDE Connect](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) v1.34+ on
+  your Android phone (or a compatible KDE Connect desktop/device).
+- Both devices on the same Wi-Fi network, or connected through
+  [Tailscale](https://tailscale.com/) / direct IP.
 
 ### Getting started
 
-1. **Install** Apfelbindung and KDE Connect on your phone
-2. **Launch** Apfelbindung — the onboarding wizard walks you through permissions
-3. **Pair** — your phone appears automatically; click to pair and verify the security key
-4. **Done** — look for the apple with waves icon in the menu bar
+1. **Install** Apfelbindung and KDE Connect on your phone.
+2. **Launch** Apfelbindung — the onboarding wizard walks you through Notifications, Android 15
+   OTP visibility, optional permissions, secure identity, Launch at Login, and optional
+   Tailscale IP.
+3. **Pair** — your phone appears automatically in the menu bar popover or main window; click
+   **Pair** and verify that the security key matches on both sides. Use **Settings → Devices →
+   Connect by IP** if UDP discovery is blocked.
+4. **Use it** — look for the apple-with-waves icon in the menu bar; open the main window for
+   devices, notifications, messages, commands, remote input, and settings.
+
+See **[docs/user-guide.md](docs/user-guide.md)** for feature details and
+**[docs/faq.md](docs/faq.md)** for troubleshooting.
 
 ### OTP/SMS visibility (Android 15+)
 
@@ -123,73 +145,114 @@ Android 15 hides sensitive notification content from third-party apps. To enable
 visibility for KDE Connect:
 
 ```bash
-brew install android-platform-tools
 adb shell appops set org.kde.kdeconnect_tp RECEIVE_SENSITIVE_NOTIFICATIONS allow
 ```
 
-The onboarding wizard covers this step too.
+Reboot the phone afterwards. The onboarding wizard covers this step and the alternative
+(enabling/disabling enhanced notifications) too. See
+[Notifications and clipboard](docs/notifications-and-clipboard.md) for per-app controls,
+clipboard restrictions, and verification steps.
 
-See [Notificaciones y portapapeles](docs/notifications-and-clipboard.md) for the
-per-app controls, Android clipboard restrictions, and verification steps.
+### Permissions at a glance
+
+| Permission | Used for | Optional? |
+| --- | --- | --- |
+| Local Network | Discovery/connection over LAN/Tailscale | Needed for network features |
+| Notifications | Mirrored phone notifications and call alerts | Yes; app remains usable |
+| Accessibility | Remote mousepad/keyboard, presenter, digitizer, input sharing | Yes; gated with clear UI state |
+| Input Monitoring | Listen-only event tap for Input Sharing only | Yes; only needed for Input Sharing |
+| Contacts | vCard sharing and contact-name enrichment | Yes; numbers are shown without it |
+| Screen Recording | Optional status for presenter screen preview | Yes; not required for core presenter keys |
+
+Full details are in **[docs/privacy.md](docs/privacy.md#permissions)**.
 
 ## How it works
 
 ```
 Mac                              Phone
  │                                 │
- ├──── UDP broadcast ────────────► │  Discovery (port 1716)
- │ ◄──── TCP connect ─────────────┤  Phone connects to the Mac
+ ├──── UDP broadcast (1716) ─────► │  Discovery
+ │ ◄──── TCP connect ─────────────┤  Phone connects to the Mac (TCP 1716–1764)
  │                                 │
- ├──── TLS handshake ────────────► │  Encrypted channel (self-signed certs)
- │ ◄──── Identity exchange ───────┤  Both sides identify
+ ├──── v8 pre-TLS connection ────► │  targetDeviceId + targetProtocolVersion (validated)
+ ├──── TLS handshake ────────────► │  Encrypted channel (self-signed certs, fresh identity)
+ │ ◄──── Identity exchange ───────┤  Both sides identify capabilities
  │                                 │
  ├──── Pair request ─────────────► │  SHA256 verification key (+ v8 timestamp)
- │ ◄──── Pair accept ─────────────┤  Certificate pinned
+ │ ◄──── Pair accept ─────────────┤  Certificate pinned; timestamps/replay checked
  │                                 │
- │ ◄═══ Encrypted JSON packets ══► │  Notifications, SMS, clipboard, files...
+ │ ◄═══ Encrypted JSON packets ══► │  Notifications, SMS, clipboard, files, input...
 ```
 
-## Security
+## Security and privacy
 
 - **End-to-end TLS** on every channel (main connection, file transfers, icon downloads)
-- **Certificate pinning** after pairing — impersonators are rejected
+- **Certificate pinning** after pairing — impersonators and old certificates are rejected
+- **v8 pre-TLS connection packet** written and validated; pairing timestamps checked, with
+  replay/stale-packet rejection covered by logic tests
 - **Fresh TLS identity per connection** — avoids failed handshakes after the Mac sleeps
-- **SHA256 verification key** (with `timestamp`, protocol v8) shown during pairing
 - **App-specific keychain** — no login keychain prompts
-- **No sensitive data in logs** — OTP codes, notification text, contact names and clipboard
-  contents are never logged
+- **No shell execution for remote commands**, SFTP credentials memory-only and passed to
+  `sshfs` via stdin, mounts confined under Application Support
+- **Local network only:** traffic stays on LAN/Tailscale; no Apfelbindung cloud, no telemetry,
+  no analytics, no crash reporting; update checks happen only when you press **Check Now**
+- **Redacted logs:** OTP codes, SMS/notification text, contact names/numbers, clipboard
+  contents, and secrets are redacted before writing the local rotating log
+
+See **[docs/privacy.md](docs/privacy.md)** for the complete privacy note (local data paths,
+logs, permissions, SFTP, experimental notifications, update API).
+
+## Documentation
+
+| Document | Contents |
+| --- | --- |
+| [User guide](docs/user-guide.md) | Install, onboarding, pairing, every feature, settings, uninstall |
+| [FAQ and troubleshooting](docs/faq.md) | Common problems and known 4.0.0 limitations |
+| [Migrating from KonnectMac](docs/migration-from-konnectmac.md) | Uninstall, new bundle ID, re-pair steps, 3.x upgrade note |
+| [Privacy](docs/privacy.md) | Network traffic, local data, logs, permissions, experimental features |
+| [Installing an unsigned build](docs/unsigned-install.md) | Gatekeeper steps and checksum verification |
+| [Homebrew cask](docs/homebrew-cask.md) | Cask contents, local validation, manual tap/submission (blocked until signed+notarized) |
+| [Notifications and clipboard](docs/notifications-and-clipboard.md) | Notification filters, Android 15 OTP, clipboard text/files, verification table |
+| [ROADMAP.md](ROADMAP.md) | Full parity matrix, protocol gaps, release readiness and honest gaps |
 
 ## Build from source
 
 ### Requirements
 
 - macOS 14 (Sonoma) or later
-- Xcode 15+ (with Command Line Tools)
+- Xcode 15+ (with Command Line Tools) and Swift 5.9+
 
 ### Build
 
 **Option A — Xcode (recommended)**
 
 1. Open `Apfelbindung.xcodeproj` in Xcode
-2. Select the **Apfelbindung** scheme → **Release** configuration
+2. Select the **Apfelbindung** scheme → **Debug** or **Release** configuration
 3. Press **Cmd+B**
 
 **Option B — Command line**
 
+Debug build:
+
 ```bash
-git clone https://github.com/rockmadehome/Apfelbindung.git
-cd Apfelbindung
-xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release build
+xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Debug build CODE_SIGNING_ALLOWED=NO
+```
+
+Release build:
+
+```bash
+xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release build CODE_SIGNING_ALLOWED=NO
 ```
 
 ### Run
 
 **From Xcode:** press **Cmd+R**.
 
-**From the command line:** after building, the app is in your DerivedData folder:
+**From the command line:** after building Release, locate and open the app:
 
 ```bash
-open "$(xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release -showBuildSettings 2>/dev/null | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')/Apfelbindung.app"
+BUILT=$(xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release -showBuildSettings 2>/dev/null | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')
+open "$BUILT/Apfelbindung.app"
 ```
 
 Or copy it to `/Applications` for regular use:
@@ -200,80 +263,147 @@ cp -R "$BUILT/Apfelbindung.app" /Applications/
 open /Applications/Apfelbindung.app
 ```
 
-> **Note:** the generated package is unsigned. See
-> **[Installing an unsigned build](docs/unsigned-install.md)** for the Gatekeeper steps.
+### Tests
 
-### Create a `.pkg` installer
+The current logic test suite is run with:
+
+```bash
+./Tools/LogicTests/run.sh
+```
+
+It compiles the pure-logic sources with `swiftc` and runs the checks; the latest local run is
+**2124/2124 checks passed** (`RESULT: GREEN — all checks passed`). The CI workflow
+[`.github/workflows/build.yml`](.github/workflows/build.yml) runs this script and a Release
+build with `CODE_SIGNING_ALLOWED=NO`. An XCTest target and `xcodebuild test` job are planned
+for S15 and are **not present yet**; the remote workflow has not been run on GitHub in this
+working branch (no push).
+
+### Create a local `.pkg` installer
 
 ```bash
 ./build-pkg.sh
 ```
 
-This builds the app in Release mode and generates `Apfelbindung-<version>.pkg` in the project
-root. Double-click to install, or from the command line:
+This builds **Release for `arm64` and `x86_64`** (`ARCHS`, `VALID_ARCHS`,
+`ONLY_ACTIVE_ARCH=NO`), verifies the produced binary contains both slices with `lipo`, and
+generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in the repository root.
+The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package name,
+package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
+
+Verify the artifacts and install:
 
 ```bash
-sudo installer -pkg Apfelbindung-3.0.1.pkg -target /
+lipo -archs "$(xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release -showBuildSettings 2>/dev/null | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')/Apfelbindung.app/Contents/MacOS/Apfelbindung"
+shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
+sudo installer -pkg Apfelbindung-4.0.0.pkg -target /
 ```
 
-## Release builds
+`lipo -archs` must list both `x86_64` and `arm64`; the checksum check must print
+`Apfelbindung-4.0.0.pkg: OK`. The `.pkg` is unsigned (ad-hoc app) and requires the Gatekeeper
+steps in **[Installing an unsigned build](docs/unsigned-install.md)**.
 
-Releases are built locally on a Mac with `./build-pkg.sh`; pushing a tag does not trigger a
-build. Installers are attached to the GitHub Release manually:
+### Validate the Homebrew cask locally
 
 ```bash
-./build-pkg.sh
-shasum -a 256 Apfelbindung-<version>.pkg > Apfelbindung-<version>.pkg.sha256
-gh release create v<version> Apfelbindung-<version>.pkg Apfelbindung-<version>.pkg.sha256 \
-  --target stable --title "Apfelbindung <version>" --notes-file <notes.md>
+ruby -c Casks/apfelbindung.rb
+brew style Casks/apfelbindung.rb
 ```
 
-The repository still ships [`.github/workflows/release.yml`](.github/workflows/release.yml)
-as a manual fallback only: from *Actions → Release → Run workflow* it builds the `.pkg` and
-uploads it as a workflow artifact without publishing a release.
+See **[docs/homebrew-cask.md](docs/homebrew-cask.md)** for the offline audit command and
+manual tap/submission instructions.
 
-The version comes from `MARKETING_VERSION` in the Xcode project, so the package name and the
-version shown in the app stay in sync with the release. The `.pkg` is unsigned: removing the
-Gatekeeper warning requires an Apple Developer certificate and notarization. Until then,
-follow **[Installing an unsigned build](docs/unsigned-install.md)**.
+## Release status (4.0.0)
+
+As of the current `alpha` development state, the following is **not** claimed as complete:
+
+- **Not published:** `v4.0.0` has not been tagged, pushed, or published as a GitHub Release;
+  the local `.pkg`/`.sha256` artifacts are intentionally untracked in git.
+- **Signing/notarization excluded by user decision (2026-12-14):** the app is ad-hoc signed,
+  the `.pkg` is unsigned and not notarized. Gatekeeper warnings are expected; see
+  [Installing an unsigned build](docs/unsigned-install.md).
+- **Real-device E2E pending:** the full Android real-device matrix (including repeated
+  pairing issue #3 retest, two-phone multi-device checks, and experimental/optional features)
+  and any real Linux-desktop peer pairing are pending, not reported as passed. The logic test
+  suite covers protocol/policy gates, but it does not replace the phone E2E run.
+- **Intel real hardware smoke blocked:** no Intel Mac is available. The universal
+  `arm64`+`x86_64` binary is verified by build/`lipo` (`x86_64 arm64`). On this Apple Silicon
+  test machine, the `x86_64` slice also launched under Rosetta 2 via `arch -x86_64` and stayed
+  alive with `vmmap` reporting `Code Type: X86-64 (translated)` and Version `4.0.0 (1)` before
+  the check terminated it; this is a slice launch check only, not a full UI workflow or
+  Intel-hardware validation. Intel real hardware verification remains unexecuted/blocked.
+- **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
+  and locally validated; no tap or Homebrew Cask submission exists, and official submission is
+  blocked until a signed and notarized build exists (plus separate release approval).
+- **QA/security review pending:** independent QA and security reviews are scheduled in the
+  plan (S16/S17) and have not run yet at this step; no "review passed" claim is made.
+- **Tests/CI:** 2124/2124 logic checks pass locally; `build.yml` runs logic tests + Release
+  build with signing disabled; XCTest target/`xcodebuild test` is planned for S15. Remote CI
+  has not run because nothing was pushed.
+
+Releases are built locally on a Mac with `./build-pkg.sh`. The repository ships
+[`.github/workflows/release.yml`](.github/workflows/release.yml) as a **manual,
+artifact-only fallback**: from *Actions → Release → Run workflow* it builds the `.pkg`,
+verifies the checksum, and uploads both files as a workflow artifact without publishing a
+release. Publishing a release/tag or uploading assets remains a separate manual step requiring
+explicit release approval; `./build-pkg.sh` does not push, tag, or publish anything.
 
 <details>
 <summary><strong>Architecture</strong></summary>
 
 ```
 Apfelbindung/
-├── ApfelbindungApp.swift         — Entry point, menu bar, onboarding
-├── OnboardingView.swift          — First-launch setup wizard
-├── PreferencesView.swift         — Settings: General, Devices, About
-├── MenuBarView.swift             — Menu bar popover
-├── MainView.swift                — Main window (notifications, messages, settings)
-├── NotificationPanelView.swift   — Notification panel
+├── ApfelbindungApp.swift         — Entry point, menu bar, onboarding, single instance
+├── OnboardingView.swift          — First-launch setup wizard and permissions
+├── PreferencesView.swift         — Settings: General, Devices, Plugins, Permissions, Updates, Privacy, About
+├── MenuBarView.swift             — Menu bar popover and device list
+├── MainView.swift                — Main window with device sidebar and sections
+├── NotificationPanelView.swift   — Notification views
+├── Info.plist / InfoPlist.xcstrings / Localizable.xcstrings — Metadata and EN/ES catalog
 ├── Core/
 │   ├── NetworkPacket.swift       — JSON packet serialization
-│   ├── Config.swift              — UserDefaults, capabilities, identity
-│   ├── Device.swift              — Device model
-│   ├── DeviceManager.swift       — Discovery, connections, pairing
-│   ├── CertificateManager.swift  — TLS certificate generation & keychain
-│   ├── Logger.swift              — Thread-safe rotating file log
-│   ├── NotificationStore.swift   — Notification history
-│   └── SMSStore.swift            — SMS conversations, messages and cache
+│   ├── Config.swift              — UserDefaults, identity, per-device plugin settings
+│   ├── Device.swift / DeviceManager.swift — Discovery, TLS connections, pairing, per-device plugins
+│   ├── PluginManifest.swift / PluginRegistry.swift — Manifest, capabilities and plugin factories
+│   ├── CertificateManager.swift  — TLS certificate generation, keychain and pinning data
+│   ├── PairingPolicy.swift       — v8 timestamps, replay protection and pinning decisions
+│   ├── ConnectionPacket.swift    — v8 pre-TLS connection packet
+│   ├── PayloadTransfer.swift     — TLS payload transfers (progress, cancel, retry, checksum)
+│   ├── SMSStore.swift / ContactsService.swift / RunCommandStore.swift / SystemState.swift
+│   ├── UpdateChecker.swift       — GitHub Releases API, download, SHA-256 verification
+│   ├── SFTPService.swift / OutgoingNotificationService.swift
+│   ├── MediaRemoteController.swift / CoreAudioController.swift / LockScreenController.swift
+│   ├── InputEventController.swift / InputCaptureController.swift / AccessibilityPermission.swift
+│   ├── Logger.swift              — Redacting rotating file logger
+│   └── NotificationStore.swift
 ├── Network/
-│   ├── UDPDiscovery.swift        — BSD socket UDP broadcast
-│   ├── LanServer.swift           — BSD socket TCP server
-│   ├── KDEConnection.swift       — Full TLS connection lifecycle
+│   ├── UDPDiscovery.swift        — BSD socket UDP broadcast (port 1716)
+│   ├── LanServer.swift           — BSD socket TCP server (1716–1764)
+│   ├── KDEConnection.swift       — TLS connection lifecycle and v8 packet validation
 │   └── VerificationKeyHelper.swift — SHA256 pairing verification
 ├── Pairing/
-│   └── PairingHandler.swift      — Pairing state machine
-└── Plugins/
-    ├── PluginProtocol.swift      — Plugin interface
-    ├── PingPlugin.swift          — Bidirectional ping
-    ├── BatteryPlugin.swift       — Battery level & alerts
-    ├── NotificationPlugin.swift  — Notification mirroring & OTP detection
-    ├── TelephonyPlugin.swift     — Call alerts & media control
-    ├── SMSPlugin.swift           — SMS reading & sending
-    ├── ClipboardPlugin.swift     — Clipboard sync
-    ├── FindMyPhonePlugin.swift   — Ring the phone
-    └── SharePlugin.swift         — File transfer
+│   └── PairingHandler.swift      — Pairing UI/state bridge
+├── Plugins/
+│   ├── PluginProtocol.swift
+│   ├── PingPlugin.swift / BatteryPlugin.swift / NotificationPlugin.swift
+│   ├── TelephonyPlugin.swift / SMSPlugin.swift / ClipboardPlugin.swift
+│   ├── FindMyPhonePlugin.swift / FindThisDevicePlugin.swift / SharePlugin.swift
+│   ├── ContactsPlugin.swift / LockDevicePlugin.swift / ConnectivityReportPlugin.swift
+│   ├── RunCommandPlugin.swift / MediaControlPlugin.swift / MediaRemotePlugin.swift
+│   ├── SystemVolumePlugin.swift / RemoteSystemVolumePlugin.swift
+│   ├── ScreensaverInhibitPlugin.swift / MousepadPlugin.swift / RemoteKeyboardPlugin.swift
+│   ├── PresenterPlugin.swift / DigitizerPlugin.swift / InputSharingPlugin.swift
+│   ├── SFTPPlugin.swift / SendNotificationsPlugin.swift
+├── Views/
+│   ├── DeviceOverviewView.swift / DeviceSwitcherView.swift / PluginSettingsViews.swift
+│   ├── MessagesView.swift / CommandsView.swift / RemoteInputView.swift
+│   ├── PresenterWindow.swift / PermissionsView.swift / UpdatesView.swift
+│   ├── PrivacyView.swift / DesignSystem.swift / SystemMediaControl.swift
+└── Resources/                    — AppIcon, MenuBar icons, About icon, accent color
+Tools/LogicTests/                 — Standalone swiftc logic test runner (`run.sh`)
+Casks/apfelbindung.rb             — Homebrew cask definition (not published)
+docs/                             — User guide, FAQ, migration, privacy, unsigned install, cask, clipboard
+Installer/                        — Legacy installer component/distribution scripts
+build-pkg.sh                      — Universal Release .pkg + SHA-256 builder
 ```
 
 </details>
@@ -288,7 +418,11 @@ Apfelbindung/
 | Networking | BSD sockets | Network.framework cannot do TLS startTLS |
 | TLS | SecureTransport | Ships with macOS, no dependencies |
 | Certificates | openssl CLI + Keychain | Self-signed RSA-2048, app-specific keychain |
-| Media control | MediaRemote (private) | Only way to pause/resume without Accessibility |
+| Media control | MediaRemote (private) | Guarded dynamic loading with graceful unavailable state |
+| System volume | CoreAudio | Default output device volume/mute and stream control |
+| Updates | URLSession + GitHub Releases API | No third-party dependency, on-demand checks, SHA-256 verification |
+| Localization | String Catalog (`Localizable.xcstrings`) | English and Spanish |
+| Tests | Swift logic runner + GitHub Actions | Fast, no phone or secrets required |
 
 </details>
 

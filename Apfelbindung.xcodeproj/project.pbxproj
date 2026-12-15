@@ -86,6 +86,8 @@
 		A10000000000000000000029 /* PayloadTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000029 /* PayloadTransfer.swift */; };
 		A10000000000000000000050 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000050 /* Assets.xcassets */; };
 		A10000000000000000000051 /* AppIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000053 /* AppIcon.icns */; };
+		A10000000000000000000052 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000054 /* Localizable.xcstrings */; };
+		A10000000000000000000053 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000055 /* InfoPlist.xcstrings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -169,6 +171,8 @@
 		B1000000000000000000008B /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
+		B10000000000000000000054 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
+		B10000000000000000000055 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		B10000000000000000000051 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		B10000000000000000000052 /* Apfelbindung.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Apfelbindung.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -216,6 +220,8 @@
 				E10000000000000000000006 /* Plugins */,
 				B10000000000000000000050 /* Assets.xcassets */,
 				B10000000000000000000053 /* AppIcon.icns */,
+				B10000000000000000000054 /* Localizable.xcstrings */,
+				B10000000000000000000055 /* InfoPlist.xcstrings */,
 				B10000000000000000000051 /* Info.plist */,
 				B10000000000000000000052 /* Apfelbindung.entitlements */,
 			);
@@ -369,6 +375,7 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				es,
 				Base,
 			);
 			mainGroup = E10000000000000000000001;
@@ -388,6 +395,8 @@
 			files = (
 				A10000000000000000000050 /* Assets.xcassets in Resources */,
 				A10000000000000000000051 /* AppIcon.icns in Resources */,
+				A10000000000000000000052 /* Localizable.xcstrings in Resources */,
+				A10000000000000000000053 /* InfoPlist.xcstrings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -619,7 +628,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 3.1.1;
+				MARKETING_VERSION = 4.0.0;
 				OTHER_LDFLAGS = (
 					"-framework",
 					Security,
@@ -653,7 +662,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 3.1.1;
+				MARKETING_VERSION = 4.0.0;
 				OTHER_LDFLAGS = (
 					"-framework",
 					Security,

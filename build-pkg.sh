@@ -1,11 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+cd "$ROOT"
+
 PROJECT="Apfelbindung.xcodeproj"
 SCHEME="Apfelbindung"
 CONFIG="Release"
 APP_NAME="Apfelbindung"
-BUILD_ARCHS="${BUILD_ARCHS:-x86_64 arm64}"
+BUILD_ARCHS="${BUILD_ARCHS:-arm64 x86_64}"
 
 if [ -n "${MARKETING_VERSION_OVERRIDE:-}" ]; then
     VERSION="$MARKETING_VERSION_OVERRIDE"
@@ -22,6 +25,7 @@ if [ -z "$VERSION" ]; then
 fi
 
 PKG_NAME="Apfelbindung-${VERSION}.pkg"
+SHA_NAME="${PKG_NAME}.sha256"
 echo "Building ${APP_NAME} v${VERSION} (${BUILD_NUM}) for ${BUILD_ARCHS}..."
 
 xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG" clean build \
@@ -34,12 +38,34 @@ xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG" clean 
 BUILT=$(xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration "$CONFIG" -showBuildSettings 2>/dev/null \
     | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')
 
-if [ ! -d "${BUILT}/${APP_NAME}.app" ]; then
+APP_PATH="${BUILT}/${APP_NAME}.app"
+if [ ! -d "$APP_PATH" ]; then
     echo "Error: ${APP_NAME}.app not found at ${BUILT}" >&2
     exit 1
 fi
 
-echo "Creating ${PKG_NAME}..."
-productbuild --component "${BUILT}/${APP_NAME}.app" /Applications "$PKG_NAME"
+BINARY_PATH="${APP_PATH}/Contents/MacOS/${APP_NAME}"
+if [ ! -f "$BINARY_PATH" ]; then
+    echo "Error: ${APP_NAME} binary not found at ${BINARY_PATH}" >&2
+    exit 1
+fi
 
-echo "Done: $(pwd)/${PKG_NAME} ($(du -h "$PKG_NAME" | cut -f1))"
+ARCHS_FOUND="$(lipo -archs "$BINARY_PATH")"
+case " ${ARCHS_FOUND} " in
+    *" arm64 "*) ;;
+    *) echo "Error: missing arm64 slice in ${BINARY_PATH} (found: ${ARCHS_FOUND})" >&2; exit 1 ;;
+esac
+case " ${ARCHS_FOUND} " in
+    *" x86_64 "*) ;;
+    *) echo "Error: missing x86_64 slice in ${BINARY_PATH} (found: ${ARCHS_FOUND})" >&2; exit 1 ;;
+esac
+echo "Verified universal binary: ${ARCHS_FOUND}"
+
+echo "Creating ${PKG_NAME}..."
+productbuild --component "$APP_PATH" /Applications "$PKG_NAME"
+
+shasum -a 256 "$PKG_NAME" > "$SHA_NAME"
+
+echo "Done: ${ROOT}/${PKG_NAME} ($(du -h "$PKG_NAME" | cut -f1))"
+echo "Checksum: ${ROOT}/${SHA_NAME}"
+cat "$SHA_NAME"

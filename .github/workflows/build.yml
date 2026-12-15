@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   build:
-    name: Compile app
+    name: Logic tests and Release build
     runs-on: macos-latest
     steps:
       - name: Checkout
@@ -23,6 +23,9 @@ jobs:
 
       - name: Show toolchain
         run: xcodebuild -version
+
+      - name: Run logic tests
+        run: ./Tools/LogicTests/run.sh
 
       - name: Build (Release)
         run: |

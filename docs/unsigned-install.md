@@ -1,19 +1,32 @@
 # Installing an unsigned build
 
-Apfelbindung is distributed as an **ad-hoc signed, non-notarized** `.pkg`. macOS Gatekeeper
-will warn on the first install. This is expected, not a corrupted download.
+Apfelbindung 4.0.0 is distributed as an **ad-hoc signed, non-notarized** `.pkg`. macOS
+Gatekeeper will warn on first install. This is expected, not a corrupted download. Code
+signing and notarization are excluded by the current 4.0.0 scope decision.
 
 > Only download releases from
 > **[github.com/rockmadehome/Apfelbindung/releases](https://github.com/rockmadehome/Apfelbindung/releases)**
-> and verify the SHA256 checksum published with the release.
+> and verify the SHA256 checksum published with the release. The local 4.0.0 package built by
+> `./build-pkg.sh` ships with `Apfelbindung-4.0.0.pkg.sha256`; 4.0.0 is not published by that
+> script.
 
 ## 1. Verify the download
 
+If both files are in the same directory (for example `~/Downloads`):
+
 ```bash
-shasum -a 256 ~/Downloads/Apfelbindung-3.1.1.pkg
+cd ~/Downloads
+shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
 ```
 
-Compare the output with the `.pkg.sha256` file attached to the same release.
+A successful check prints `Apfelbindung-4.0.0.pkg: OK`. You can also compare the hash directly:
+
+```bash
+shasum -a 256 ~/Downloads/Apfelbindung-4.0.0.pkg
+```
+
+Compare the output with the `.pkg.sha256` file attached to the same release (or generated next
+to the local package). Do not install the package if the checksums differ.
 
 ## 2. Allow the installer
 
@@ -33,8 +46,8 @@ Compare the output with the `.pkg.sha256` file attached to the same release.
 ### Option C — Terminal
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-3.1.1.pkg
-sudo installer -pkg ~/Downloads/Apfelbindung-3.1.1.pkg -target /
+xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-4.0.0.pkg
+sudo installer -pkg ~/Downloads/Apfelbindung-4.0.0.pkg -target /
 ```
 
 If Terminal says the quarantine attribute does not exist, the file was not quarantined;
@@ -50,6 +63,14 @@ continue with the `installer` command.
 If macOS blocks the app on first launch, repeat the **Open Anyway** flow for
 `/Applications/Apfelbindung.app`.
 
+To confirm the installed version:
+
+```bash
+plutil -p /Applications/Apfelbindung.app/Contents/Info.plist | grep CFBundleShortVersionString
+```
+
+It should report `"4.0.0"`.
+
 ## Troubleshooting
 
 ### “Apfelbindung is damaged and can’t be opened”
@@ -62,7 +83,7 @@ xattr -dr com.apple.quarantine /Applications/Apfelbindung.app
 open /Applications/Apfelbindung.app
 ```
 
-### “Apfelbindung-3.1.1.pkg cannot be opened because it is from an unidentified developer”
+### “Apfelbindung-4.0.0.pkg cannot be opened because it is from an unidentified developer”
 
 Use **System Settings → Privacy & Security → Open Anyway**, or Option C above.
 
@@ -76,12 +97,16 @@ accept the permission prompt.
 
 This is unrelated to signing. Check that both devices are on the same network, that KDE
 Connect is installed on the phone, and that Local Network access is allowed for Apfelbindung.
+See the [User guide](user-guide.md) and [FAQ](faq.md) for discovery, Tailscale/direct IP,
+permissions, and pairing troubleshooting.
 
 ## Uninstall
+
+Run the uninstall script from a repository checkout:
 
 ```bash
 ./uninstall.sh
 ```
 
 Or remove `/Applications/Apfelbindung.app` and `~/Library/Application Support/Apfelbindung`
-manually.
+manually. See the [User guide](user-guide.md) for package receipt and LaunchAgent cleanup.
