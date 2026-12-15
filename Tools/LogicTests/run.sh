@@ -40,6 +40,7 @@ swiftc -D APFELBINDUNG_LOGIC_TESTS -o "$ROOT/.build/logic-tests" \
   "$ROOT/Apfelbindung/Plugins/SendNotificationsPlugin.swift" \
   "$ROOT/Apfelbindung/Core/Logger.swift" \
   "$ROOT/Apfelbindung/Core/UpdateChecker.swift" \
+  "$ROOT/Apfelbindung/Core/LocalizationSupport.swift" \
   "$ROOT/Tools/LogicTests/main.swift"
 
 "$ROOT/.build/logic-tests"

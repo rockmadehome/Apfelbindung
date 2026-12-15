@@ -519,6 +519,7 @@ private struct SendNotificationsPluginStatus: View {
 struct NotificationAppsSettings: View {
     @ObservedObject var device: Device
     @ObservedObject private var config = Config.shared
+    @ObservedObject var localization = LocalizationManager.shared
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -563,5 +564,6 @@ struct NotificationAppsSettings: View {
         }
         .padding()
         .frame(width: 450, height: 360)
+        .environment(\.locale, localization.locale)
     }
 }

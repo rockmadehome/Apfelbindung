@@ -79,6 +79,8 @@
 		A10000000000000000000089 /* MessagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000089 /* MessagesView.swift */; };
 		A1000000000000000000008A /* RemoteInputView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000008A /* RemoteInputView.swift */; };
 		A1000000000000000000008B /* CommandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000008B /* CommandsView.swift */; };
+		A10000000000000000000090 /* LocalizationSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000090 /* LocalizationSupport.swift */; };
+		A10000000000000000000091 /* LocalizationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000091 /* LocalizationManager.swift */; };
 		A10000000000000000000025 /* ConnectionPacket.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000025 /* ConnectionPacket.swift */; };
 		A10000000000000000000026 /* PluginManifest.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000026 /* PluginManifest.swift */; };
 		A10000000000000000000027 /* PluginRegistry.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000027 /* PluginRegistry.swift */; };
@@ -164,6 +166,8 @@
 		A30000000000000000000057 /* SMSPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F41C83DC80A453886E92B78 /* SMSPlugin.swift */; };
 		A30000000000000000000058 /* SystemVolumePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000064 /* SystemVolumePlugin.swift */; };
 		A30000000000000000000059 /* TelephonyPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000044 /* TelephonyPlugin.swift */; };
+		A30000000000000000000090 /* LocalizationSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000090 /* LocalizationSupport.swift */; };
+		A30000000000000000000091 /* LocalizationManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000091 /* LocalizationManager.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -263,6 +267,8 @@
 		B10000000000000000000089 /* MessagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagesView.swift; sourceTree = "<group>"; };
 		B1000000000000000000008A /* RemoteInputView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteInputView.swift; sourceTree = "<group>"; };
 		B1000000000000000000008B /* CommandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandsView.swift; sourceTree = "<group>"; };
+		B10000000000000000000090 /* LocalizationSupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationSupport.swift; sourceTree = "<group>"; };
+		B10000000000000000000091 /* LocalizationManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationManager.swift; sourceTree = "<group>"; };
 		B10000000000000000000050 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
 		B10000000000000000000053 /* AppIcon.icns */ = {isa = PBXFileReference; lastKnownFileType = image.icns; path = Resources/AppIcon.icns; sourceTree = "<group>"; };
 		B10000000000000000000054 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
@@ -405,6 +411,8 @@
 				B1000000000000000000006E /* SFTPService.swift */,
 				B1000000000000000000006F /* OutgoingNotificationService.swift */,
 				B10000000000000000000072 /* UpdateChecker.swift */,
+				B10000000000000000000090 /* LocalizationSupport.swift */,
+				B10000000000000000000091 /* LocalizationManager.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -523,6 +531,12 @@
 			knownRegions = (
 				en,
 				es,
+				fr,
+				de,
+				pt,
+				it,
+				ja,
+				"zh-Hans",
 				Base,
 			);
 			mainGroup = E10000000000000000000001;
@@ -639,6 +653,8 @@
 				A10000000000000000000089 /* MessagesView.swift in Sources */,
 				A1000000000000000000008A /* RemoteInputView.swift in Sources */,
 				A1000000000000000000008B /* CommandsView.swift in Sources */,
+				A10000000000000000000090 /* LocalizationSupport.swift in Sources */,
+				A10000000000000000000091 /* LocalizationManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -722,6 +738,8 @@
 				A30000000000000000000057 /* SMSPlugin.swift in Sources */,
 				A30000000000000000000058 /* SystemVolumePlugin.swift in Sources */,
 				A30000000000000000000059 /* TelephonyPlugin.swift in Sources */,
+				A30000000000000000000090 /* LocalizationSupport.swift in Sources */,
+				A30000000000000000000091 /* LocalizationManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

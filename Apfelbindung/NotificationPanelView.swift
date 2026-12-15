@@ -4,6 +4,7 @@ import AppKit
 struct NotificationPanelView: View {
     @ObservedObject var store = NotificationStore.shared
     @ObservedObject var manager = DeviceManager.shared
+    @ObservedObject var localization = LocalizationManager.shared
 
     private var selectedDevice: Device? { manager.selectedDevice }
 
@@ -24,6 +25,7 @@ struct NotificationPanelView: View {
         }
         .frame(minWidth: 380, idealWidth: 420, minHeight: 400, idealHeight: 520)
         .tint(AppTheme.green)
+        .environment(\.locale, localization.locale)
     }
 
     private var header: some View {

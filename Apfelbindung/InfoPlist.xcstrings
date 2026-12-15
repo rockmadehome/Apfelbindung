@@ -14,6 +14,42 @@
             "state": "translated",
             "value": "Apfelbindung usa tus contactos solo para compartirlos con dispositivos KDE Connect emparejados y para mostrar nombres de contactos en SMS y notificaciones en este Mac. Los datos de contactos permanecen con tus dispositivos emparejados y nunca se registran."
           }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung utilise vos contacts uniquement pour les partager avec les appareils KDE Connect appairés et pour afficher les noms des contacts dans les SMS et les notifications sur ce Mac. Les données de contact restent sur vos appareils appairés et ne sont jamais journalisées."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung verwendet Ihre Kontakte nur, um sie mit gekoppelten KDE Connect-Geräten zu teilen und um Kontaktnamen in SMS und Benachrichtigungen auf diesem Mac anzuzeigen. Kontaktdaten verbleiben bei Ihren gekoppelten Geräten und werden nie protokolliert."
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Apfelbindung usa seus contatos apenas para compartilhá-los com dispositivos KDE Connect pareados e para mostrar nomes de contatos em SMS e notificações neste Mac. Os dados de contatos permanecem com seus dispositivos pareados e nunca são registrados."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung usa i tuoi contatti solo per condividerli con i dispositivi KDE Connect abbinati e per mostrare i nomi dei contatti negli SMS e nelle notifiche su questo Mac. I dati dei contatti restano sui dispositivi abbinati e non vengono mai registrati nei log."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung は、ペアリング済みの KDE Connect デバイスと連絡先を共有し、この Mac の SMS と通知に連絡先名を表示するためにのみ連絡先を使用します。連絡先データはペアリング済みのデバイスに保持され、ログに記録されることはありません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apfelbindung 仅使用您的通讯录来与已配对的 KDE Connect 设备共享通讯录，并在本 Mac 的短信和通知中显示联系人姓名。通讯录数据保留在已配对的设备上，绝不会记录到日志中。"
+          }
         }
       }
     }

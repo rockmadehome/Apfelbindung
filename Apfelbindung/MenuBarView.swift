@@ -4,6 +4,7 @@ import UserNotifications
 struct MenuBarView: View {
     @ObservedObject var manager = DeviceManager.shared
     @ObservedObject var config = Config.shared
+    @ObservedObject var localization = LocalizationManager.shared
     @State private var notificationsEnabled = true
 
     private var paired: [Device] {
@@ -129,6 +130,7 @@ struct MenuBarView: View {
         .padding(.vertical, 8)
         .frame(width: 300)
         .tint(AppTheme.green)
+        .environment(\.locale, localization.locale)
         .onAppear { checkNotifications() }
     }
 

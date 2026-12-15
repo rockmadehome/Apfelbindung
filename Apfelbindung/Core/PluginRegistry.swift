@@ -29,16 +29,22 @@ struct PluginLifecycleHooks {
 /// Runtime descriptor for an implemented plugin. The manifest holds pure data;
 /// the factory creates a fresh instance bound to a single device.
 struct PluginDescriptor {
-    let manifest: PluginManifest
+    private let storedManifest: PluginManifest
     let lifecycleHooks: PluginLifecycleHooks?
     let factory: @MainActor (Device) -> any PluginProtocol
+
+    /// Resolves the manifest through the current localization runtime so
+    /// display names/descriptions never stay frozen in a previous language.
+    var manifest: PluginManifest {
+        PluginManifests.manifest(for: storedManifest.id) ?? storedManifest
+    }
 
     init(
         manifest: PluginManifest,
         lifecycleHooks: PluginLifecycleHooks? = nil,
         factory: @escaping @MainActor (Device) -> any PluginProtocol
     ) {
-        self.manifest = manifest
+        self.storedManifest = manifest
         self.lifecycleHooks = lifecycleHooks
         self.factory = factory
     }
@@ -168,7 +174,7 @@ final class PluginRegistry {
     }
 
     private static func manifest(for id: String) -> PluginManifest {
-        guard let manifest = PluginManifests.all.first(where: { $0.id == id }) else {
+        guard let manifest = PluginManifests.manifest(for: id) else {
             preconditionFailure("Missing plugin manifest for id: \(id)")
         }
         return manifest

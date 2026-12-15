@@ -370,6 +370,7 @@ struct RunCommandConfirmationSheet: View {
     let deviceName: String
     let onDeny: () -> Void
     let onAllow: () -> Void
+    @ObservedObject var localization = LocalizationManager.shared
 
     private var command: RunCommand? {
         RunCommandStore.shared.command(withId: pending.commandId)
@@ -438,6 +439,7 @@ struct RunCommandConfirmationSheet: View {
         }
         .padding(20)
         .frame(width: 460)
+        .environment(\.locale, localization.locale)
     }
 }
 
@@ -548,6 +550,7 @@ private struct CommandEditorView: View {
     let existing: RunCommand?
     let onSaved: (RunCommand) -> Void
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject var localization = LocalizationManager.shared
 
     @State private var name: String
     @State private var executable: String
@@ -652,6 +655,7 @@ private struct CommandEditorView: View {
         }
         .padding(20)
         .frame(width: 480, height: 440)
+        .environment(\.locale, localization.locale)
     }
 
     private func save() {

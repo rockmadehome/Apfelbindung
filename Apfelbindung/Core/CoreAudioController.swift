@@ -290,7 +290,7 @@ final class CoreAudioController {
         1,
         2
     ]
-    private let defaultOutputDescription = String(localized: "Mac Audio Output")
+    private var defaultOutputDescription: String { String(localized: "Mac Audio Output") }
 
     init() {}
 

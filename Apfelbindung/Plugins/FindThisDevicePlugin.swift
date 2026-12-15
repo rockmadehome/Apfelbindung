@@ -10,6 +10,9 @@ final class FindThisDevicePlugin: FindMyPhonePlugin {
     private var ringState = FindDeviceRingState()
     private var alertSound: NSSound?
     private var alertWindows: [NSWindow] = []
+    private var alertTitleFields: [NSTextField] = []
+    private var alertSubtitleFields: [NSTextField] = []
+    private var localizationObserver: NSObjectProtocol?
     private var pulseTimer: Timer?
     private var pulseHigh = true
 
@@ -122,6 +125,8 @@ final class FindThisDevicePlugin: FindMyPhonePlugin {
             subtitle.textColor = .white
             subtitle.alignment = .center
             subtitle.frame = NSRect(x: 0, y: frame.height / 2 - 100, width: frame.width, height: 40)
+            alertTitleFields.append(title)
+            alertSubtitleFields.append(subtitle)
             content.addSubview(title)
             content.addSubview(subtitle)
             window.contentView = content
@@ -130,6 +135,17 @@ final class FindThisDevicePlugin: FindMyPhonePlugin {
             alertWindows.append(window)
         }
 
+        if localizationObserver == nil {
+            localizationObserver = NotificationCenter.default.addObserver(
+                forName: .localizationDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.refreshAlertText()
+                }
+            }
+        }
         pulseHigh = true
         let timer = Timer(timeInterval: 0.55, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
@@ -143,10 +159,27 @@ final class FindThisDevicePlugin: FindMyPhonePlugin {
     private func hideVisualAlert() {
         pulseTimer?.invalidate()
         pulseTimer = nil
+        if let localizationObserver {
+            NotificationCenter.default.removeObserver(localizationObserver)
+            self.localizationObserver = nil
+        }
         for window in alertWindows {
             window.orderOut(nil)
         }
         alertWindows.removeAll()
+        alertTitleFields.removeAll()
+        alertSubtitleFields.removeAll()
+    }
+
+    private func refreshAlertText() {
+        let title = String(localized: "Find My Mac")
+        let subtitle = String(localized: "Send another request from your phone to stop")
+        for field in alertTitleFields {
+            field.stringValue = title
+        }
+        for field in alertSubtitleFields {
+            field.stringValue = subtitle
+        }
     }
 
     private func pulseAlert() {

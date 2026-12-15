@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PreferencesView: View {
     var embedded: Bool = false
+    @ObservedObject var localization = LocalizationManager.shared
 
     var body: some View {
         TabView {
@@ -25,6 +26,7 @@ struct PreferencesView: View {
             minHeight: embedded ? 400 : 500
         )
         .tint(AppTheme.green)
+        .environment(\.locale, localization.locale)
     }
 }
 
@@ -50,6 +52,7 @@ struct PrivacyTab: View {
 
 struct GeneralTab: View {
     @ObservedObject var config = Config.shared
+    @ObservedObject var localization = LocalizationManager.shared
     @FocusState private var nameFieldFocused: Bool
 
     var body: some View {
@@ -81,6 +84,29 @@ struct GeneralTab: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Toggle("Launch Apfelbindung at login", isOn: $config.autoStart)
                             .toggleStyle(.checkbox)
+                    }
+                    .padding(6)
+                }
+
+                GroupBox("Settings") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "globe")
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                            Text(localization.languageLabel)
+                                .frame(width: 100, alignment: .trailing)
+                            Picker(localization.languageLabel, selection: $localization.selection) {
+                                ForEach(AppLanguage.allCases, id: \.self) { language in
+                                    Text(localization.displayName(for: language))
+                                        .tag(language)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 190)
+                            .accessibilityLabel(localization.languageLabel)
+                            Spacer()
+                        }
                     }
                     .padding(6)
                 }

@@ -8391,6 +8391,59 @@ private func testSMSAttachmentMatching() {
     )
 }
 
+// MARK: - T47: language resolution, fallback and display names
+
+private func testLocalizationResolutionAndDisplayNames() {
+    print("\nT47 — localization resolution and fallback")
+    checkEqual("T47 language code pt-BR", AppLanguage.languageCode(from: "pt-BR"), "pt")
+    checkEqual("T47 language code zh-Hans-CN", AppLanguage.languageCode(from: "zh-Hans-CN"), "zh")
+    checkEqual("T47 language code es_419", AppLanguage.languageCode(from: "es_419"), "es")
+    checkEqual("T47 language code trimmed uppercase", AppLanguage.languageCode(from: "  FR-ca "), "fr")
+    checkEqual("T47 language code empty", AppLanguage.languageCode(from: "   "), "")
+
+    let mappings: [(String, AppLanguage)] = [
+        ("es-ES", .es), ("es-MX", .es),
+        ("en-US", .en), ("en-GB", .en),
+        ("fr-FR", .fr), ("de-DE", .de),
+        ("pt-BR", .pt), ("pt-PT", .pt),
+        ("it-IT", .it), ("ja-JP", .ja),
+        ("zh-Hans-CN", .zhHans), ("zh-Hant-TW", .zhHans), ("zh_CN", .zhHans),
+        ("PT-br", .pt)
+    ]
+    for (identifier, expected) in mappings {
+        checkEqual("T47 resolve \(identifier)", AppLanguage.resolvedSystemLanguage(preferredLanguages: [identifier]), expected)
+    }
+    checkEqual("T47 empty preferences fall back to English", AppLanguage.resolvedSystemLanguage(preferredLanguages: []), .en)
+    checkEqual("T47 unsupported language falls back to English", AppLanguage.resolvedSystemLanguage(preferredLanguages: ["ru-RU", "uk-UA"]), .en)
+    checkEqual("T47 first supported preferred language wins", AppLanguage.resolvedSystemLanguage(preferredLanguages: ["ru-RU", "es-ES", "en-US"]), .es)
+    checkEqual("T47 later supported language used after unsupported", AppLanguage.resolvedSystemLanguage(preferredLanguages: ["nl-NL", "fr-CA", "de-DE"]), .fr)
+
+    checkEqual("T47 system selection uses preferred language", AppLanguage.effectiveLanguage(selection: .system, preferredLanguages: ["es-MX"]), .es)
+    checkEqual("T47 explicit selection overrides system", AppLanguage.effectiveLanguage(selection: .ja, preferredLanguages: ["es-MX"]), .ja)
+    checkEqual("T47 system selection fallback is deterministic", AppLanguage.effectiveLanguage(selection: .system, preferredLanguages: ["ru-RU"]), .en)
+
+    checkEqual("T47 nil selection defaults to system", AppLanguage.normalizedSelection(nil), .system)
+    checkEqual("T47 empty selection defaults to system", AppLanguage.normalizedSelection(" "), .system)
+    checkEqual("T47 unknown persisted selection defaults to system", AppLanguage.normalizedSelection("klingon"), .system)
+    checkEqual("T47 system persisted selection normalized", AppLanguage.normalizedSelection("SYSTEM"), .system)
+    checkEqual("T47 language persisted selection normalized", AppLanguage.normalizedSelection("FR"), .fr)
+    checkEqual("T47 zh-Hans persisted selection normalized", AppLanguage.normalizedSelection("zh-hans"), .zhHans)
+
+    checkEqual("T47 nine picker options count (system + 8)", AppLanguage.allCases.count, 9)
+    checkEqual("T47 picker starts with system", AppLanguage.allCases.first, .system)
+    checkEqual("T47 concrete language order", AppLanguage.concreteLanguages, [.es, .en, .fr, .de, .pt, .it, .ja, .zhHans])
+    checkEqual("T47 native names", AppLanguage.concreteLanguages.map { $0.displayName(in: .en) }, ["Español", "English", "Français", "Deutsch", "Português", "Italiano", "日本語", "简体中文"])
+    checkEqual("T47 system label English", AppLanguage.systemDisplayName(in: .en), "System")
+    checkEqual("T47 system label Spanish", AppLanguage.systemDisplayName(in: .es), "Sistema")
+    checkEqual("T47 system label French", AppLanguage.systemDisplayName(in: .fr), "Système")
+    checkEqual("T47 system label Japanese", AppLanguage.systemDisplayName(in: .ja), "システム")
+    checkEqual("T47 system label Chinese", AppLanguage.systemDisplayName(in: .zhHans), "系统")
+    checkEqual("T47 picker label Spanish", AppLanguage.languageLabel(in: .es), "Idioma")
+    checkEqual("T47 picker label German", AppLanguage.languageLabel(in: .de), "Sprache")
+    checkEqual("T47 picker label Chinese", AppLanguage.languageLabel(in: .zhHans), "语言")
+    check("T47 every concrete language has labels", AppLanguage.concreteLanguages.allSatisfy { !$0.displayName(in: .en).isEmpty && !AppLanguage.systemDisplayName(in: $0).isEmpty && !AppLanguage.languageLabel(in: $0).isEmpty })
+}
+
 // MARK: - Run
 
 testStaleAttemptTimeout()
@@ -8439,6 +8492,7 @@ testUpdateChecker()
 testLogRedactor()
 testConnectionAdmissionAndPairingBinding()
 testSMSAttachmentMatching()
+testLocalizationResolutionAndDisplayNames()
 
 print("\n\(checks - failures)/\(checks) checks passed")
 if failures > 0 {

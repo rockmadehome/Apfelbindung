@@ -2,12 +2,18 @@ import SwiftUI
 
 struct DeviceSwitcherList: View {
     @ObservedObject var manager = DeviceManager.shared
-    var title: String = String(localized: "Devices")
+    @ObservedObject var localization = LocalizationManager.shared
+    var title: String? = nil
     var onSelect: ((Device) -> Void)?
+
+    private var resolvedTitle: String {
+        title ?? String(localized: "Devices")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title.uppercased())
+            Text(resolvedTitle.uppercased())
+                .environment(\.locale, localization.locale)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(.tertiary)
                 .tracking(0.5)
@@ -108,14 +114,19 @@ private struct DeviceSwitcherRow: View {
 /// selected device consistent across all views.
 struct SelectedDevicePicker: View {
     @ObservedObject var manager = DeviceManager.shared
-    var label: String = String(localized: "Device")
+    @ObservedObject var localization = LocalizationManager.shared
+    var label: String? = nil
+
+    private var resolvedLabel: String {
+        label ?? String(localized: "Device")
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(label)
+            Text(resolvedLabel)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
-            Picker(label, selection: Binding(
+            Picker(resolvedLabel, selection: Binding(
                 get: { manager.selectedDevice?.id ?? "" },
                 set: { manager.selectDevice($0) }
             )) {
@@ -132,6 +143,7 @@ struct SelectedDevicePicker: View {
             .labelsHidden()
             .frame(maxWidth: 280)
             .accessibilityLabel("Selected device")
+            .environment(\.locale, localization.locale)
         }
     }
 }

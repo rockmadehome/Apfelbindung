@@ -39,6 +39,7 @@ struct MainView: View {
     @ObservedObject var config = Config.shared
     @ObservedObject var windowState = MainWindowState.shared
     @ObservedObject var pendingCommands = PendingCommandCenter.shared
+    @ObservedObject var localization = LocalizationManager.shared
     @State private var hoveredTab: MainWindowTab?
 
     private var selectedDevice: Device? { manager.selectedDevice }
@@ -56,6 +57,7 @@ struct MainView: View {
         }
         .frame(minWidth: 880, idealWidth: 1080, minHeight: 560, idealHeight: 680)
         .tint(AppTheme.green)
+        .environment(\.locale, localization.locale)
         .sheet(item: Binding(
             get: { pendingCommands.pending },
             set: { newValue in

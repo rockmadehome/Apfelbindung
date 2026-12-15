@@ -24,16 +24,18 @@ func bundleShortVersion() -> String {
     Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
 }
 
+@MainActor
 func localizedRelativeDate(_ date: Date, relativeTo now: Date = Date()) -> String {
     let formatter = RelativeDateTimeFormatter()
-    formatter.locale = Locale.current
+    formatter.locale = LocalizationManager.shared.locale
     formatter.unitsStyle = .full
     return formatter.localizedString(for: date, relativeTo: now)
 }
 
+@MainActor
 func localizedDate(_ date: Date) -> String {
     let formatter = DateFormatter()
-    formatter.locale = Locale.current
+    formatter.locale = LocalizationManager.shared.locale
     formatter.dateStyle = .medium
     formatter.timeStyle = .none
     return formatter.string(from: date)

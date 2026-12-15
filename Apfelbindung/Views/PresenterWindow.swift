@@ -42,9 +42,25 @@ final class PresenterWindowManager: NSObject, NSWindowDelegate {
 
     private var window: NSWindow?
     private var deviceId: String?
+    private var localizationObserver: NSObjectProtocol?
 
     private override init() {
         super.init()
+        localizationObserver = NotificationCenter.default.addObserver(
+            forName: .localizationDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.window?.title = String(localized: "Apfelbindung Presenter")
+            }
+        }
+    }
+
+    deinit {
+        if let localizationObserver {
+            NotificationCenter.default.removeObserver(localizationObserver)
+        }
     }
 
     func open(deviceId: String) {
@@ -112,8 +128,15 @@ struct PresenterView: View {
     let deviceId: String
     @ObservedObject var manager = DeviceManager.shared
     @ObservedObject var config = Config.shared
+    @ObservedObject var localization = LocalizationManager.shared
 
     var body: some View {
+        content
+            .environment(\.locale, localization.locale)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let device = manager.devices[deviceId] {
             if let plugin = device.plugins["presenter"] as? PresenterPlugin {
                 PresenterActiveView(device: device, plugin: plugin)

@@ -3,6 +3,7 @@ import UserNotifications
 
 struct OnboardingView: View {
     @ObservedObject private var permissions = PermissionCenter.shared
+    @ObservedObject private var localization = LocalizationManager.shared
     @State private var notificationGranted: Bool? = nil
     @State private var identityReady: Bool? = nil
     @State private var launchAtLogin = false
@@ -466,6 +467,7 @@ struct OnboardingView: View {
         }
         .frame(width: 620, height: 640)
         .tint(brandGreen)
+        .environment(\.locale, localization.locale)
         .onAppear {
             checkNotifications()
             checkIdentity()

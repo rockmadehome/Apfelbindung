@@ -7,9 +7,17 @@ import Security
 struct ApfelbindungApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
+    init() {
+        // Install the runtime localization lookup before SwiftUI evaluates any
+        // localized strings so the persisted/system language is active from the
+        // very first frame.
+        LocalizationManager.shared.refreshSystemResolution()
+    }
+
     var body: some Scene {
         Settings {
             PreferencesView()
+                .environment(\.locale, LocalizationManager.shared.locale)
         }
     }
 }
@@ -27,9 +35,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     private var lockFileFD: Int32 = -1
     private var preferencesCloseObserver: NSObjectProtocol?
     private var notificationCloseObserver: NSObjectProtocol?
+    private var localizationObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGPIPE, SIG_IGN)
+
+        // Ensure the swizzled lookup and persisted language are active before
+        // any window, alert, or menu bar content is created.
+        LocalizationManager.shared.refreshSystemResolution()
+        localizationObserver = NotificationCenter.default.addObserver(
+            forName: .localizationDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleLocalizationDidChange()
+            }
+        }
 
         // Single instance enforcement via lock file
         if !acquireLockFile() {
@@ -87,11 +109,30 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
             NotificationCenter.default.removeObserver(observer)
             notificationCloseObserver = nil
         }
+        if let observer = localizationObserver {
+            NotificationCenter.default.removeObserver(observer)
+            localizationObserver = nil
+        }
 
         // Release lock file
         releaseLockFile()
 
         KLog.log("[App] Terminated gracefully")
+    }
+
+    // MARK: - Localization
+
+    @MainActor
+    private func handleLocalizationDidChange() {
+        updateLocalizedWindowTitles()
+        // Refresh notification action titles so future notifications use the
+        // newly selected language too.
+        NotificationPlugin.registerNotificationCategories()
+    }
+
+    @MainActor
+    private func updateLocalizedWindowTitles() {
+        onboardingWindow?.title = String(localized: "Welcome to Apfelbindung")
     }
 
     // MARK: - Single Instance Lock

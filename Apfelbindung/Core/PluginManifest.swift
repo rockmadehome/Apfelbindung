@@ -43,7 +43,9 @@ enum PluginManifests {
     static let coreIncomingCapabilities: [String] = ["kdeconnect.pair"]
     static let coreOutgoingCapabilities: [String] = ["kdeconnect.pair"]
 
-    static let all: [PluginManifest] = [
+    /// Rebuilt on access so localized display names and descriptions always
+    /// resolve through the current runtime language.
+    static var all: [PluginManifest] { [
         PluginManifest(
             id: "ping",
             displayName: String(localized: "Ping"),
@@ -318,10 +320,15 @@ enum PluginManifests {
             ],
             defaultEnabled: false
         )
-    ]
+    ] }
 
     static var defaultEnabledPluginIds: Set<String> {
         Set(all.filter { $0.defaultEnabled }.map { $0.id })
+    }
+
+    /// Returns a freshly localized manifest for the given id.
+    static func manifest(for id: String) -> PluginManifest? {
+        all.first(where: { $0.id == id })
     }
 
     static func derivedIncomingCapabilities(from manifests: [PluginManifest]? = nil) -> [String] {
