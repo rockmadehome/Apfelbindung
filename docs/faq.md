@@ -1,14 +1,28 @@
 # FAQ and troubleshooting
 
 This page addresses common installation, pairing, permission, feature, and privacy questions
-for Apfelbindung 4.0. For a feature walkthrough see the [User guide](user-guide.md); for data
+for Apfelbindung 4.0.1. For a feature walkthrough see the [User guide](user-guide.md); for data
 handling see [Privacy](privacy.md).
+
+### What's new in 4.0.1?
+
+Apfelbindung 4.0.1 updates the copyright attribution to lead with **Eduardo Grendi Molina**
+(README and in-app **About** tab) while keeping the original
+[KonnectMac](https://github.com/aryarajsingh/KonnectMac) project by **Aryaraj Singh** credited.
+It also includes the remote capability gating (unsupported features are grayed out with the
+localized **Not supported** message) and the Android-compatible Run Commands protocol with the
+in-app **Mock phone request** harness. Package names, metadata and documentation report version
+`4.0.1`; `v4.0.1` is the current release (title **Apfelbindung 4.0.1**) at
+[github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1)
+with `Apfelbindung-4.0.1.pkg` + `.sha256` (default arm64) and
+`Apfelbindung-4.0.1-universal.pkg` + `.sha256` (optional universal) assets, while `v4.0.0`
+remains available as the previous published release.
 
 ## Installation
 
 ### macOS says Apfelbindung is damaged, cannot be opened, or is from an unidentified developer
 
-Apfelbindung 4.0.0 is distributed as an **ad-hoc signed, non-notarized** build, so Gatekeeper
+Apfelbindung 4.0.1 is distributed as an **ad-hoc signed, non-notarized** build, so Gatekeeper
 blocks the first launch/install. Follow [Installing an unsigned build](unsigned-install.md):
 allow the installer in **System Settings → Privacy & Security → Open Anyway** (or
 Control-click → Open), and remove quarantine if needed.
@@ -17,15 +31,17 @@ Control-click → Open), and remove quarantine if needed.
 
 ```bash
 cd ~/Downloads
-shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
+shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256
 ```
 
-If it does not print `Apfelbindung-4.0.0.pkg: OK`, do not install the package. Re-download both
-files from the same release (or rebuild with `./build-pkg.sh`) and verify again.
+If it does not print `Apfelbindung-4.0.1.pkg: OK`, do not install the package. Re-download both
+files from the same release (or rebuild with `./build-pkg.sh`) and verify again. The 4.0.1
+arm64 release package is **3,472,020 bytes** (3.3 MB) with SHA-256
+`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`.
 
 ### Does Apfelbindung run on Intel Macs? / What is the macOS 26 Intel-components warning?
 
-The default 4.0.0 build and `Apfelbindung-4.0.0.pkg` are **Apple Silicon (`arm64`) only**. On
+The default 4.0.1 build and `Apfelbindung-4.0.1.pkg` are **Apple Silicon (`arm64`) only**. On
 macOS 26 a package containing Intel (`x86_64`) code triggers a warning that those components
 will soon be deprecated, so the default avoids them. For an Intel Mac you can build the optional
 universal artifact manually from source:
@@ -34,15 +50,18 @@ universal artifact manually from source:
 BUILD_ARCHS=universal ./build-pkg.sh
 ```
 
-This produces `Apfelbindung-4.0.0-universal.pkg` (`arm64` + `x86_64`) and its own `.sha256`
+This produces `Apfelbindung-4.0.1-universal.pkg` (`arm64` + `x86_64`) and its own `.sha256`
 without overwriting the default arm64 package. Verify the universal checksum instead:
 
 ```bash
-shasum -a 256 -c Apfelbindung-4.0.0-universal.pkg.sha256
+shasum -a 256 -c Apfelbindung-4.0.1-universal.pkg.sha256
 ```
 
-Intel real-hardware verification is not available and is not claimed as passed; the universal
-artifact was verified by build/`lipo`/metadata only.
+The 4.0.1 universal release asset is **6,580,249 bytes** (6.3 MB) with SHA-256
+`45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`; it was verified by
+`lipo -archs` (`x86_64 arm64`), metadata (`4.0.1`, `hostArchitectures="arm64,x86_64"`), 8
+localizations × 843 keys, and an isolated Rosetta `x86_64` launch smoke (`arch -x86_64`).
+Real Intel-hardware verification is not available and is not claimed as passed.
 
 ### Which version is installed?
 
@@ -50,16 +69,22 @@ artifact was verified by build/`lipo`/metadata only.
 plutil -p /Applications/Apfelbindung.app/Contents/Info.plist | grep CFBundleShortVersionString
 ```
 
-It should print `"4.0.0"`. The same version is shown in **Apfelbindung → Settings → About** and
+It should print `"4.0.1"`. The same version is shown in **Apfelbindung → Settings → About** and
 **Updates**.
 
 ### Can I install with Homebrew?
 
-Not yet. `Casks/apfelbindung.rb` is present and locally validated in the repository, but no
-tap, release asset, or Homebrew Cask submission has been published. Official Homebrew Cask
-submission is blocked until a signed and notarized build exists. See
-[Homebrew cask](homebrew-cask.md) for manual tap instructions (requires release approval and
-an uploaded v4.0.0 asset).
+Not yet. `Casks/apfelbindung.rb` is present in the repository for version 4.0.1 with SHA-256
+`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641` matching
+`Apfelbindung-4.0.1.pkg.sha256`; `ruby -c` (`Syntax OK`), `brew style` (no offenses) and the
+offline Homebrew auditor (`AUDIT OK`) pass, but no tap or Homebrew Cask submission has been
+published. Official Homebrew Cask submission is blocked until a signed and notarized build
+exists. See [Homebrew cask](homebrew-cask.md) for manual tap instructions (the `v4.0.1`
+GitHub Release includes the arm64 `.pkg` + `.sha256` referenced by the cask); the current
+release `v4.0.1` is at
+[github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1)
+and the prior release `v4.0.0` is published at
+[github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0).
 
 ## Discovery, connection, and pairing
 
@@ -83,7 +108,7 @@ Connect on the phone) and pair again. Verify that both sides show the same verif
 The protocol hardening (timeouts, duplicate/stale/replayed pair rejection, timestamp
 persistence across restarts, certificate pinning on re-pair) is covered by logic tests. The
 final repeated accept/reject/cancel/unpair/re-pair retest on a real Android phone (issue #3)
-is still listed as pending in the project's real-device E2E record as of 4.0.0 development;
+is still listed as pending in the project's real-device E2E record as of 4.0.1;
 it is not reported as passed until executed with the phone.
 
 ### Pairing verification key does not match
@@ -125,7 +150,7 @@ remote execution is marked unsupported.
 
 ### System Settings shows Accessibility or Input Monitoring ON after replacing an unsigned/ad-hoc build, but the feature is denied
 
-Apfelbindung 4.0.0 is distributed as an **ad-hoc signed** build. Every rebuild or replaced copy
+Apfelbindung 4.0.1 is distributed as an **ad-hoc signed** build. Every rebuild or replaced copy
 of `/Applications/Apfelbindung.app` has a different code directory hash (CDHash), so macOS TCC
 can keep the Accessibility or Input Monitoring switch visibly **ON** for the previous identity
 while denying the new binary. This is expected on each development rebuild. Fix it by opening
@@ -134,7 +159,7 @@ Apfelbindung **off and back on**, or removing it with **−** and re-adding
 `/Applications/Apfelbindung.app`, then pressing **Re-check** in Apfelbindung. A clean final
 install grants once and keeps working until the app is replaced; a Developer ID-signed and
 notarized build would preserve the permission identity across upgrades, but signing is out of
-scope for 4.0.0. See [Installing an unsigned build](unsigned-install.md#permissions-show-on-but-the-app-still-cannot-use-accessibility-or-input-monitoring).
+scope for 4.0.1. See [Installing an unsigned build](unsigned-install.md#permissions-show-on-but-the-app-still-cannot-use-accessibility-or-input-monitoring).
 
 ### Notifications are enabled in System Settings but the app or Settings list looks stale
 
@@ -269,7 +294,7 @@ enabled.
 
 Incoming MMS attachments can be downloaded, canceled, retried, opened, or saved from
 **Messages**. Expired/failed attachments show an error with **Retry**. Sending MMS with
-attachments from the Mac is not supported in 4.0 (SMS sends text).
+attachments from the Mac is not supported in 4.0.1 (SMS sends text).
 
 ### My find-this-Mac or remote-input session keeps the display awake
 
@@ -334,9 +359,9 @@ installed via package and want to forget the receipt, run
 `sudo pkgutil --forget com.apfelbindung.app`. The Homebrew cask's `zap` stanza lists the same
 local data paths; see [Homebrew cask](homebrew-cask.md).
 
-## Known 4.0.0 limitations
+## Known 4.0.1 limitations
 
-- **Signing and notarization** are excluded by the current 4.0.0 scope decision; builds are
+- **Signing and notarization** are excluded by the current 4.0.1 scope decision; builds are
   ad-hoc signed/unsigned and show Gatekeeper warnings.
 - **Real-device E2E matrix** (including pairing issue #3 retest, every plugin and every
   button/control, the 8-language switch, two-device rows and optional/experimental features) is
@@ -352,9 +377,15 @@ local data paths; see [Homebrew cask](homebrew-cask.md).
 - **Default arm64; Intel blocked/deprecated:** the default build and `.pkg` are `arm64`-only
   for Apple Silicon because macOS 26 warns that Intel (`x86_64`) components will soon be
   deprecated. `BUILD_ARCHS=universal ./build-pkg.sh` remains a manual opt-in producing
-  `Apfelbindung-4.0.0-universal.pkg` (verified by build/`lipo`/metadata, `x86_64 arm64`, not
-  launch-smoked). Intel real hardware was not available for a smoke test; do not treat Intel
-  hardware validation as passed.
+  `Apfelbindung-4.0.1-universal.pkg` (built and verified: **6,580,249 bytes**, 6.3 MB, SHA-256
+  `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`,
+  `lipo -archs` = `x86_64 arm64`, `Distribution` version `4.0.1` with
+  `hostArchitectures="arm64,x86_64"`, 8 localizations × 843 keys, and isolated Rosetta
+  `x86_64` launch smoke passed; the arm64 package checksum stayed
+  `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`). The previous 4.0.0
+  universal artifact was verified by build/`lipo`/metadata (`x86_64 arm64`), not launch-smoked.
+  Real Intel hardware was not available for a smoke test; do not treat Intel hardware
+  validation as passed.
 - **Homebrew cask publication** is manual and blocked until a signed and notarized release
   exists.
 - **Outgoing MMS attachments**, **virtual monitor** (not applicable on macOS), and **global

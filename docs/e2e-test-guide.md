@@ -1,21 +1,36 @@
-# Apfelbindung 4.0 exhaustive E2E test guide
+# Apfelbindung 4.0.1 exhaustive E2E test guide
 
-This guide is the complete real-device end-to-end (E2E) checklist for **Apfelbindung 4.0.0**:
+This guide is the complete real-device end-to-end (E2E) checklist for **Apfelbindung 4.0.1**:
 every KDE Connect plugin, every button and control in the app, the pairing/security flows,
 error and alert states, and the 8-language checks. It is written for a guided session with a
 real Android phone running **KDE Connect 1.34 or later** (and, where noted, a second device,
 Linux desktop peer or optional `sshfs`/macFUSE installation).
 
-- **App version:** 4.0.0 (bundle `com.apfelbindung.app`, protocol v8, macOS 14+).
-- **Default package:** `Apfelbindung-4.0.0.pkg` — Apple Silicon **`arm64`-only**. Optional manual
-  universal build (Intel): `BUILD_ARCHS=universal ./build-pkg.sh` →
-  `Apfelbindung-4.0.0-universal.pkg` (`arm64` + `x86_64`). On macOS 26 the Intel `x86_64`
+- **App version:** 4.0.1 (bundle `com.apfelbindung.app`, protocol v8, macOS 14+).
+- **Default package:** `Apfelbindung-4.0.1.pkg` — Apple Silicon **`arm64`-only** — from the
+  current release [v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1)
+  (title **Apfelbindung 4.0.1**). Optional universal package/asset (Intel):
+  `Apfelbindung-4.0.1-universal.pkg` (`arm64` + `x86_64`, downloadable or built with
+  `BUILD_ARCHS=universal ./build-pkg.sh`). On macOS 26 the Intel `x86_64`
   component triggers a deprecation warning and real Intel hardware verification is not
   available; use Apple Silicon for this E2E session.
+- **4.0.1 changes covered:** Eduardo Grendi Molina copyright attribution in the README and
+  in-app **About** tab (`Copyright © %@ Eduardo Grendi Molina`), keeping the
+  `Fork of KonnectMac by Aryaraj Singh` and original-project attribution; plus the previously
+  added remote capability gating and Android-compatible Run Commands mock.
 - **Local automated baseline (not a substitute for this guide):** logic tests
-  `2505/2505 checks passed`; XCTest `120 tests, 0 failures`; Debug/Release `arm64` builds;
-  packaged app contains 8 `.lproj` folders with 842 `Localizable.strings` keys each and
-  `InfoPlist.strings`; isolated arm64 launch smoke passed. These prove contracts and packaging,
+  `2505/2505 checks passed`; XCTest `120 tests, 0 failures`; 4.0.1 source catalog has 843
+  `Localizable.strings` keys per language in 8 languages and `InfoPlist.strings`. The 4.0.1
+  packages were built and verified: `Apfelbindung-4.0.1.pkg` (**3,472,020 bytes**, 3.3 MB,
+  SHA-256 `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`;
+  `shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256` → `OK`; `lipo -archs` = `arm64`;
+  `Info.plist` `4.0.1`/build `1`; `Distribution` version `4.0.1` with
+  `hostArchitectures="arm64"`; 8 `.lproj` folders each with packaged 843-key
+  `Localizable.strings` + `InfoPlist.strings`; isolated arm64 launch smoke passed) and the
+  optional `Apfelbindung-4.0.1-universal.pkg` (**6,580,249 bytes**, 6.3 MB, SHA-256
+  `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`, checksum `OK`,
+  `lipo -archs` = `x86_64 arm64`, `hostArchitectures="arm64,x86_64"`, 8 locales × 843 keys,
+  isolated Rosetta `x86_64` launch smoke passed). These prove contracts and packaging,
   **not** live phone behavior.
 - **Status vocabulary for every row below:** **PENDING USER** (default, not executed),
   **PASS**, **FAIL**, **NOT TESTED** (no hardware/device/permission path, or skipped). A row may
@@ -25,8 +40,8 @@ Linux desktop peer or optional `sshfs`/macFUSE installation).
 ## How to run and record the session
 
 1. **Prepare the Mac.** Install the package per [Installing an unsigned build](unsigned-install.md)
-   (or run an extracted 4.0.0 app), verify the SHA-256 checksum, and record:
-   macOS version, Apple Silicon model, Apfelbindung version (`4.0.0`), checksum result.
+   (or run an extracted 4.0.1 app), verify the SHA-256 checksum, and record:
+   macOS version, Apple Silicon model, Apfelbindung version (`4.0.1`), checksum result.
 2. **Prepare the phone.** Record model, Android version, KDE Connect version/source (require
    ≥ 1.34), and confirm both devices are on the same Wi-Fi/LAN or Tailscale. Grant only the
    permissions you choose to test; record allow/deny per permission.
@@ -42,7 +57,7 @@ Linux desktop peer or optional `sshfs`/macFUSE installation).
 
 ### Unsigned/ad-hoc build permission caveat
 
-Apfelbindung 4.0.0 is ad-hoc signed, so replacing `/Applications/Apfelbindung.app` with a new
+Apfelbindung 4.0.1 is ad-hoc signed, so replacing `/Applications/Apfelbindung.app` with a new
 build changes its CDHash. macOS may leave the **Accessibility** or **Input Monitoring** toggle
 visibly ON in System Settings while denying the new binary. If remote input, presenter keys,
 digitizer, or input sharing fails despite an ON toggle, open **System Settings → Privacy &
@@ -50,7 +65,7 @@ Security → Accessibility** and **Input Monitoring**, toggle Apfelbindung off/o
 **−** and re-add `/Applications/Apfelbindung.app`), then press **Re-check** in Apfelbindung.
 Repeat this after each development rebuild; a clean final install grants once, and a Developer
 ID-signed build would preserve the permission identity across updates (signing is out of scope
-for 4.0.0). A stale macOS **Notifications** settings icon/entry can also persist from an earlier
+for 4.0.1). A stale macOS **Notifications** settings icon/entry can also persist from an earlier
 install; it refreshes after LaunchServices re-registration
 (`.../LaunchServices.framework/Support/lsregister -f /Applications/Apfelbindung.app`) and/or
 logging out and back in. Apfelbindung itself refreshes notification status on launch, on
@@ -124,17 +139,17 @@ installation and release-adjacent flows that span plugins.
 | CORE-04 | Pairing security hardening | After unpair from either side, old certificate is rejected; re-pair requires a new confirmation and pins the new certificate; replay/stale pair packets do not re-pair or change paired state; attempting reconnect during the pairing dialog cannot bind a different certificate; logs contain no private keys/verification keys/timestamps. | Android with KDE Connect; security test only if reproducible (no destructive tests). | `PairingPolicyTests`, `ConnectionSecurityPolicy`/admission tests, S17 post-S18 security re-review PASS (static). | PENDING USER |
 | CORE-05 | Connect by IP / Tailscale / direct IP | In **Settings → Devices → Connect by IP**, entering the phone's Wi-Fi IP or `100.x.x.x` Tailscale IP and pressing **Connect** shows connecting then connected device name; unreachable IP shows clear error; **Remember this IP and connect automatically** saves status and auto-connects later; works when UDP discovery is blocked. | Android reachable by IP/Tailscale; network path allowed. | Direct-connect/connection-packet/reconnect logic tests. | PENDING USER |
 | CORE-06 | Multi-device isolation | With two paired devices: sidebar/device switcher lists both with status/battery; selecting one scopes notifications, SMS threads, commands, plugin toggles and actions to that device; toggling a plugin for A does not change B; disconnect A does not contaminate B; reconnect preserves per-device toggles. If no second device is available, mark this row NOT TESTED (no second device). | Two Android devices or Android + compatible Mac/Linux peer. | Per-device config/store/isolation tests (`PluginCapabilityTests`, SMS/notification tests, T7). | PENDING USER |
-| CORE-07 | Protocol v8 + Android/Linux compatibility | Android KDE Connect 1.34+ pairs and exchanges packets with Apfelbindung 4.0.0 (v8 pre-TLS connection packet + TLS); invalid/wrong-target connection packet rejected cleanly (covered by tests; live Linux peer if available must pair too). Record Linux as NOT TESTED if no Linux desktop peer is available. | Android; optionally a Linux desktop KDE Connect peer. | `NetworkPacketTests`, `ConnectionPacket`/`VerificationKeyTests`, T6 logic tests, capability audit tests. | PENDING USER |
+| CORE-07 | Protocol v8 + Android/Linux compatibility | Android KDE Connect 1.34+ pairs and exchanges packets with Apfelbindung 4.0.1 (v8 pre-TLS connection packet + TLS); invalid/wrong-target connection packet rejected cleanly (covered by tests; live Linux peer if available must pair too). Record Linux as NOT TESTED if no Linux desktop peer is available. | Android; optionally a Linux desktop KDE Connect peer. | `NetworkPacketTests`, `ConnectionPacket`/`VerificationKeyTests`, T6 logic tests, capability audit tests. | PENDING USER |
 | CORE-08 | Sleep/wake/reboot resilience | Mac sleep/wake and phone reboot/network change reconnect within seconds without manual restart or re-pair; stale connections clear; **Launch at Login** reopens app per setting; no stuck "pairing"/duplicate device rows. | Paired Android + time to sleep/wake/reboot phone. | Reconnect/keepalive/direct-connect/launch-at-login policy logic tests. | PENDING USER |
 | CORE-09 | Onboarding & permission gating (first run or reset) | Onboarding step list covers KDE Connect on Android, Notifications, Android 15 OTP & SMS visibility, Accessibility, Input Monitoring, Contacts, Screen Recording note, secure identity, Launch at Login, conditional Tailscale IP; explicit **Request Access** / **Request Input Monitoring** buttons trigger the real system prompt and open the matching System Settings pane if still ungranted (never called automatically at launch); permission status updates on re-check; **Get Started** completes onboarding and creates identity; usable with optional permissions denied; affected features explain state rather than simulating success. | Fresh app state/first launch; Android optionally for Android 15 instructions; macOS TCC prompts. | `LocalizationTests` asset/catalog/plist checks, permission-policy tests; no UI automation. | PENDING USER |
-| CORE-10 | Local package verify/install/launch | `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` prints `Apfelbindung-4.0.0.pkg: OK`; Gatekeeper/unsigned flow per [unsigned-install.md](unsigned-install.md); installed `/Applications/Apfelbindung.app` reports `4.0.0` in Info.plist/About and launches; default package is `arm64` (Apple Silicon). Intel requires manual `BUILD_ARCHS=universal ./build-pkg.sh` artifact and is not verified on Intel hardware (x86_64 deprecation warning on macOS 26). | Mac (Apple Silicon for default package); Terminal/Installer; admin auth for `/Applications` install. | Current local: checksum OK; pkg metadata 4.0.0; `lipo -archs` = `arm64`; extracted isolated launch smoke alive 4s; 8 `.lproj` resources; universal optional build `x86_64 arm64`. Actual `/Applications` install is pending user. | PENDING USER |
-| CORE-11 | Live updater & offline paths | **Settings → Updates → Check Now** contacts GitHub Releases API only on demand; shows up-to-date or newer version with notes; offline/rate-limit/timeout/invalid response shows error and app stays usable; with a real release asset, download shows progress/cancel, requires and verifies published SHA-256, then **Open Installer** hands `.pkg` to macOS Installer and **Reveal in Finder** works; no silent install; no token/credentials. (No v4.0.0 release asset is published now — record actual response and mark download/installer NOT TESTED if no asset exists.) | Mac with network; published GitHub release with `.pkg` + `.sha256` for full path; optional offline test. | `UpdateCheckerTests` (9 tests) + T43 logic tests (JSON/version/error/host/redirect/checksum/size/handoff policy). | PENDING USER |
+| CORE-10 | Local package verify/install/launch | `shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256` prints `Apfelbindung-4.0.1.pkg: OK`; Gatekeeper/unsigned flow per [unsigned-install.md](unsigned-install.md); installed `/Applications/Apfelbindung.app` reports `4.0.1` in Info.plist/About and launches; default package is `arm64` (Apple Silicon). Intel requires manual `BUILD_ARCHS=universal ./build-pkg.sh` artifact and is not verified on Intel hardware (x86_64 deprecation warning on macOS 26). | Mac (Apple Silicon for default package); Terminal/Installer; admin auth for `/Applications` install. | Verified 4.0.1 packages: checksum `OK` (`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641` arm64, `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79` universal), pkg metadata 4.0.1, `lipo -archs` = `arm64` (universal `x86_64 arm64`), isolated extracted arm64 + Rosetta `x86_64` launch smoke, 8 `.lproj` resources × 843 keys. Actual `/Applications` install is pending user. | PENDING USER |
+| CORE-11 | Live updater & offline paths | **Settings → Updates → Check Now** contacts GitHub Releases API only on demand; shows up-to-date or newer version with notes; offline/rate-limit/timeout/invalid response shows error and app stays usable; with a real release asset, download shows progress/cancel, requires and verifies published SHA-256, then **Open Installer** hands `.pkg` to macOS Installer and **Reveal in Finder** works; no silent install; no token/credentials. (`v4.0.1` is the current release at [v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1) with arm64 + universal `.pkg`/`.sha256` assets; `v4.0.0` is the previous published release at [v4.0.0](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0) — record actual response and mark download/installer NOT TESTED if the live download cannot be exercised.) | Mac with network; published GitHub release with `.pkg` + `.sha256` for full path; optional offline test. | `UpdateCheckerTests` (9 tests) + T43 logic tests (JSON/version/error/host/redirect/checksum/size/handoff policy). | PENDING USER |
 | CORE-12 | Privacy logs & branding/visual review | After a session, inspect `~/Library/Application Support/Apfelbindung/apfelbindung.log` (redact before sharing): no OTP codes, SMS/notification content, contact names/numbers, clipboard contents, raw shared URL queries, passwords/secrets; log dir/file permissions `0700`/`0600`. Local data paths match [privacy.md](privacy.md). Original Apfelbindung icon is sharp in app icon, menu bar (connected/disconnected), onboarding and About; attribution present; no upstream KonnectMac icon. | Mac with app used during session; system log access; visual inspection. | `LogRedactorTests` (6 tests), T44 logic/call-site checks, `LocalizationTests` asset checks; manual log/visual review pending user. | PENDING USER |
-| CORE-13 | Remote capability negotiation & unsupported-feature graying | Connect a current Android KDE Connect client (no `shareinputdevices`): Input Sharing plugin row, device overview quick action, Remote Input card and toggle are grayed out/disabled with **Not supported** and the localized message (es exact: “Esta función no es compatible con el cliente de KDE Connect de la otra máquina.”; en exact: “This feature is not supported by the KDE Connect client on the other machine.”); the toggle cannot be switched on and no capture starts. Supported Android plugins (mousepad, keyboard, presenter, digitizer, run commands, MPRIS, system volume, etc.) stay usable. Before identity capabilities arrive nothing is falsely grayed out; relaunching the app retains the last-known gating for paired devices; reconnecting/refreshing identity updates the UI live. If a compatible desktop KDE Connect client advertising `shareinputdevices` is available, Input Sharing becomes actionable there. | Paired Android (for unsupported gating) and optional compatible desktop peer (for supported Input Sharing); relaunch app; language switch | `PluginCapabilityTests` (remote parse/matrix + Device gating/persistence), T50 logic checks, `LocalizationTests` exact es/de + 842 keys × 8 languages. | PENDING USER |
+| CORE-13 | Remote capability negotiation & unsupported-feature graying | Connect a current Android KDE Connect client (no `shareinputdevices`): Input Sharing plugin row, device overview quick action, Remote Input card and toggle are grayed out/disabled with **Not supported** and the localized message (es exact: “Esta función no es compatible con el cliente de KDE Connect de la otra máquina.”; en exact: “This feature is not supported by the KDE Connect client on the other machine.”); the toggle cannot be switched on and no capture starts. Supported Android plugins (mousepad, keyboard, presenter, digitizer, run commands, MPRIS, system volume, etc.) stay usable. Before identity capabilities arrive nothing is falsely grayed out; relaunching the app retains the last-known gating for paired devices; reconnecting/refreshing identity updates the UI live. If a compatible desktop KDE Connect client advertising `shareinputdevices` is available, Input Sharing becomes actionable there. | Paired Android (for unsupported gating) and optional compatible desktop peer (for supported Input Sharing); relaunch app; language switch | `PluginCapabilityTests` (remote parse/matrix + Device gating/persistence), T50 logic checks, `LocalizationTests` exact es/de + 843 keys × 8 languages. | PENDING USER |
 
 ## C. Buttons, menus, dialogs and controls (BTN-001 … BTN-226)
 
-Each row is an interactive control or discrete alert target in the 4.0.0 UI. Where the same
+Each row is an interactive control or discrete alert target in the 4.0.1 UI. Where the same
 reusable control is rendered in two places (for example SFTP buttons in Device overview and
 Settings → Plugins, or plugin toggles in Device → Plugins and Settings → Plugins), the row
 records both placements and one stable ID.
@@ -371,7 +386,7 @@ readable but cannot be changed, and gated settings panels/controls are replaced 
 | BTN-169 | Settings tab **Permissions** | Shows permission cards with status and action buttons. | App running. | Static UI checks. | PENDING USER |
 | BTN-170 | Settings tab **Updates** | Shows update checker and download/install card. | App running. | Static UI checks. | PENDING USER |
 | BTN-171 | Settings tab **Privacy** | Shows in-app privacy summary matching docs/privacy.md. | App running. | Static UI checks. | PENDING USER |
-| BTN-172 | Settings tab **About** | Shows version 4.0.0, attribution, protocol/dependency/license lines and links. | App running. | Static UI checks. | PENDING USER |
+| BTN-172 | Settings tab **About** | Shows version 4.0.1 and attribution leading with Eduardo Grendi Molina (`Copyright © %@ Eduardo Grendi Molina`), keeping `Fork of KonnectMac by Aryaraj Singh` and original-project credit, plus protocol/dependency/license lines and links. | App running. | Static UI checks. | PENDING USER |
 | BTN-173 | General **Device Name** field | Editing and submitting saves device name; header/menu bar reflect updated name. | App running. | Config logic tests. | PENDING USER |
 | BTN-174 | General **Launch Apfelbindung at login** toggle | Toggles Launch at Login config/LaunchAgent; persists after relaunch. | macOS login item permission as applicable. | Config/launch-agent static checks. | PENDING USER |
 | BTN-175 | General **Language** picker | Shows System + 8 language options (Español, English, Français, Deutsch, Português, Italiano, 日本語, 简体中文); selection persists and applies immediately without restart while keeping all Preferences category bar items visible/wrapped (including zh-Hans). See LANG-01…LANG-13. | App running. | `LocalizationTests` (17 tests) + T47/T49 logic checks (picker/options/category labels/persistence/runtime switching). | PENDING USER |
@@ -475,7 +490,7 @@ Settings tab). Default is **System** (follows first supported macOS preferred la
 fallback). Changing the picker applies immediately without restarting the app and covers open
 windows (main, settings, onboarding, notification views, presenter), menu bar/menus, alerts,
 and dynamic plugin names/descriptions/errors. Local automated coverage: `LocalizationTests`
-(17 tests, 842 keys × 8 languages, placeholders/format specifiers, fallback, picker labels,
+(17 tests, 843 keys × 8 languages, placeholders/format specifiers, fallback, picker labels,
 preferences category labels/custom bar, persistence, runtime swizzle) and logic checks T47/T49
 (`2505` total). Real UI/screenshot checks are
 pending user.
@@ -483,7 +498,7 @@ pending user.
 | ID | Language / behavior check | Expected observable result | Required setup | Local automated coverage (note only) | Status |
 |---|---|---|---|---|---|
 | LANG-01 | **System** default | With macOS preferred language set to a supported language (e.g. Spanish), fresh/System selection launches app in that language; with unsupported system language (e.g. Russian) app falls back to English deterministically. | macOS System Settings language; app with Language=System. | `LocalizationTests` resolution/fallback tests; T47. | PENDING USER |
-| LANG-02 | Select **Español** | UI switches to Spanish immediately (no restart); Spanish labels across windows/menu/dialogs/errors; no raw keys. | App open; change picker to Español. | `LocalizationTests` full-catalog Spanish resolution; keys checked for all 842. | PENDING USER |
+| LANG-02 | Select **Español** | UI switches to Spanish immediately (no restart); Spanish labels across windows/menu/dialogs/errors; no raw keys. | App open; change picker to Español. | `LocalizationTests` full-catalog Spanish resolution; keys checked for all 843. | PENDING USER |
 | LANG-03 | Select **English** | UI switches to English immediately; all labels English; no raw keys. | App open; picker to English. | `LocalizationTests` full-catalog English resolution. | PENDING USER |
 | LANG-04 | Select **Français** | UI switches to French immediately; all labels French; no raw keys. | App open; picker to Français. | `LocalizationTests` full-catalog French resolution. | PENDING USER |
 | LANG-05 | Select **Deutsch** | UI switches to German immediately; all labels German; no raw keys. | App open; picker to Deutsch. | `LocalizationTests` full-catalog German resolution. | PENDING USER |
@@ -494,7 +509,7 @@ pending user.
 | LANG-10 | Immediate switch across open surfaces | With main window, Settings/Preferences, Notifications, presenter window (and onboarding if open) already open, change language in picker: all visible text switches immediately without restart; all Preferences categories remain visible in the wrapping category bar (including long de/fr/es and zh-Hans labels); menu bar popover/menu items, window titles, plugin names/descriptions and presenter title update; no mixed-language screen or raw keys; no need to reopen windows. | App with listed surfaces open; change picker between at least two languages. | Runtime swizzle/manager tests (`LocalizationTests` dynamic lookup, notification post, full catalog, preferences labels/custom bar static test). | PENDING USER |
 | LANG-11 | Alerts, dynamic strings, errors and find-device overlay | Trigger an alert/error (e.g. pairing alert, command confirmation, find-device overlay, validation error, empty/error state) then change language while alert/overlay is visible or before re-triggering: text updates immediately to selected language; existing open overlay/title updates; no raw keys/mixed text. | Triggerable alert/overlay; change picker in Settings or System. | `FindThisDevicePlugin` localization observer static, `LocalizationTests`; UI pending user. | PENDING USER |
 | LANG-12 | Persistence, System reset, unsupported fallback | Chosen language persists across app relaunch; selecting System resumes following macOS preferred language; unsupported system language falls back to English; unknown stored value resets to System; no crash. | App relaunch; change picker; system language unsupported optional. | `LocalizationTests` manager persistence/reload/fallback tests; T47. | PENDING USER |
-| LANG-13 | Formatting/placeholders and no raw keys | In every language, dynamic strings with `%lld`, `%@`, `%1$@` placeholders (counts, bytes, device/thread names, errors, dates) render with correct numbers/text order; no literal format tokens (`%lld`, `%@`) and no raw localization keys visible anywhere; all 8 languages remain aligned per key. | App UI with dynamic values (device names, battery %, message counts, errors) in each language; screenshots optional. | `LocalizationTests` placeholder/specifier equality across all 842 keys × 8 languages. | PENDING USER |
+| LANG-13 | Formatting/placeholders and no raw keys | In every language, dynamic strings with `%lld`, `%@`, `%1$@` placeholders (counts, bytes, device/thread names, errors, dates) render with correct numbers/text order; no literal format tokens (`%lld`, `%@`) and no raw localization keys visible anywhere; all 8 languages remain aligned per key. | App UI with dynamic values (device names, battery %, message counts, errors) in each language; screenshots optional. | `LocalizationTests` placeholder/specifier equality across all 843 keys × 8 languages. | PENDING USER |
 
 ## Guided session block plan
 

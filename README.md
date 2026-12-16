@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-4.0.0-blue" alt="Version 4.0.0">
+  <img src="https://img.shields.io/badge/version-4.0.1-blue" alt="Version 4.0.1">
   <img src="https://img.shields.io/badge/macOS-14%2B-blue?logo=apple" alt="macOS 14+">
   <img src="https://img.shields.io/badge/Swift-5.9-orange?logo=swift" alt="Swift 5.9">
   <img src="https://img.shields.io/badge/KDE%20Connect-Protocol%20v8-green" alt="Protocol v8">
@@ -18,13 +18,21 @@
   <img src="https://img.shields.io/badge/license-GPL%20v3-blue" alt="GPL v3">
 </p>
 
+<p align="center">
+  <strong>Copyright © 2026 Eduardo Grendi Molina</strong><br>
+  Based on KonnectMac by Aryaraj Singh (original project)
+</p>
+
 ---
 
 ## A fork of KonnectMac
 
 Apfelbindung is a **fork** of [KonnectMac](https://github.com/aryarajsingh/KonnectMac),
-the native KDE Connect client for macOS created by **Aryaraj Singh**. All credit for the
-original design, the protocol work and the codebase belongs to him.
+the native KDE Connect client for macOS created by **Aryaraj Singh**. Credit for the original
+project, its design, protocol work and original codebase belongs to him.
+
+The 4.x fork work — features, testing, localization, release tooling and documentation — was
+primarily authored by **Eduardo Grendi Molina**.
 
 This fork exists because I wanted an app that fits my daily use better: a friendlier UI,
 fewer disconnects and features the original project does not cover yet. It is not a
@@ -53,7 +61,17 @@ KDE Connect desktop peers.
 No Electron. No web views. No third-party dependencies. Pure Swift + AppKit + SwiftUI,
 macOS 14 (Sonoma) or later.
 
-## Features (4.0.0)
+## What's new in 4.0.1
+
+- Copyright attribution leading with **Eduardo Grendi Molina** in the README and the in-app
+  **About** tab, while retaining credit for the original
+  [KonnectMac](https://github.com/aryarajsingh/KonnectMac) project by **Aryaraj Singh**.
+- Includes the remote capability gating (unsupported features are grayed out with the localized
+  **Not supported** message) and the in-app **Mock phone request** harness for the
+  Android-compatible Run Commands protocol.
+- Version, documentation and release metadata refreshed to `4.0.1`.
+
+## Features (4.0.1)
 
 | Area | What it does |
 |------|--------------|
@@ -73,7 +91,7 @@ macOS 14 (Sonoma) or later.
 See **[docs/user-guide.md](docs/user-guide.md)** for how to use each feature and
 **[docs/privacy.md](docs/privacy.md)** for data handling.
 
-## KDE Connect parity (4.0.0)
+## KDE Connect parity (4.0.1)
 
 Apfelbindung implements **24 of the 25 feature areas** exposed by the KDE Connect desktop
 client in code; one area is not applicable on macOS. Real-device end-to-end verification and
@@ -115,23 +133,33 @@ full Android real-device E2E matrix remains pending; the exhaustive per-plugin/p
 
 📦 Public releases: **[github.com/rockmadehome/Apfelbindung/releases](https://github.com/rockmadehome/Apfelbindung/releases)**
 
-> **Unsigned build:** Apfelbindung 4.0.0 is **ad-hoc signed and not notarized** (signing and
+> **Unsigned build:** Apfelbindung 4.0.1 is **ad-hoc signed and not notarized** (signing and
 > notarization are excluded by the current user decision). macOS Gatekeeper will warn on first
 > install and first launch. Follow **[Installing an unsigned build](docs/unsigned-install.md)**
-> for the exact steps, including how to verify the SHA256 checksum. The local 4.0.0 package is
-> built with `./build-pkg.sh` as `Apfelbindung-4.0.0.pkg` + `Apfelbindung-4.0.0.pkg.sha256`;
-> 4.0.0 has not been tagged or published yet.
+> for the exact steps, including how to verify the SHA256 checksum. Building locally with
+> `./build-pkg.sh` produces `Apfelbindung-4.0.1.pkg` (**3,472,020 bytes**, 3.3 MB, SHA-256
+> `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`) + `Apfelbindung-4.0.1.pkg.sha256`;
+> `v4.0.1` is the current release (title **Apfelbindung 4.0.1**) at
+> [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1),
+> with four assets: `Apfelbindung-4.0.1.pkg` + `Apfelbindung-4.0.1.pkg.sha256` (default arm64)
+> and `Apfelbindung-4.0.1-universal.pkg` + `Apfelbindung-4.0.1-universal.pkg.sha256`. The
+> previous major release `v4.0.0` remains published at
+> [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0).
 
 A Homebrew cask definition is available in the repository at
-[`Casks/apfelbindung.rb`](Casks/apfelbindung.rb). It is validated locally but **not published**
-to a tap or Homebrew Cask: publication/submission is manual and blocked until a signed and
-notarized release exists. See **[docs/homebrew-cask.md](docs/homebrew-cask.md)**.
+[`Casks/apfelbindung.rb`](Casks/apfelbindung.rb) for version 4.0.1 with SHA-256
+`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641` (matching
+`Apfelbindung-4.0.1.pkg.sha256`; `ruby -c`, `brew style` and the offline Homebrew auditor pass
+with `AUDIT OK`). The `v4.0.1` GitHub Release includes the arm64 package referenced by the
+cask, but the cask itself is **not published** to a tap or Homebrew Cask: tap
+publication/submission is manual and blocked until a signed and notarized release exists. See
+**[docs/homebrew-cask.md](docs/homebrew-cask.md)**.
 
 ## Setup
 
 ### Requirements
 
-- macOS 14 (Sonoma) or later. The default build and `.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs require the manual universal build (`BUILD_ARCHS=universal ./build-pkg.sh` → `Apfelbindung-4.0.0-universal.pkg`). macOS 26 warns that `x86_64` components will soon be deprecated, and Intel hardware verification is blocked/unavailable.
+- macOS 14 (Sonoma) or later. The default build and `.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs require the manual universal build (`BUILD_ARCHS=universal ./build-pkg.sh` → `Apfelbindung-4.0.1-universal.pkg`). macOS 26 warns that `x86_64` components will soon be deprecated, and Intel hardware verification is blocked/unavailable.
 - [KDE Connect](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) v1.34+ on
   your Android phone (or a compatible KDE Connect desktop/device).
 - Both devices on the same Wi-Fi network, or connected through
@@ -238,7 +266,7 @@ logs, permissions, SFTP, experimental notifications, update API).
 | Document | Contents |
 | --- | --- |
 | [User guide](docs/user-guide.md) | Install, onboarding, pairing, every feature, settings, uninstall |
-| [FAQ and troubleshooting](docs/faq.md) | Common problems and known 4.0.0 limitations |
+| [FAQ and troubleshooting](docs/faq.md) | Common problems and known 4.0.1 limitations |
 | [Migrating from KonnectMac](docs/migration-from-konnectmac.md) | Uninstall, new bundle ID, re-pair steps, 3.x upgrade note |
 | [Privacy](docs/privacy.md) | Network traffic, local data, logs, permissions, experimental features |
 | [Installing an unsigned build](docs/unsigned-install.md) | Gatekeeper steps and checksum verification |
@@ -335,34 +363,53 @@ is pending user execution ([docs/e2e-test-guide.md](docs/e2e-test-guide.md)).
 The default build is **Release for `arm64` only** (`ARCHS=arm64`, `VALID_ARCHS=arm64`,
 `ONLY_ACTIVE_ARCH=NO`), so the default package does not include Intel `x86_64` components that
 macOS 26 marks as soon-to-be-deprecated. The script verifies the produced binary with `lipo`
-and generates `Apfelbindung-4.0.0.pkg` and `Apfelbindung-4.0.0.pkg.sha256` in the repository
-root. The version comes from `MARKETING_VERSION` (4.0.0) in the Xcode project, so the package
+and generates `Apfelbindung-4.0.1.pkg` and `Apfelbindung-4.0.1.pkg.sha256` in the repository
+root. The version comes from `MARKETING_VERSION` (4.0.1) in the Xcode project, so the package
 name, package metadata (`PackageInfo`/`Distribution`), and version shown in the app match.
 
-The current local arm64 build (S18 review-fix pass, 2026-12-15) produced `Apfelbindung-4.0.0.pkg` (**3,470,908 bytes**, 3.3 MB) with
-SHA-256 `cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1`. Its binary reports
-`lipo -archs` = `arm64`, metadata version `4.0.0`, `hostArchitectures="arm64"`, all 8
-`CFBundleLocalizations`, and 8 `.lproj` folders each with 842 `Localizable.strings` keys and
-`InfoPlist.strings`; the extracted app passed an isolated arm64 launch smoke test.
+The current 4.0.1 local arm64 build (2026-12-15) produced `Apfelbindung-4.0.1.pkg`
+(**3,472,020 bytes**, 3.3 MB) with SHA-256
+`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`;
+`shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256` prints `Apfelbindung-4.0.1.pkg: OK`. Its
+binary reports `lipo -archs` = `arm64`; `Info.plist` reports `CFBundleShortVersionString` =
+`4.0.1` and `CFBundleVersion` = `1`; package metadata (`PackageInfo` and `Distribution`)
+reports version `4.0.1`, with `hostArchitectures="arm64"` in `Distribution`; the app contains all 8
+`CFBundleLocalizations` (`en`, `es`, `fr`, `de`, `pt`, `it`, `ja`, `zh-Hans`) and 8 `.lproj`
+folders each with packaged `Localizable.strings` (843 keys) and `InfoPlist.strings`. Codesign
+verifies the app as ad-hoc signed while `pkgutil --check-signature` reports no package
+signature (unsigned expected). The extracted app passed an isolated arm64 launch smoke test
+(temporary `HOME`/`CFFIXED_USER_HOME`, process alive over 4 s, zero stdout/stderr, log written
+only in the isolated home, terminated cleanly, no leftover process).
+The previous published 4.0.0 local arm64 build produced `Apfelbindung-4.0.0.pkg`
+(**3,470,908 bytes**, 3.3 MB) with SHA-256
+`cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1` and passed its own
+checksum, metadata (`4.0.0`, `hostArchitectures="arm64"`) and isolated launch smoke checks.
 
 Verify the default artifact and install:
 
 ```bash
 lipo -archs "$(xcodebuild -project Apfelbindung.xcodeproj -scheme Apfelbindung -configuration Release -showBuildSettings 2>/dev/null | grep -m1 'BUILT_PRODUCTS_DIR' | awk '{print $3}')/Apfelbindung.app/Contents/MacOS/Apfelbindung"
-shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
-sudo installer -pkg Apfelbindung-4.0.0.pkg -target /
+shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256
+sudo installer -pkg Apfelbindung-4.0.1.pkg -target /
 ```
 
 `lipo -archs` must report only `arm64` for the default package; the checksum check must print
-`Apfelbindung-4.0.0.pkg: OK`. The `.pkg` is unsigned (ad-hoc app) and requires the Gatekeeper
+`Apfelbindung-4.0.1.pkg: OK`. The `.pkg` is unsigned (ad-hoc app) and requires the Gatekeeper
 steps in **[Installing an unsigned build](docs/unsigned-install.md)**.
 
 **Optional manual universal build (Intel):** `BUILD_ARCHS=universal ./build-pkg.sh` (or
 `BUILD_ARCHS="arm64 x86_64" ./build-pkg.sh`) builds both slices, verifies `x86_64 arm64` with
-`lipo`, and writes the distinct `Apfelbindung-4.0.0-universal.pkg` +
-`Apfelbindung-4.0.0-universal.pkg.sha256` without overwriting the default arm64 artifact. It is
-an explicit manual opt-in only; macOS 26 warns that `x86_64` components are being deprecated
-and Intel hardware smoke remains blocked/unverified.
+`lipo`, and writes the distinct `Apfelbindung-4.0.1-universal.pkg` (**6,580,249 bytes**, 6.3 MB,
+SHA-256 `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`) +
+`Apfelbindung-4.0.1-universal.pkg.sha256` without overwriting the default arm64 artifact (the
+arm64 package checksum remains
+`b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`). The 4.0.1 universal build
+verified checksum `OK`, `lipo -archs` = `x86_64 arm64`, `Info.plist` version `4.0.1` (build `1`),
+`Distribution` version `4.0.1` with `hostArchitectures="arm64,x86_64"`, all 8 localizations with
+843 keys each, and an isolated Rosetta `x86_64` launch smoke (`arch -x86_64`: alive over 4 s,
+zero stdout/stderr, log only in the isolated home, terminated cleanly, no leftover process). It
+is an explicit manual opt-in only; macOS 26 warns that `x86_64` components are being deprecated
+and real Intel hardware smoke remains blocked/unverified.
 
 ### Validate the Homebrew cask locally
 
@@ -374,13 +421,18 @@ brew style Casks/apfelbindung.rb
 See **[docs/homebrew-cask.md](docs/homebrew-cask.md)** for the offline audit command and
 manual tap/submission instructions.
 
-## Release status (4.0.0)
+## Release status (4.0.1)
 
-As of the current `alpha` development state (2026-12-15), the following is **not** claimed as complete:
+As of the `4.0.1` release (2026-12-15), the following release status and caveats apply:
 
-- **Not published:** `v4.0.0` has not been tagged, pushed, or published as a GitHub Release;
-  the local `.pkg`/`.sha256` artifacts are intentionally untracked in git (and `.gitignore` now
-  covers `.build/`, `*.pkg`, `*.pkg.sha256`, `*.profraw`).
+- **Release status:** `v4.0.1` is the current release (title **Apfelbindung 4.0.1**) at
+  [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1),
+  with four assets: `Apfelbindung-4.0.1.pkg` + `Apfelbindung-4.0.1.pkg.sha256` (default arm64)
+  and `Apfelbindung-4.0.1-universal.pkg` + `Apfelbindung-4.0.1-universal.pkg.sha256`. The
+  previous major release `v4.0.0` remains published at
+  [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0).
+  Local build artifacts stay intentionally untracked in git (and `.gitignore` covers
+  `.build/`, `*.pkg`, `*.pkg.sha256`, `*.profraw`).
 - **Signing/notarization excluded by user decision (2026-12-14):** the app is ad-hoc signed,
   the `.pkg` is unsigned and not notarized. Gatekeeper warnings are expected; see
   [Installing an unsigned build](docs/unsigned-install.md).
@@ -394,17 +446,23 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   user decision (2026-12-15) to avoid the macOS 26 warning that Intel (`x86_64`) components are
   being deprecated. No Intel Mac is available, so Intel hardware smoke is unexecuted/blocked.
   `BUILD_ARCHS=universal ./build-pkg.sh` remains a documented manual opt-in producing
-  `Apfelbindung-4.0.0-universal.pkg`; the optional universal artifact from S22 was verified by
-  build/`lipo`/metadata (`x86_64 arm64`), not launch-smoked, and was not rebuilt in this fix
-  pass; only the default arm64 package was rebuilt. Historical Rosetta slice-launch evidence
-  applies only to the superseded universal-default artifact, not to this optional artifact.
+  `Apfelbindung-4.0.1-universal.pkg` (verified: **6,580,249 bytes**, 6.3 MB, SHA-256
+  `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`, `lipo -archs` =
+  `x86_64 arm64`, `Distribution` version `4.0.1` with `hostArchitectures="arm64,x86_64"`,
+  8 localizations × 843 keys, isolated Rosetta `arch -x86_64` launch smoke alive >4 s with
+  zero stdout/stderr and clean termination). The arm64 checksum stayed
+  `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641` after the universal
+  build. Real Intel hardware smoke remains blocked/unverified.
 - **Homebrew cask publication manual/blocked:** `Casks/apfelbindung.rb` is in the repository
-  with the current default arm64 package SHA-256
-  (`cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1`, matching
-  `Apfelbindung-4.0.0.pkg.sha256`) and locally validated with `ruby -c`, `brew style`, and the
-  offline Homebrew auditor (`AUDIT OK`). No tap or Homebrew Cask submission exists, and
-  official submission is blocked until a signed and notarized build exists (plus separate
-  release approval).
+  for `4.0.1` (matching `MARKETING_VERSION`) with SHA-256
+  `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`, matching
+  `Apfelbindung-4.0.1.pkg.sha256`. `ruby -c` prints `Syntax OK`, `brew style` reports no
+  offenses, and the offline Homebrew auditor returns `AUDIT OK`. The previous 4.0.0 cask used
+  SHA-256 `cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1`, matching
+  `Apfelbindung-4.0.0.pkg.sha256`. The `v4.0.1` GitHub Release contains the matching arm64
+  package, but no tap or Homebrew Cask submission exists; tap publication is a manual
+  maintainer step and official Homebrew Cask submission is blocked until a signed and
+  notarized build exists.
 - **Review findings fixed; re-review recorded:** S17 security review findings were fixed in
   S18 and the post-S18 independent security re-review is recorded as **PASS, no open
   Critical/High**; S16 QA findings were fixed in S18 and QA's post-S18 static re-review verified
@@ -413,21 +471,29 @@ As of the current `alpha` development state (2026-12-15), the following is **not
   R-01 (saved local paths in logs), R-02 (unbounded discovery-driven outbound attempts) and R-03
   (SFTP first-mount TOFU) remain open/low in `.companion/local/reports/security-4.0.md`.
 - **Tests/CI:** 2505/2505 logic checks and 120 XCTest tests pass locally; `build.yml` runs
-  logic tests + XCTest + Debug/Release builds with signing disabled. Remote CI has not run
-  because nothing was pushed. Local packaging validation:
-  `./build-pkg.sh` produced `Apfelbindung-4.0.0.pkg` (**3,470,908 bytes**, 3.3 MB) with
-  `shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256` → `Apfelbindung-4.0.0.pkg: OK`;
-  `lipo -archs` reports `arm64`; package `Distribution` reports version `4.0.0` and
-  `hostArchitectures="arm64"`; the packaged app contains all 8 locales and passed an isolated
-  arm64 launch smoke test. The optional universal artifact remains a separate manual artifact and was not rebuilt in this
-  fix pass.
+  logic tests + XCTest + Debug/Release builds with signing disabled. The remote GitHub
+  Actions workflow run for this release has not been verified locally. The current 4.0.1
+  local arm64 package is
+  `Apfelbindung-4.0.1.pkg` (**3,472,020 bytes**, 3.3 MB) with
+  `shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256` → `Apfelbindung-4.0.1.pkg: OK`, SHA-256
+  `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`, `lipo -archs` =
+  `arm64`, `Info.plist` version `4.0.1` (build `1`), package metadata version `4.0.1`,
+  `hostArchitectures="arm64"`, 8 packaged locales with 843 keys each, ad-hoc app signature
+  valid, unsigned package, and isolated arm64 launch smoke passed. The optional universal
+  `Apfelbindung-4.0.1-universal.pkg` (**6,580,249 bytes**, 6.3 MB) has SHA-256
+  `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`, `lipo -archs` =
+  `x86_64 arm64`, `hostArchitectures="arm64,x86_64"`, 8 locales × 843 keys, and passed an
+  isolated Rosetta `x86_64` launch smoke; real Intel hardware remains unverified. The
+  published 4.0.0 local arm64 build was `Apfelbindung-4.0.0.pkg` (**3,470,908 bytes**,
+  3.3 MB) with SHA-256
+  `cbc540166101049bd5bcba9ca9ec17bc4dda96303ec1e134e94ae3e403941ab1` (`Apfelbindung-4.0.0.pkg: OK`).
 
 Releases are built locally on a Mac with `./build-pkg.sh`. The repository ships
 [`.github/workflows/release.yml`](.github/workflows/release.yml) as a **manual,
 artifact-only fallback**: from *Actions → Release → Run workflow* it builds the `.pkg`,
 verifies the checksum, and uploads both files as a workflow artifact without publishing a
-release. Publishing a release/tag or uploading assets remains a separate manual step requiring
-explicit release approval; `./build-pkg.sh` does not push, tag, or publish anything.
+release. Publishing a release/tag or uploading assets is a separate manual maintainer step;
+`./build-pkg.sh` does not push, tag, or publish anything.
 
 <details>
 <summary><strong>Architecture</strong></summary>
@@ -519,6 +585,8 @@ build-pkg.sh                      — arm64 Release .pkg + SHA-256 builder (univ
 
 ## Credits
 
+- **Eduardo Grendi Molina** — 4.x fork work: features, testing, localization, release tooling
+  and documentation.
 - **[KonnectMac](https://github.com/aryarajsingh/KonnectMac)** — the original project by
   **Aryaraj Singh**, which this fork is based on.
 - **[KDE Connect](https://kdeconnect.kde.org/)** — the protocol and the reference
@@ -532,8 +600,8 @@ If the original project is useful to you, consider supporting its author:
 Apfelbindung is released under the [GNU General Public License v3.0](LICENSE), the same
 license as the original project.
 
-Copyright © 2026 Aryaraj Singh (original project).
-Fork modifications © 2026 Apfelbindung contributors.
+Copyright © 2026 Eduardo Grendi Molina.
+Based on KonnectMac, Copyright © 2026 Aryaraj Singh (original project).
 
 ### What GPL v3 allows and requires
 

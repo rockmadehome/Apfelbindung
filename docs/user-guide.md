@@ -1,11 +1,20 @@
-# Apfelbindung 4.0 user guide
+# Apfelbindung 4.0.1 user guide
 
-This guide covers installing, pairing, and using Apfelbindung 4.0 with KDE Connect on an
+This guide covers installing, pairing, and using Apfelbindung 4.0.1 with KDE Connect on an
 Android phone (KDE Connect 1.34 or later) or a compatible KDE Connect device.
+
+## What's new in 4.0.1
+
+Apfelbindung 4.0.1 updates the copyright attribution in the README and **About** tab to lead
+with **Eduardo Grendi Molina** while crediting the original
+[KonnectMac](https://github.com/aryarajsingh/KonnectMac) project by **Aryaraj Singh**. It also
+includes remote capability gating (features unsupported by the connected client are grayed out
+with the localized **Not supported** message) and the Android-compatible Run Commands protocol
+with the in-app **Mock phone request** harness.
 
 ## Requirements
 
-- macOS 14 (Sonoma) or later. The default build and `Apfelbindung-4.0.0.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs need the manual universal build described below. macOS 26 warns that Intel (`x86_64`) components will soon be deprecated, and real Intel hardware verification is not available.
+- macOS 14 (Sonoma) or later. The default build and `Apfelbindung-4.0.1.pkg` are **Apple Silicon (`arm64`) only**; Intel Macs need the manual universal build described below. macOS 26 warns that Intel (`x86_64`) components will soon be deprecated, and real Intel hardware verification is not available.
 - KDE Connect on your phone:
   [Google Play](https://play.google.com/store/apps/details?id=org.kde.kdeconnect_tp) or
   [F-Droid](https://f-droid.org/packages/org.kde.kdeconnect_tp/).
@@ -14,29 +23,36 @@ Android phone (KDE Connect 1.34 or later) or a compatible KDE Connect device.
 
 ## Install
 
-### From the local package
+### From the package
 
-The local 4.0.0 package is built with `./build-pkg.sh` (see
-[Build from source](../README.md#build-from-source)). The default package,
-`Apfelbindung-4.0.0.pkg`, is **`arm64`-only** for Apple Silicon. On an Intel Mac, build the
-optional universal artifact manually with `BUILD_ARCHS=universal ./build-pkg.sh` and use
-`Apfelbindung-4.0.0-universal.pkg` (note the macOS 26 `x86_64` deprecation warning; Intel
-hardware is unverified). Verify the checksum before installing:
+Download `Apfelbindung-4.0.1.pkg` (and its `.pkg.sha256`) from the current
+[GitHub Release](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1) (title
+**Apfelbindung 4.0.1**) — `v4.0.0` is the previous published release — or build the package
+locally with `./build-pkg.sh` (see [Build from source](../README.md#build-from-source)). The
+release provides four assets: `Apfelbindung-4.0.1.pkg` + `.sha256` (default **`arm64`-only**
+for Apple Silicon) and `Apfelbindung-4.0.1-universal.pkg` + `.sha256` (optional universal
+`x86_64` + `arm64`). The default `Apfelbindung-4.0.1.pkg` (**3,472,020 bytes**, 3.3 MB,
+SHA-256 `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`) is **`arm64`-only**
+for Apple Silicon. On an Intel Mac, download `Apfelbindung-4.0.1-universal.pkg` (**6,580,249
+bytes**, 6.3 MB, SHA-256 `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`)
+or build it manually with `BUILD_ARCHS=universal ./build-pkg.sh` (Rosetta `x86_64`
+launch-smoked; note the macOS 26 `x86_64` deprecation warning; real Intel hardware is
+unverified). Verify the checksum before installing:
 
 ```bash
 cd ~/Downloads
-shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
+shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256
 ```
 
-A successful check prints `Apfelbindung-4.0.0.pkg: OK` (for the universal artifact use
-`Apfelbindung-4.0.0-universal.pkg.sha256`). If verification fails, do not install the package;
+A successful check prints `Apfelbindung-4.0.1.pkg: OK` (for the universal artifact use
+`Apfelbindung-4.0.1-universal.pkg.sha256`). If verification fails, do not install the package;
 download or rebuild it and check the checksum again.
 
 The package is unsigned and the app is ad-hoc signed (not notarized). Follow
 [Installing an unsigned build](unsigned-install.md) to pass Gatekeeper and then install:
 
 ```bash
-sudo installer -pkg Apfelbindung-4.0.0.pkg -target /
+sudo installer -pkg Apfelbindung-4.0.1.pkg -target /
 ```
 
 Or double-click the `.pkg` and use Installer. You can check the installed version with:
@@ -45,12 +61,15 @@ Or double-click the `.pkg` and use Installer. You can check the installed versio
 plutil -p /Applications/Apfelbindung.app/Contents/Info.plist | grep CFBundleShortVersionString
 ```
 
-It should report `"4.0.0"`.
+It should report `"4.0.1"`.
 
-The Homebrew cask is stored in the repository as `Casks/apfelbindung.rb`, but it is **not
-published** to a tap or Homebrew Cask yet. See [Homebrew cask](homebrew-cask.md) for local
-validation and manual tap/submission instructions (blocked until a signed and notarized
-build exists).
+The Homebrew cask is stored in the repository as `Casks/apfelbindung.rb` for version 4.0.1
+with SHA-256 `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641` matching
+`Apfelbindung-4.0.1.pkg.sha256`; `ruby -c`, `brew style` and the offline Homebrew auditor pass
+(`AUDIT OK`), and the `v4.0.1` GitHub Release includes the matching arm64 `.pkg` + `.sha256`.
+The cask itself is **not published** to a tap or Homebrew Cask yet. See
+[Homebrew cask](homebrew-cask.md) for manual tap/submission instructions (blocked until a
+signed and notarized build exists).
 
 If you are coming from KonnectMac, read
 [Migrating from KonnectMac](migration-from-konnectmac.md) first.
@@ -138,7 +157,7 @@ Updates, Privacy, About) so all categories remain visible in all 8 languages and
 - **Updates** — on-demand GitHub Releases update checker with download, cancel, checksum
   verification, and Installer handoff.
 - **Privacy** — the in-app privacy summary.
-- **About** — version, attribution, and links.
+- **About** — version, copyright attribution (Eduardo Grendi Molina and original KonnectMac by Aryaraj Singh), and links.
 
 Plugins that are disabled for a device ignore that device's packets and show as disabled in
 the UI; enabling or disabling a plugin for one device does not change another device.
@@ -378,8 +397,8 @@ works only with a compatible desktop KDE Connect client that advertises the capa
   verified `.pkg` to macOS Installer; Apfelbindung never installs silently. **Reveal in Finder**
   shows the downloaded package.
 - Offline, timeout, rate-limit, and invalid responses show clear errors without blocking the
-  app. Current version is shown in **About** and **Settings → Updates**; the 4.0.0 package
-  reports version `4.0.0`.
+  app. Current version is shown in **About** and **Settings → Updates**; the 4.0.1 package
+  reports version `4.0.1`.
 
 ### Localization
 

@@ -7593,6 +7593,58 @@
         }
       }
     },
+    "Copyright © %@ Eduardo Grendi Molina": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "pt": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copyright © %@ Eduardo Grendi Molina"
+          }
+        }
+      }
+    },
     "CoreAudio": {
       "localizations": {
         "en": {

@@ -77,7 +77,7 @@ final class LocalizationTests: XCTestCase {
         let sourceLanguage = catalog["sourceLanguage"] as? String
         XCTAssertEqual(sourceLanguage, "en")
         let strings = try XCTUnwrap(catalog["strings"] as? [String: Any])
-        XCTAssertEqual(strings.count, 842, "Expected 842 localization keys in the catalog")
+        XCTAssertEqual(strings.count, 843, "Expected 843 localization keys in the catalog")
 
         var missing: [String] = []
         var extraLanguages: [String] = []
@@ -134,7 +134,8 @@ final class LocalizationTests: XCTestCase {
             "Simulated request sent.",
             "Sample echo",
             "Sample echo (confirmation)",
-            "Could not add sample command."
+            "Could not add sample command.",
+            "Copyright © %@ Eduardo Grendi Molina"
         ]
         for key in keys {
             for language in allLanguages {
@@ -169,6 +170,12 @@ final class LocalizationTests: XCTestCase {
             try catalogValue("Mock phone request", language: "es", in: strings),
             "Simular petición del teléfono"
         )
+        for language in allLanguages {
+            XCTAssertEqual(
+                try catalogValue("Copyright © %@ Eduardo Grendi Molina", language: language, in: strings),
+                "Copyright © %@ Eduardo Grendi Molina"
+            )
+        }
     }
 
     func testFormatSpecifierParityIncludesPositionalPrecisionAndLiteralPercent() throws {

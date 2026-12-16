@@ -1,21 +1,32 @@
 # Installing an unsigned build
 
-Apfelbindung 4.0.0 is distributed as an **ad-hoc signed, non-notarized** `.pkg`. macOS
+Apfelbindung 4.0.1 is distributed as an **ad-hoc signed, non-notarized** `.pkg`. macOS
 Gatekeeper will warn on first install. This is expected, not a corrupted download. Code
-signing and notarization are excluded by the current 4.0.0 scope decision.
+signing and notarization are excluded by the current 4.0.1 scope decision.
 
 > Only download releases from
 > **[github.com/rockmadehome/Apfelbindung/releases](https://github.com/rockmadehome/Apfelbindung/releases)**
-> and verify the SHA256 checksum published with the release. The local 4.0.0 package built by
-> `./build-pkg.sh` ships with `Apfelbindung-4.0.0.pkg.sha256`; 4.0.0 is not published by that
-> script.
+> and verify the SHA256 checksum published with the release. `v4.0.1` is the current release
+> (title **Apfelbindung 4.0.1**) at
+> [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.1),
+> with four assets: `Apfelbindung-4.0.1.pkg` + `Apfelbindung-4.0.1.pkg.sha256` (default
+> arm64) and `Apfelbindung-4.0.1-universal.pkg` +
+> `Apfelbindung-4.0.1-universal.pkg.sha256`. The previous release `v4.0.0` remains published
+> at [github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0](https://github.com/rockmadehome/Apfelbindung/releases/tag/v4.0.0).
+> Building locally with `./build-pkg.sh` produces `Apfelbindung-4.0.1.pkg` (**3,472,020
+> bytes**, 3.3 MB, SHA-256
+> `b66d112607531171a9c5c31b9c6b699a2055cb2df2780bd0bb60b1b9565c3641`) +
+> `Apfelbindung-4.0.1.pkg.sha256` in the repository root.
 
-> **Architecture:** the default `Apfelbindung-4.0.0.pkg` is **Apple Silicon (`arm64`) only**.
-> Intel Macs need the optional manual universal build `BUILD_ARCHS=universal ./build-pkg.sh` →
-> `Apfelbindung-4.0.0-universal.pkg` (with its own `.sha256`). macOS 26 warns that Intel
-> (`x86_64`) components will soon be deprecated, and Intel hardware verification is not
-> available. On an Intel Mac use the `-universal` package name and checksum in the commands
-> below.
+> **Architecture:** the default `Apfelbindung-4.0.1.pkg` is **Apple Silicon (`arm64`) only**.
+> Intel Macs can download the optional universal release asset `Apfelbindung-4.0.1-universal.pkg`
+> (**6,580,249 bytes**, 6.3 MB, SHA-256
+> `45d6e5b5203d23f4dc7c907d31c7222d3879831334fa735182a861fc0de2ad79`, with its own `.sha256`)
+> or build it manually with `BUILD_ARCHS=universal ./build-pkg.sh`. That artifact was verified
+> with `lipo` (`x86_64 arm64`) and an isolated Rosetta `x86_64` launch smoke. macOS 26 warns
+> that Intel (`x86_64`) components will soon be deprecated, and real Intel hardware
+> verification is not available. On an Intel Mac use the `-universal` package name and
+> checksum in the commands below.
 
 ## 1. Verify the download
 
@@ -23,13 +34,13 @@ If both files are in the same directory (for example `~/Downloads`):
 
 ```bash
 cd ~/Downloads
-shasum -a 256 -c Apfelbindung-4.0.0.pkg.sha256
+shasum -a 256 -c Apfelbindung-4.0.1.pkg.sha256
 ```
 
-A successful check prints `Apfelbindung-4.0.0.pkg: OK`. You can also compare the hash directly:
+A successful check prints `Apfelbindung-4.0.1.pkg: OK`. You can also compare the hash directly:
 
 ```bash
-shasum -a 256 ~/Downloads/Apfelbindung-4.0.0.pkg
+shasum -a 256 ~/Downloads/Apfelbindung-4.0.1.pkg
 ```
 
 Compare the output with the `.pkg.sha256` file attached to the same release (or generated next
@@ -53,8 +64,8 @@ to the local package). Do not install the package if the checksums differ.
 ### Option C — Terminal
 
 ```bash
-xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-4.0.0.pkg
-sudo installer -pkg ~/Downloads/Apfelbindung-4.0.0.pkg -target /
+xattr -d com.apple.quarantine ~/Downloads/Apfelbindung-4.0.1.pkg
+sudo installer -pkg ~/Downloads/Apfelbindung-4.0.1.pkg -target /
 ```
 
 If Terminal says the quarantine attribute does not exist, the file was not quarantined;
@@ -76,7 +87,7 @@ To confirm the installed version:
 plutil -p /Applications/Apfelbindung.app/Contents/Info.plist | grep CFBundleShortVersionString
 ```
 
-It should report `"4.0.0"`.
+It should report `"4.0.1"`.
 
 ## Troubleshooting
 
@@ -90,7 +101,7 @@ xattr -dr com.apple.quarantine /Applications/Apfelbindung.app
 open /Applications/Apfelbindung.app
 ```
 
-### “Apfelbindung-4.0.0.pkg cannot be opened because it is from an unidentified developer”
+### “Apfelbindung-4.0.1.pkg cannot be opened because it is from an unidentified developer”
 
 Use **System Settings → Privacy & Security → Open Anyway**, or Option C above.
 
@@ -123,7 +134,7 @@ development rebuild and is not a bug in the permission prompt. Open **System Set
 or remove it with **−** and re-add `/Applications/Apfelbindung.app`, then press **Re-check** in
 Apfelbindung. A clean final install grants once and remains valid until the app is replaced; a
 Developer ID-signed build would preserve permissions across updates, but signing/notarization is
-excluded from the 4.0.0 scope.
+excluded from the 4.0.1 scope.
 
 ### The app does not find the phone
 
